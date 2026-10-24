@@ -132,8 +132,43 @@ pub enum TriggerView {
 pub struct FailedFileView {
     /// The file inside the snapshot, `/`-separated.
     pub relative_path: String,
-    /// Why it failed.
-    pub reason: String,
+    /// What went wrong.
+    pub problem: FileProblemView,
+}
+
+/// What went wrong with a single file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FileProblemView {
+    /// The operating system refused access, e.g. because the file is locked.
+    PermissionDenied,
+    /// The file disappeared while the run was working on it.
+    NotFound,
+    /// The destination ran out of space.
+    NoSpaceLeft,
+    /// Something unexpected already existed at the path.
+    AlreadyExists,
+    /// The destination can't store the file.
+    CannotStore {
+        /// Why.
+        reason: CannotStoreReasonView,
+    },
+    /// An operating system error without a better category.
+    Other {
+        /// The operating system's message.
+        message: String,
+    },
+}
+
+/// Why a destination can't store a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CannotStoreReasonView {
+    /// The file is larger than the destination allows.
+    ExceedsMaximumFileSize {
+        /// The destination's limit.
+        maximum_file_size_in_bytes: u64,
+    },
+    /// The destination can't store symbolic links.
+    SymbolicLinksNotSupported,
 }
 
 /// Why a run on a destination failed.
@@ -157,10 +192,12 @@ pub enum FailureView {
         /// The source folder containing it.
         source_folder: PathBuf,
     },
-    /// Anything else.
-    Unexpected {
-        /// Message for the user.
-        message: String,
+    /// A file system operation on the destination failed.
+    FileSystem {
+        /// The path the operation failed on.
+        path: PathBuf,
+        /// What went wrong.
+        problem: FileProblemView,
     },
 }
 

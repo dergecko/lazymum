@@ -304,8 +304,8 @@ mod tests {
     use super::*;
     use crate::ids::{DeviceId, ExecutionRecordId};
     use crate::views::{
-        FailedFileView, FailureView, OutcomeView, ScheduleView, StatisticsView, TimeOfDayView,
-        TriggerView, WeekdayView,
+        CannotStoreReasonView, FailedFileView, FailureView, FileProblemView, OutcomeView,
+        ScheduleView, StatisticsView, TimeOfDayView, TriggerView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -366,10 +366,20 @@ mod tests {
             finished_at: Some(Timestamp::from_second(1_778_572_860).unwrap()),
             resumed_from: None,
             outcome: Some(OutcomeView::PartialFailure {
-                failed_files: vec![FailedFileView {
-                    relative_path: "home/anna/mail.pst".to_string(),
-                    reason: "permission denied".to_string(),
-                }],
+                failed_files: vec![
+                    FailedFileView {
+                        relative_path: "home/anna/mail.pst".to_string(),
+                        problem: FileProblemView::PermissionDenied,
+                    },
+                    FailedFileView {
+                        relative_path: "home/anna/movie.mkv".to_string(),
+                        problem: FileProblemView::CannotStore {
+                            reason: CannotStoreReasonView::ExceedsMaximumFileSize {
+                                maximum_file_size_in_bytes: 4_294_967_295,
+                            },
+                        },
+                    },
+                ],
             }),
             statistics: Some(StatisticsView {
                 files_added: 2,
