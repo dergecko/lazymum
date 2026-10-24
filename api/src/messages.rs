@@ -96,11 +96,119 @@ pub enum Command {
     },
 }
 
-/// A command the engine refused, with a message for the user.
+/// A command the engine refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandRejected {
     /// Why the command was refused.
-    pub reason: String,
+    pub reason: RejectionReason,
+}
+
+/// The kinds of stored items a request can refer to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EntityKind {
+    /// A source group.
+    SourceGroup,
+    /// A destination group.
+    DestinationGroup,
+    /// A backup plan.
+    Plan,
+}
+
+/// Why the engine refused a request. The user interface turns it into text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RejectionReason {
+    /// A name is empty or only whitespace.
+    EmptyName,
+    /// A name is longer than allowed.
+    NameTooLong {
+        /// Longest allowed name, in characters.
+        maximum_length: u32,
+    },
+    /// A folder path is relative.
+    PathNotAbsolute {
+        /// The path as entered.
+        path: PathBuf,
+    },
+    /// A folder path contains `..`.
+    PathContainsParentComponent {
+        /// The path as entered.
+        path: PathBuf,
+    },
+    /// A folder on a USB drive is not a valid relative path.
+    InvalidSubfolder {
+        /// The subfolder as entered.
+        subfolder: String,
+    },
+    /// A source group has no folders.
+    NoSourceFolders,
+    /// A folder is listed twice in a source group.
+    DuplicateSourceFolder {
+        /// The folder.
+        path: PathBuf,
+    },
+    /// A source folder lies inside another one of the same group.
+    NestedSourceFolder {
+        /// The containing folder.
+        outer: PathBuf,
+        /// The folder inside it.
+        inner: PathBuf,
+    },
+    /// A destination group has no destinations.
+    NoDestinations,
+    /// A destination is listed twice in a destination group.
+    DuplicateDestination {
+        /// The destination.
+        destination: DestinationView,
+    },
+    /// A weekly schedule has no weekdays.
+    NoWeekdaysSelected,
+    /// A time of day is out of range.
+    InvalidTimeOfDay {
+        /// The hour as entered.
+        hour: u8,
+        /// The minute as entered.
+        minute: u8,
+    },
+    /// An interval schedule has zero hours.
+    ZeroHourInterval,
+    /// A plan keeps zero versions.
+    ZeroVersionsToKeep,
+    /// The item doesn't exist.
+    NotFound {
+        /// What was looked for.
+        kind: EntityKind,
+    },
+    /// Another item of the same kind already has the name.
+    NameTaken {
+        /// The name.
+        name: String,
+    },
+    /// The group is used by plans and can't be deleted.
+    InUse {
+        /// Names of the plans using it.
+        plan_names: Vec<String>,
+    },
+    /// A plan would write into one of its own source folders.
+    DestinationInsideSource {
+        /// The destination folder.
+        destination: PathBuf,
+        /// The source folder containing it.
+        source_folder: PathBuf,
+    },
+    /// The plan is already running.
+    AlreadyRunning,
+    /// The plan is not running, so it can't be stopped.
+    NotRunning,
+    /// The storage could not be reached.
+    StorageUnavailable {
+        /// The storage's message.
+        message: String,
+    },
+    /// Stored data could not be read.
+    StorageCorrupt {
+        /// The storage's message.
+        message: String,
+    },
 }
 
 /// A question to the engine.
@@ -137,15 +245,8 @@ pub enum QueryResult {
     /// The query could not be answered.
     Failed {
         /// Why.
-        reason: String,
+        reason: RejectionReason,
     },
-}
-
-/// Why a run request was refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum RunRejectedReason {
-    /// The plan is already running.
-    AlreadyRunning,
 }
 
 /// Something that happened in the engine.
@@ -188,7 +289,7 @@ pub enum Event {
         /// The plan.
         plan_id: BackupPlanId,
         /// Why.
-        reason: RunRejectedReason,
+        reason: RejectionReason,
     },
 }
 
@@ -277,7 +378,29 @@ mod tests {
             }),
         }]));
         assert_round_trips(QueryResult::Failed {
-            reason: "storage is unavailable".to_string(),
+            reason: RejectionReason::StorageUnavailable {
+                message: "database is locked".to_string(),
+            },
+        });
+    }
+
+    #[test]
+    fn should_round_trip_rejections() {
+        assert_round_trips(CommandRejected {
+            reason: RejectionReason::InUse {
+                plan_names: vec!["Daily".to_string(), "Weekly".to_string()],
+            },
+        });
+        assert_round_trips(CommandRejected {
+            reason: RejectionReason::NestedSourceFolder {
+                outer: PathBuf::from("/home/anna"),
+                inner: PathBuf::from("/home/anna/photos"),
+            },
+        });
+        assert_round_trips(CommandRejected {
+            reason: RejectionReason::NotFound {
+                kind: EntityKind::Plan,
+            },
         });
     }
 
@@ -299,7 +422,7 @@ mod tests {
         });
         assert_round_trips(Event::RunRejected {
             plan_id: plan_id(),
-            reason: RunRejectedReason::AlreadyRunning,
+            reason: RejectionReason::AlreadyRunning,
         });
         assert_round_trips(OutcomeView::Failed {
             reason: FailureView::InsufficientSpace {
