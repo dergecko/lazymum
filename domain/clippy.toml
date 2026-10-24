@@ -19,7 +19,8 @@ disallowed-methods = [
     { path = "std::fs::remove_dir", reason = "domain has no I/O; use an application port" },
     { path = "std::fs::remove_dir_all", reason = "domain has no I/O; use an application port" },
     { path = "std::time::SystemTime::now", reason = "time is passed into the domain; use the Clock port" },
-    { path = "chrono::Local::now", reason = "time is passed into the domain; use the Clock port" },
-    { path = "chrono::Utc::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "jiff::Timestamp::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "jiff::Zoned::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "jiff::tz::TimeZone::system", reason = "time is passed into the domain; use the Clock port" },
     { path = "uuid::Uuid::new_v4", reason = "ids are passed into the domain; use the IdGenerator port" },
 ]
