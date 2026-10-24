@@ -134,13 +134,10 @@ impl ProgressTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::at_second;
     use test_case::test_case;
 
     const MEGABYTE: u64 = 1_000_000;
-
-    fn at_second(second: i64) -> Timestamp {
-        Timestamp::from_second(1_774_692_000 + second).unwrap()
-    }
 
     fn tracker(total_files: u64, total_bytes: u64) -> ProgressTracker {
         ProgressTracker::new(total_files, total_bytes, at_second(0))

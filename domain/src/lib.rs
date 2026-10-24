@@ -19,3 +19,6 @@ pub mod snapshot;
 pub mod source_group;
 pub mod space_requirement;
 pub mod usb_device;
+
+#[cfg(test)]
+mod test_support;

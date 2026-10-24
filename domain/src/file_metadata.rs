@@ -77,55 +77,46 @@ impl Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{TEN_O_CLOCK, regular_file, relative_path, symbolic_link};
     use test_case::test_case;
 
-    fn regular_file(size_in_bytes: u64, last_modified_at: &str) -> FileMetadata {
-        FileMetadata {
-            relative_path: RelativePath::new("notes.txt").unwrap(),
-            kind: FileKind::RegularFile,
-            size_in_bytes,
-            last_modified_at: last_modified_at.parse().unwrap(),
-        }
+    fn notes(size_in_bytes: u64, last_modified_at: &str) -> FileMetadata {
+        regular_file("notes.txt", size_in_bytes, last_modified_at)
     }
 
-    fn symbolic_link(target_path: &str) -> FileMetadata {
-        FileMetadata {
-            kind: FileKind::SymbolicLink {
-                target_path: target_path.to_string(),
-            },
-            ..regular_file(0, "2026-03-28T10:00:00Z")
-        }
+    fn notes_link(target_path: &str) -> FileMetadata {
+        symbolic_link("notes.txt", target_path, TEN_O_CLOCK)
     }
 
-    #[test_case(regular_file(100, "2026-03-28T10:00:00Z") ; "identical")]
-    #[test_case(regular_file(100, "2026-03-28T10:00:02Z") ; "modified two seconds later")]
-    #[test_case(regular_file(100, "2026-03-28T09:59:58Z") ; "modified two seconds earlier")]
+    #[test_case(notes(100, "2026-03-28T10:00:00Z") ; "identical")]
+    #[test_case(notes(100, "2026-03-28T10:00:02Z") ; "modified two seconds later")]
+    #[test_case(notes(100, "2026-03-28T09:59:58Z") ; "modified two seconds earlier")]
     fn should_treat_file_as_unchanged(current: FileMetadata) {
-        let earlier_version = regular_file(100, "2026-03-28T10:00:00Z");
+        let earlier_version = notes(100, "2026-03-28T10:00:00Z");
 
         assert!(current.is_unchanged_since(&earlier_version));
     }
 
-    #[test_case(regular_file(101, "2026-03-28T10:00:00Z") ; "different size")]
-    #[test_case(regular_file(100, "2026-03-28T10:00:03Z") ; "modified three seconds later")]
-    #[test_case(symbolic_link("notes-backup.txt") ; "replaced by a symbolic link")]
+    #[test_case(notes(101, "2026-03-28T10:00:00Z") ; "different size")]
+    #[test_case(notes(100, "2026-03-28T10:00:03Z") ; "modified three seconds later")]
+    #[test_case(notes_link("notes-backup.txt") ; "replaced by a symbolic link")]
     fn should_treat_file_as_changed(current: FileMetadata) {
-        let earlier_version = regular_file(100, "2026-03-28T10:00:00Z");
+        let earlier_version = notes(100, "2026-03-28T10:00:00Z");
 
         assert!(!current.is_unchanged_since(&earlier_version));
     }
 
     #[test]
     fn should_treat_symbolic_link_with_new_target_as_changed() {
-        assert!(!symbolic_link("new.txt").is_unchanged_since(&symbolic_link("old.txt")));
+        assert!(!notes_link("new.txt").is_unchanged_since(&notes_link("old.txt")));
     }
 
     #[test]
     fn should_find_file_in_manifest_by_relative_path() {
-        let file = regular_file(100, "2026-03-28T10:00:00Z");
+        let file = notes(100, "2026-03-28T10:00:00Z");
         let manifest = Manifest::new([file.clone()]);
 
         assert_eq!(manifest.get(&file.relative_path), Some(&file));
-        assert_eq!(manifest.get(&RelativePath::new("other.txt").unwrap()), None);
+        assert_eq!(manifest.get(&relative_path("other.txt")), None);
     }
 }

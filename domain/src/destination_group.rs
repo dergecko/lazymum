@@ -111,14 +111,8 @@ fn validate_destinations(destinations: &[Destination]) -> Result<(), Destination
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::absolute_path::absolute_path;
+    use crate::test_support::{local_folder, relative_path};
     use uuid::Uuid;
-
-    fn local(path: &str) -> Destination {
-        Destination::LocalFolder {
-            path: absolute_path(path),
-        }
-    }
 
     fn device(number: u128) -> DeviceId {
         DeviceId::from_uuid(Uuid::from_u128(number))
@@ -127,7 +121,7 @@ mod tests {
     fn usb(number: u128, subfolder: Option<&str>) -> Destination {
         Destination::UsbDrive {
             device_id: device(number),
-            subfolder: subfolder.map(|path| RelativePath::new(path).unwrap()),
+            subfolder: subfolder.map(relative_path),
         }
     }
 
@@ -141,11 +135,11 @@ mod tests {
 
     #[test]
     fn should_keep_destinations_in_the_order_they_were_added() {
-        let group = create(vec![usb(1, Some("backups")), local("/mnt/nas")]).unwrap();
+        let group = create(vec![usb(1, Some("backups")), local_folder("/mnt/nas")]).unwrap();
 
         assert_eq!(
             group.destinations(),
-            [usb(1, Some("backups")), local("/mnt/nas")]
+            [usb(1, Some("backups")), local_folder("/mnt/nas")]
         );
     }
 
@@ -160,7 +154,7 @@ mod tests {
     #[test]
     fn should_reject_destination_listed_twice() {
         assert_eq!(
-            create(vec![usb(1, None), local("/mnt/nas"), usb(1, None)]),
+            create(vec![usb(1, None), local_folder("/mnt/nas"), usb(1, None)]),
             Err(DestinationGroupError::DuplicateDestination(usb(1, None)))
         );
     }
@@ -172,17 +166,17 @@ mod tests {
 
     #[test]
     fn should_keep_destinations_when_replacement_is_invalid() {
-        let mut group = create(vec![local("/mnt/nas")]).unwrap();
+        let mut group = create(vec![local_folder("/mnt/nas")]).unwrap();
 
         let result = group.replace_destinations(Vec::new());
 
         assert_eq!(result, Err(DestinationGroupError::NoDestinations));
-        assert_eq!(group.destinations(), [local("/mnt/nas")]);
+        assert_eq!(group.destinations(), [local_folder("/mnt/nas")]);
     }
 
     #[test]
     fn should_tell_whether_group_targets_usb_drive() {
-        let group = create(vec![local("/mnt/nas"), usb(1, None)]).unwrap();
+        let group = create(vec![local_folder("/mnt/nas"), usb(1, None)]).unwrap();
 
         assert!(group.targets_device(device(1)));
         assert!(!group.targets_device(device(2)));

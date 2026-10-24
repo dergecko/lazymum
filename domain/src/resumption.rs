@@ -65,34 +65,10 @@ fn is_already_done(planned: &PlannedFile, existing_entry: &FileMetadata) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::{CannotStoreReason, FileChange};
-    use crate::file_metadata::FileKind;
-
-    fn file(path: &str, size_in_bytes: u64, last_modified_at: &str) -> FileMetadata {
-        FileMetadata {
-            relative_path: RelativePath::new(path).unwrap(),
-            kind: FileKind::RegularFile,
-            size_in_bytes,
-            last_modified_at: last_modified_at.parse().unwrap(),
-        }
-    }
-
-    fn link(path: &str, target_path: &str, last_modified_at: &str) -> FileMetadata {
-        FileMetadata {
-            kind: FileKind::SymbolicLink {
-                target_path: target_path.to_string(),
-            },
-            ..file(path, 0, last_modified_at)
-        }
-    }
-
-    fn planned(file: FileMetadata, action: FileAction) -> PlannedFile {
-        PlannedFile {
-            file,
-            change: FileChange::Added,
-            action,
-        }
-    }
+    use crate::change_plan::CannotStoreReason;
+    use crate::test_support::{
+        ELEVEN_O_CLOCK, TEN_O_CLOCK, planned, regular_file, relative_path, symbolic_link,
+    };
 
     fn change_plan(planned_files: Vec<PlannedFile>) -> ChangePlan {
         ChangePlan {
@@ -108,18 +84,11 @@ mod tests {
             .collect()
     }
 
-    fn path(text: &str) -> RelativePath {
-        RelativePath::new(text).unwrap()
-    }
-
-    const TEN_O_CLOCK: &str = "2026-03-28T10:00:00Z";
-    const ELEVEN_O_CLOCK: &str = "2026-03-28T11:00:00Z";
-
     #[test]
     fn should_leave_everything_to_do_when_there_is_no_unfinished_snapshot() {
         let plan = change_plan(vec![
-            planned(file("b.txt", 1, TEN_O_CLOCK), FileAction::Copy),
-            planned(file("a.txt", 1, TEN_O_CLOCK), FileAction::Copy),
+            planned(regular_file("b.txt", 1, TEN_O_CLOCK), FileAction::Copy),
+            planned(regular_file("a.txt", 1, TEN_O_CLOCK), FileAction::Copy),
         ]);
 
         let resumption = plan_resumption(&plan, &Manifest::default());
@@ -132,16 +101,22 @@ mod tests {
     #[test]
     fn should_skip_files_already_in_the_unfinished_snapshot() {
         let plan = change_plan(vec![
-            planned(file("copied.txt", 10, TEN_O_CLOCK), FileAction::Copy),
             planned(
-                file("linked.txt", 20, TEN_O_CLOCK),
+                regular_file("copied.txt", 10, TEN_O_CLOCK),
+                FileAction::Copy,
+            ),
+            planned(
+                regular_file("linked.txt", 20, TEN_O_CLOCK),
                 FileAction::HardLinkFromPreviousSnapshot,
             ),
-            planned(file("missing.txt", 30, TEN_O_CLOCK), FileAction::Copy),
+            planned(
+                regular_file("missing.txt", 30, TEN_O_CLOCK),
+                FileAction::Copy,
+            ),
         ]);
         let partial = Manifest::new([
-            file("copied.txt", 10, TEN_O_CLOCK),
-            file("linked.txt", 20, TEN_O_CLOCK),
+            regular_file("copied.txt", 10, TEN_O_CLOCK),
+            regular_file("linked.txt", 20, TEN_O_CLOCK),
         ]);
 
         let resumption = plan_resumption(&plan, &partial);
@@ -157,57 +132,67 @@ mod tests {
     #[test]
     fn should_redo_and_remove_file_whose_source_changed_while_stopped() {
         let plan = change_plan(vec![planned(
-            file("notes.txt", 12, ELEVEN_O_CLOCK),
+            regular_file("notes.txt", 12, ELEVEN_O_CLOCK),
             FileAction::Copy,
         )]);
-        let partial = Manifest::new([file("notes.txt", 10, TEN_O_CLOCK)]);
+        let partial = Manifest::new([regular_file("notes.txt", 10, TEN_O_CLOCK)]);
 
         let resumption = plan_resumption(&plan, &partial);
 
         assert_eq!(paths(&resumption.remaining_actions), vec!["notes.txt"]);
-        assert_eq!(resumption.entries_to_remove, vec![path("notes.txt")]);
+        assert_eq!(
+            resumption.entries_to_remove,
+            vec![relative_path("notes.txt")]
+        );
     }
 
     #[test]
     fn should_remove_files_deleted_from_the_source_while_stopped() {
         let plan = change_plan(vec![planned(
-            file("kept.txt", 1, TEN_O_CLOCK),
+            regular_file("kept.txt", 1, TEN_O_CLOCK),
             FileAction::Copy,
         )]);
         let partial = Manifest::new([
-            file("kept.txt", 1, TEN_O_CLOCK),
-            file("deleted.txt", 1, TEN_O_CLOCK),
+            regular_file("kept.txt", 1, TEN_O_CLOCK),
+            regular_file("deleted.txt", 1, TEN_O_CLOCK),
         ]);
 
         let resumption = plan_resumption(&plan, &partial);
 
-        assert_eq!(resumption.entries_to_remove, vec![path("deleted.txt")]);
+        assert_eq!(
+            resumption.entries_to_remove,
+            vec![relative_path("deleted.txt")]
+        );
     }
 
     #[test]
     fn should_remove_leftover_temporary_file_of_an_interrupted_copy() {
         let plan = change_plan(vec![planned(
-            file("movie.mkv", 900, TEN_O_CLOCK),
+            regular_file("movie.mkv", 900, TEN_O_CLOCK),
             FileAction::Copy,
         )]);
-        let partial = Manifest::new([file("movie.mkv.lazymum-incomplete", 300, ELEVEN_O_CLOCK)]);
+        let partial = Manifest::new([regular_file(
+            "movie.mkv.lazymum-incomplete",
+            300,
+            ELEVEN_O_CLOCK,
+        )]);
 
         let resumption = plan_resumption(&plan, &partial);
 
         assert_eq!(paths(&resumption.remaining_actions), vec!["movie.mkv"]);
         assert_eq!(
             resumption.entries_to_remove,
-            vec![path("movie.mkv.lazymum-incomplete")]
+            vec![relative_path("movie.mkv.lazymum-incomplete")]
         );
     }
 
     #[test]
     fn should_skip_symbolic_link_with_the_same_target_whatever_its_time() {
         let plan = change_plan(vec![planned(
-            link("latest", "a.txt", TEN_O_CLOCK),
+            symbolic_link("latest", "a.txt", TEN_O_CLOCK),
             FileAction::CreateSymbolicLink,
         )]);
-        let partial = Manifest::new([link("latest", "a.txt", ELEVEN_O_CLOCK)]);
+        let partial = Manifest::new([symbolic_link("latest", "a.txt", ELEVEN_O_CLOCK)]);
 
         let resumption = plan_resumption(&plan, &partial);
 
@@ -218,45 +203,51 @@ mod tests {
     #[test]
     fn should_redo_symbolic_link_whose_target_changed() {
         let plan = change_plan(vec![planned(
-            link("latest", "b.txt", TEN_O_CLOCK),
+            symbolic_link("latest", "b.txt", TEN_O_CLOCK),
             FileAction::CreateSymbolicLink,
         )]);
-        let partial = Manifest::new([link("latest", "a.txt", TEN_O_CLOCK)]);
+        let partial = Manifest::new([symbolic_link("latest", "a.txt", TEN_O_CLOCK)]);
 
         let resumption = plan_resumption(&plan, &partial);
 
         assert_eq!(paths(&resumption.remaining_actions), vec!["latest"]);
-        assert_eq!(resumption.entries_to_remove, vec![path("latest")]);
+        assert_eq!(resumption.entries_to_remove, vec![relative_path("latest")]);
     }
 
     #[test]
     fn should_remove_entry_of_a_file_that_cannot_be_stored_and_report_it_again() {
         let cannot_store = FileAction::CannotStore(CannotStoreReason::SymbolicLinksNotSupported);
         let plan = change_plan(vec![planned(
-            link("latest", "a.txt", TEN_O_CLOCK),
+            symbolic_link("latest", "a.txt", TEN_O_CLOCK),
             cannot_store,
         )]);
-        let partial = Manifest::new([link("latest", "a.txt", TEN_O_CLOCK)]);
+        let partial = Manifest::new([symbolic_link("latest", "a.txt", TEN_O_CLOCK)]);
 
         let resumption = plan_resumption(&plan, &partial);
 
         assert_eq!(paths(&resumption.remaining_actions), vec!["latest"]);
-        assert_eq!(resumption.entries_to_remove, vec![path("latest")]);
+        assert_eq!(resumption.entries_to_remove, vec![relative_path("latest")]);
     }
 
     #[test]
     fn should_count_files_and_copied_bytes_already_done() {
         let plan = change_plan(vec![
-            planned(file("copied.txt", 10, TEN_O_CLOCK), FileAction::Copy),
             planned(
-                file("linked.txt", 20, TEN_O_CLOCK),
+                regular_file("copied.txt", 10, TEN_O_CLOCK),
+                FileAction::Copy,
+            ),
+            planned(
+                regular_file("linked.txt", 20, TEN_O_CLOCK),
                 FileAction::HardLinkFromPreviousSnapshot,
             ),
-            planned(file("missing.txt", 30, TEN_O_CLOCK), FileAction::Copy),
+            planned(
+                regular_file("missing.txt", 30, TEN_O_CLOCK),
+                FileAction::Copy,
+            ),
         ]);
         let partial = Manifest::new([
-            file("copied.txt", 10, TEN_O_CLOCK),
-            file("linked.txt", 20, TEN_O_CLOCK),
+            regular_file("copied.txt", 10, TEN_O_CLOCK),
+            regular_file("linked.txt", 20, TEN_O_CLOCK),
         ]);
 
         let resumption = plan_resumption(&plan, &partial);

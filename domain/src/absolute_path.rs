@@ -62,20 +62,10 @@ impl fmt::Display for AbsolutePath {
     }
 }
 
-/// Builds a platform-specific absolute path from a `/`-separated one, for tests.
-#[cfg(test)]
-pub(crate) fn absolute_path(unix_style_path: &str) -> AbsolutePath {
-    let path = if cfg!(windows) {
-        format!("C:{unix_style_path}")
-    } else {
-        unix_style_path.to_string()
-    };
-    AbsolutePath::new(path).unwrap()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{absolute_path, relative_path};
     use test_case::test_case;
 
     #[test]
@@ -118,8 +108,8 @@ mod tests {
 
     #[test]
     fn should_join_relative_path_below_the_folder() {
-        let joined = absolute_path("/media/usb/lazymum")
-            .join(&RelativePath::new("photos/2026/beach.jpg").unwrap());
+        let joined =
+            absolute_path("/media/usb/lazymum").join(&relative_path("photos/2026/beach.jpg"));
 
         assert_eq!(
             joined,
@@ -131,6 +121,6 @@ mod tests {
     fn should_place_joined_path_inside_the_folder() {
         let folder = absolute_path("/media/usb");
 
-        assert!(folder.contains(&folder.join(&RelativePath::new("a/b").unwrap())));
+        assert!(folder.contains(&folder.join(&relative_path("a/b"))));
     }
 }

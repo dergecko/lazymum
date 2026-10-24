@@ -57,25 +57,15 @@ impl SpaceRequirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::{CannotStoreReason, FileAction, FileChange};
-    use crate::file_metadata::{FileKind, FileMetadata};
-    use crate::relative_path::RelativePath;
+    use crate::change_plan::{CannotStoreReason, FileAction};
+    use crate::test_support::{self, TEN_O_CLOCK, regular_file};
     use test_case::test_case;
 
     const MEBIBYTE: u64 = 1024 * 1024;
     const GIBIBYTE: u64 = 1024 * MEBIBYTE;
 
     fn planned(size_in_bytes: u64, action: FileAction) -> PlannedFile {
-        PlannedFile {
-            file: FileMetadata {
-                relative_path: RelativePath::new("file.bin").unwrap(),
-                kind: FileKind::RegularFile,
-                size_in_bytes,
-                last_modified_at: "2026-03-28T10:00:00Z".parse().unwrap(),
-            },
-            change: FileChange::Added,
-            action,
-        }
+        test_support::planned(regular_file("file.bin", size_in_bytes, TEN_O_CLOCK), action)
     }
 
     #[test]

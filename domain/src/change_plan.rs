@@ -185,26 +185,17 @@ fn choose_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{TEN_O_CLOCK, planned, regular_file, relative_path, symbolic_link};
     use test_case::test_case;
 
     const FAT32_MAXIMUM_FILE_SIZE: u64 = 4 * 1024 * 1024 * 1024 - 1;
 
     fn file(path: &str, size_in_bytes: u64) -> FileMetadata {
-        FileMetadata {
-            relative_path: RelativePath::new(path).unwrap(),
-            kind: FileKind::RegularFile,
-            size_in_bytes,
-            last_modified_at: "2026-03-28T10:00:00Z".parse().unwrap(),
-        }
+        regular_file(path, size_in_bytes, TEN_O_CLOCK)
     }
 
     fn link(path: &str, target_path: &str) -> FileMetadata {
-        FileMetadata {
-            kind: FileKind::SymbolicLink {
-                target_path: target_path.to_string(),
-            },
-            ..file(path, 0)
-        }
+        symbolic_link(path, target_path, TEN_O_CLOCK)
     }
 
     fn full_featured() -> DestinationCapabilities {
@@ -281,10 +272,7 @@ mod tests {
 
         assert_eq!(
             plan.deleted_files,
-            vec![
-                RelativePath::new("a.txt").unwrap(),
-                RelativePath::new("c.txt").unwrap()
-            ]
+            vec![relative_path("a.txt"), relative_path("c.txt")]
         );
     }
 
@@ -305,23 +293,17 @@ mod tests {
     #[test]
     fn should_sum_only_sizes_of_copied_files() {
         let planned_files = [
-            PlannedFile {
-                file: file("copied.txt", 10),
-                change: FileChange::Added,
-                action: FileAction::Copy,
-            },
-            PlannedFile {
-                file: file("linked.txt", 20),
-                change: FileChange::Unchanged,
-                action: FileAction::HardLinkFromPreviousSnapshot,
-            },
-            PlannedFile {
-                file: file("movie.mkv", 40),
-                change: FileChange::Added,
-                action: FileAction::CannotStore(CannotStoreReason::ExceedsMaximumFileSize {
+            planned(file("copied.txt", 10), FileAction::Copy),
+            planned(
+                file("linked.txt", 20),
+                FileAction::HardLinkFromPreviousSnapshot,
+            ),
+            planned(
+                file("movie.mkv", 40),
+                FileAction::CannotStore(CannotStoreReason::ExceedsMaximumFileSize {
                     maximum_file_size_in_bytes: 30,
                 }),
-            },
+            ),
         ];
 
         assert_eq!(bytes_to_copy(&planned_files), 10);
@@ -329,11 +311,7 @@ mod tests {
 
     #[test]
     fn should_not_overflow_when_copied_sizes_are_huge() {
-        let huge = PlannedFile {
-            file: file("huge.bin", u64::MAX),
-            change: FileChange::Added,
-            action: FileAction::Copy,
-        };
+        let huge = planned(file("huge.bin", u64::MAX), FileAction::Copy);
 
         assert_eq!(bytes_to_copy(&[huge.clone(), huge]), u64::MAX);
     }

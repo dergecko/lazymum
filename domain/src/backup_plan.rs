@@ -162,8 +162,8 @@ pub fn check_destinations_outside_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::absolute_path::absolute_path;
     use crate::ids::DeviceId;
+    use crate::test_support::{absolute_path, local_folder};
     use jiff::civil::time;
     use std::num::NonZeroU8;
     use uuid::Uuid;
@@ -207,12 +207,6 @@ mod tests {
         .unwrap()
     }
 
-    fn local(path: &str) -> Destination {
-        Destination::LocalFolder {
-            path: absolute_path(path),
-        }
-    }
-
     #[test]
     fn should_be_enabled_when_created() {
         assert!(plan(None).is_enabled());
@@ -249,7 +243,10 @@ mod tests {
     #[test]
     fn should_accept_destinations_outside_sources() {
         let sources = source_group(&["/home/anna/photos"]);
-        let destinations = destination_group(vec![local("/mnt/nas"), local("/home/anna/backups")]);
+        let destinations = destination_group(vec![
+            local_folder("/mnt/nas"),
+            local_folder("/home/anna/backups"),
+        ]);
 
         assert_eq!(
             check_destinations_outside_sources(&sources, &destinations),
@@ -260,8 +257,10 @@ mod tests {
     #[test]
     fn should_reject_local_destination_inside_source() {
         let sources = source_group(&["/home/anna/documents", "/home/anna/photos"]);
-        let destinations =
-            destination_group(vec![local("/mnt/nas"), local("/home/anna/photos/backup")]);
+        let destinations = destination_group(vec![
+            local_folder("/mnt/nas"),
+            local_folder("/home/anna/photos/backup"),
+        ]);
 
         assert_eq!(
             check_destinations_outside_sources(&sources, &destinations),

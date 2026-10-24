@@ -105,7 +105,7 @@ fn validate_source_folders(source_folders: &[AbsolutePath]) -> Result<(), Source
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::absolute_path::absolute_path;
+    use crate::test_support::absolute_path;
     use uuid::Uuid;
 
     fn folders(paths: &[&str]) -> Vec<AbsolutePath> {

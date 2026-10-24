@@ -249,21 +249,15 @@ impl ExecutionRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::absolute_path::absolute_path;
+    use crate::test_support::{at_second, local_folder, relative_path};
     use test_case::test_case;
     use uuid::Uuid;
-
-    fn at_second(second: i64) -> Timestamp {
-        Timestamp::from_second(1_774_692_000 + second).unwrap()
-    }
 
     fn running_record() -> ExecutionRecord {
         ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::nil()),
             BackupPlanId::from_uuid(Uuid::nil()),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            local_folder("/mnt/nas"),
             RunTrigger::Manual,
             at_second(0),
             None,
@@ -272,7 +266,7 @@ mod tests {
 
     fn failed_file(path: &str) -> FailedFile {
         FailedFile {
-            relative_path: RelativePath::new(path).unwrap(),
+            relative_path: relative_path(path),
             reason: "file is locked".to_string(),
         }
     }
@@ -367,9 +361,7 @@ mod tests {
         let record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(2)),
             BackupPlanId::from_uuid(Uuid::nil()),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            local_folder("/mnt/nas"),
             RunTrigger::UsbDrive,
             at_second(100),
             Some(first_attempt),
