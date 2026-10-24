@@ -1,6 +1,6 @@
 //! Whether a backup fits on a destination, checked before anything is written.
 
-use crate::change_plan::{ChangePlan, bytes_to_copy};
+use crate::change_plan::{PlannedFile, bytes_to_copy};
 
 /// Smallest safety margin added on top of the copied bytes.
 const MINIMUM_SAFETY_MARGIN_IN_BYTES: u64 = 10 * 1024 * 1024;
@@ -25,8 +25,8 @@ pub struct InsufficientSpace {
 
 impl SpaceRequirement {
     /// Space needed for the copied files plus a safety margin. Links take no space.
-    pub fn for_plan(plan: &ChangePlan) -> Self {
-        let copied_bytes = bytes_to_copy(&plan.planned_files);
+    pub fn for_planned_files(planned_files: &[PlannedFile]) -> Self {
+        let copied_bytes = bytes_to_copy(planned_files);
         let safety_margin = if copied_bytes == 0 {
             0
         } else {
@@ -57,7 +57,7 @@ impl SpaceRequirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::{CannotStoreReason, FileAction, FileChange, PlannedFile};
+    use crate::change_plan::{CannotStoreReason, FileAction, FileChange};
     use crate::file_metadata::{FileKind, FileMetadata};
     use crate::relative_path::RelativePath;
     use test_case::test_case;
@@ -78,16 +78,9 @@ mod tests {
         }
     }
 
-    fn plan_of(planned_files: Vec<PlannedFile>) -> ChangePlan {
-        ChangePlan {
-            planned_files,
-            deleted_files: Vec::new(),
-        }
-    }
-
     #[test]
     fn should_count_only_copied_files() {
-        let plan = plan_of(vec![
+        let planned_files = [
             planned(100 * MEBIBYTE, FileAction::Copy),
             planned(100 * MEBIBYTE, FileAction::HardLinkFromPreviousSnapshot),
             planned(100 * MEBIBYTE, FileAction::CreateSymbolicLink),
@@ -95,9 +88,9 @@ mod tests {
                 100 * MEBIBYTE,
                 FileAction::CannotStore(CannotStoreReason::SymbolicLinksNotSupported),
             ),
-        ]);
+        ];
 
-        let required_bytes = SpaceRequirement::for_plan(&plan).required_bytes();
+        let required_bytes = SpaceRequirement::for_planned_files(&planned_files).required_bytes();
 
         assert_eq!(
             required_bytes,
@@ -109,41 +102,44 @@ mod tests {
     #[test_case(100 * GIBIBYTE, 101 * GIBIBYTE ; "one percent margin for large backups")]
     #[test_case(0, 0 ; "no margin when nothing is copied")]
     fn should_add_safety_margin(copied_bytes: u64, expected_required_bytes: u64) {
-        let plan = plan_of(vec![planned(copied_bytes, FileAction::Copy)]);
+        let planned_files = [planned(copied_bytes, FileAction::Copy)];
 
         assert_eq!(
-            SpaceRequirement::for_plan(&plan).required_bytes(),
+            SpaceRequirement::for_planned_files(&planned_files).required_bytes(),
             expected_required_bytes
         );
     }
 
     #[test]
     fn should_not_overflow_when_copied_sizes_are_huge() {
-        let plan = plan_of(vec![
+        let planned_files = [
             planned(u64::MAX, FileAction::Copy),
             planned(u64::MAX, FileAction::Copy),
-        ]);
+        ];
 
-        assert_eq!(SpaceRequirement::for_plan(&plan).required_bytes(), u64::MAX);
+        assert_eq!(
+            SpaceRequirement::for_planned_files(&planned_files).required_bytes(),
+            u64::MAX
+        );
     }
 
     #[test_case(20 * MEBIBYTE ; "more space than needed")]
     #[test_case(11 * MEBIBYTE ; "exactly the needed space")]
     fn should_accept_when_destination_has_enough_space(available_bytes: u64) {
-        let plan = plan_of(vec![planned(MEBIBYTE, FileAction::Copy)]);
+        let planned_files = [planned(MEBIBYTE, FileAction::Copy)];
 
         assert_eq!(
-            SpaceRequirement::for_plan(&plan).check(available_bytes),
+            SpaceRequirement::for_planned_files(&planned_files).check(available_bytes),
             Ok(())
         );
     }
 
     #[test]
     fn should_reject_when_destination_has_too_little_space() {
-        let plan = plan_of(vec![planned(MEBIBYTE, FileAction::Copy)]);
+        let planned_files = [planned(MEBIBYTE, FileAction::Copy)];
 
         assert_eq!(
-            SpaceRequirement::for_plan(&plan).check(11 * MEBIBYTE - 1),
+            SpaceRequirement::for_planned_files(&planned_files).check(11 * MEBIBYTE - 1),
             Err(InsufficientSpace {
                 required_bytes: 11 * MEBIBYTE,
                 available_bytes: 11 * MEBIBYTE - 1,
