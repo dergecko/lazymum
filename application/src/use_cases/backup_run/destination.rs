@@ -3,6 +3,7 @@
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::Destination;
+use domain::ids::BackupPlanId;
 use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
@@ -112,6 +113,29 @@ impl<P: Ports> BackupRun<P> {
             .file_system()
             .remove_directory_recursively(unfinished_folder)
             .await;
+    }
+
+    /// Deletes every unfinished snapshot of the plan on the destination, if it is reachable.
+    pub(super) async fn discard_unfinished_snapshots_on(
+        &self,
+        plan_id: BackupPlanId,
+        destination: &Destination,
+    ) {
+        let Some(root) = self.reachable_root(destination).await else {
+            return;
+        };
+        let plan_folder = plan_folder(&root, plan_id);
+        let names = self
+            .ports
+            .file_system()
+            .list_directory_names(&plan_folder)
+            .await
+            .unwrap_or_default();
+        let folders = classify_snapshot_folders(names);
+        for folder in folders.resumable.iter().chain(&folders.stale) {
+            self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name()))
+                .await;
+        }
     }
 
     /// The folder backups are written below, if the destination is available.

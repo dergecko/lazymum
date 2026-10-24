@@ -8,7 +8,7 @@ mod source_scan;
 use std::sync::Arc;
 
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
@@ -88,24 +88,7 @@ impl<P: Ports> BackupRun<P> {
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
-        let plan = self
-            .ports
-            .plans()
-            .find(plan_id)
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::Plan))?;
-        let source_group = self
-            .ports
-            .source_groups()
-            .find(plan.source_group_id())
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::SourceGroup))?;
-        let destination_group = self
-            .ports
-            .destination_groups()
-            .find(plan.destination_group_id())
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::DestinationGroup))?;
+        let (plan, source_group, destination_group) = self.load_plan(plan_id).await?;
 
         let mut records = Vec::new();
         for destination in destination_group.destinations() {
@@ -124,6 +107,44 @@ impl<P: Ports> BackupRun<P> {
             );
         }
         Ok(records)
+    }
+
+    /// Deletes the plan's unfinished snapshots on every reachable destination, so the next run starts over.
+    pub async fn discard_unfinished_snapshots(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<(), BackupRunError> {
+        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        for destination in destination_group.destinations() {
+            self.discard_unfinished_snapshots_on(plan.id(), destination)
+                .await;
+        }
+        Ok(())
+    }
+
+    async fn load_plan(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<(BackupPlan, SourceGroup, DestinationGroup), BackupRunError> {
+        let plan = self
+            .ports
+            .plans()
+            .find(plan_id)
+            .await?
+            .ok_or(BackupRunError::NotFound(EntityKind::Plan))?;
+        let source_group = self
+            .ports
+            .source_groups()
+            .find(plan.source_group_id())
+            .await?
+            .ok_or(BackupRunError::NotFound(EntityKind::SourceGroup))?;
+        let destination_group = self
+            .ports
+            .destination_groups()
+            .find(plan.destination_group_id())
+            .await?
+            .ok_or(BackupRunError::NotFound(EntityKind::DestinationGroup))?;
+        Ok((plan, source_group, destination_group))
     }
 
     async fn run_on_destination(
