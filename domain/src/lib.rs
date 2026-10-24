@@ -2,6 +2,7 @@
 
 pub mod change_plan;
 pub mod file_metadata;
+pub mod progress;
 pub mod relative_path;
 pub mod retention_policy;
 pub mod retry_policy;
