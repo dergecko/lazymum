@@ -20,7 +20,7 @@ jobs:
         operating_system: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.operating_system }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
