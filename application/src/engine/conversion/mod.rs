@@ -84,23 +84,3 @@ impl<T: ToView> ToView for [T] {
         self.iter().map(ToView::to_view).collect()
     }
 }
-
-/// Paths valid on every platform for the conversion tests.
-#[cfg(test)]
-mod test_support {
-    use std::path::PathBuf;
-
-    use domain::absolute_path::AbsolutePath;
-
-    pub(super) fn path(unix_style_path: &str) -> PathBuf {
-        if cfg!(windows) {
-            PathBuf::from(format!("C:{unix_style_path}"))
-        } else {
-            PathBuf::from(unix_style_path)
-        }
-    }
-
-    pub(super) fn absolute_path(unix_style_path: &str) -> AbsolutePath {
-        AbsolutePath::new(path(unix_style_path)).unwrap()
-    }
-}

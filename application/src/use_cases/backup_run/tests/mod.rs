@@ -12,7 +12,7 @@ use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
-use jiff::{SignedDuration, Timestamp};
+use jiff::SignedDuration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -21,19 +21,11 @@ use super::{BackupRun, BackupRunError, RunEvent, RunProgress};
 use crate::ports::file_system::FileSystem;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
+use crate::testing::paths::{absolute_path, at_second};
 use crate::use_cases::EntityKind;
 
 /// Name of the first snapshot, taken at the fixture's start time.
 const FIRST_SNAPSHOT: &str = "2026-05-12T10-00-00+0200";
-
-fn absolute_path(unix_style_path: &str) -> AbsolutePath {
-    let path = if cfg!(windows) {
-        format!("C:{unix_style_path}")
-    } else {
-        unix_style_path.to_string()
-    };
-    AbsolutePath::new(path).unwrap()
-}
 
 fn relative_path(text: &str) -> RelativePath {
     RelativePath::new(text).unwrap()
@@ -42,10 +34,6 @@ fn relative_path(text: &str) -> RelativePath {
 /// Where a source file ends up inside a snapshot, which mirrors its full path.
 fn mirrored(unix_style_path: &str) -> RelativePath {
     absolute_path(unix_style_path).without_root().unwrap()
-}
-
-fn at_second(second: i64) -> Timestamp {
-    Timestamp::from_second(1_774_692_000 + second).unwrap()
 }
 
 struct Fixture {

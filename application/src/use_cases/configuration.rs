@@ -155,6 +155,7 @@ pub(crate) mod test_support {
     use super::Configuration;
     use crate::ports::repository::Repository;
     use crate::testing::in_memory_ports::InMemoryPorts;
+    use crate::testing::paths::absolute_path;
 
     /// Configuration use cases on fakes, with access to the fakes.
     pub(crate) struct Fixture {
@@ -233,17 +234,7 @@ pub(crate) mod test_support {
     }
 
     pub(crate) fn absolute_paths(paths: &[&str]) -> Vec<AbsolutePath> {
-        paths
-            .iter()
-            .map(|path| {
-                let path = if cfg!(windows) {
-                    format!("C:{path}")
-                } else {
-                    path.to_string()
-                };
-                AbsolutePath::new(path).unwrap()
-            })
-            .collect()
+        paths.iter().map(|path| absolute_path(path)).collect()
     }
 
     pub(crate) fn source_group_id(number: u128) -> SourceGroupId {

@@ -6,5 +6,6 @@ pub mod history_repository_contract;
 pub mod in_memory_file_system;
 pub mod in_memory_ports;
 pub mod in_memory_repository;
+pub mod paths;
 pub mod repository_contract;
 pub mod sequential_id_generator;

@@ -157,8 +157,8 @@ mod tests {
     use test_case::test_case;
 
     use super::*;
-    use crate::engine::conversion::test_support::{absolute_path, path};
     use crate::ports::repository::RepositoryError;
+    use crate::testing::paths::{absolute_path, path};
     use crate::use_cases::EntityKind;
     use crate::use_cases::configuration::ConfigurationError;
 

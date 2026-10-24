@@ -170,7 +170,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::engine::conversion::test_support::{absolute_path, path};
+    use crate::testing::paths::{absolute_path, path};
 
     fn settings() -> PlanSettingsView {
         PlanSettingsView {

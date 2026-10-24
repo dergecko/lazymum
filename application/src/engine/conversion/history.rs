@@ -203,7 +203,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::engine::conversion::test_support::{absolute_path, path};
+    use crate::testing::paths::{absolute_path, path};
 
     #[test]
     fn should_show_a_history_entry_with_its_outcome_and_statistics() {

@@ -2,16 +2,15 @@
 
 use std::num::NonZeroU32;
 
-use domain::absolute_path::AbsolutePath;
 use domain::configuration::destination_group::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
-use jiff::Timestamp;
 use uuid::Uuid;
 
 use crate::ports::history_repository::{HistoryRepository, Page};
+use crate::testing::paths::{absolute_path, at_second};
 
 /// Runs all contract checks, each on a fresh repository.
 pub async fn check_history_repository_contract<R: HistoryRepository>(
@@ -29,18 +28,9 @@ fn plan(number: u128) -> BackupPlanId {
 }
 
 fn destination(folder: &str) -> Destination {
-    let path = if cfg!(windows) {
-        format!("C:{folder}")
-    } else {
-        folder.to_string()
-    };
     Destination::LocalFolder {
-        path: AbsolutePath::new(path).unwrap(),
+        path: absolute_path(folder),
     }
-}
-
-fn at_second(second: i64) -> Timestamp {
-    Timestamp::from_second(1_774_692_000 + second).unwrap()
 }
 
 fn running(id: u128, plan_number: u128, folder: &str, started_second: i64) -> ExecutionRecord {

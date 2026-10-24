@@ -4,31 +4,14 @@ use std::time::Duration;
 use api::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
 use api::views::{DestinationView, HistoryEntryView, PlanSettingsView};
-use domain::absolute_path::AbsolutePath;
-use jiff::Timestamp;
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
 use crate::testing::in_memory_ports::InMemoryPorts;
+use crate::testing::paths::{absolute_path, at_second, path};
 
 /// Longest a test waits for the engine before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(5);
-
-fn path(unix_style_path: &str) -> std::path::PathBuf {
-    if cfg!(windows) {
-        std::path::PathBuf::from(format!("C:{unix_style_path}"))
-    } else {
-        std::path::PathBuf::from(unix_style_path)
-    }
-}
-
-fn absolute_path(unix_style_path: &str) -> AbsolutePath {
-    AbsolutePath::new(path(unix_style_path)).unwrap()
-}
-
-fn at_second(second: i64) -> Timestamp {
-    Timestamp::from_second(1_778_572_800 + second).unwrap()
-}
 
 fn ports() -> Arc<InMemoryPorts> {
     let ports = Arc::new(InMemoryPorts::starting_at(

@@ -516,21 +516,9 @@ impl FileSystem for InMemoryFileSystem {
 mod tests {
     use super::*;
     use crate::testing::file_system_contract::{FileSystemFixture, check_file_system_contract};
+    use crate::testing::paths::{absolute_path, at_second};
     use domain::relative_path::RelativePath;
     use tokio::sync::mpsc;
-
-    fn absolute_path(unix_style_path: &str) -> AbsolutePath {
-        let path = if cfg!(windows) {
-            format!("C:{unix_style_path}")
-        } else {
-            unix_style_path.to_string()
-        };
-        AbsolutePath::new(path).unwrap()
-    }
-
-    fn at_second(second: i64) -> Timestamp {
-        Timestamp::from_second(1_774_692_000 + second).unwrap()
-    }
 
     struct InMemoryFixture {
         file_system: InMemoryFileSystem,

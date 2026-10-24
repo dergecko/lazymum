@@ -43,7 +43,6 @@ impl<P: Ports> InterruptedRuns<P> {
 mod tests {
     use std::sync::Arc;
 
-    use domain::absolute_path::AbsolutePath;
     use domain::configuration::destination_group::Destination;
     use domain::ids::{BackupPlanId, ExecutionRecordId};
     use domain::run::execution_record::{ExecutionRecord, RunOutcome, RunStatistics, RunTrigger};
@@ -52,6 +51,7 @@ mod tests {
 
     use super::*;
     use crate::testing::in_memory_ports::InMemoryPorts;
+    use crate::testing::paths::absolute_path;
 
     const STARTUP: &str = "2026-05-12T10:00:00Z";
 
@@ -60,16 +60,11 @@ mod tests {
     }
 
     fn running_since(id: u128, started_at: &str) -> ExecutionRecord {
-        let folder = if cfg!(windows) {
-            "C:/mnt/nas"
-        } else {
-            "/mnt/nas"
-        };
         ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
             BackupPlanId::from_uuid(Uuid::from_u128(300)),
             Destination::LocalFolder {
-                path: AbsolutePath::new(folder).unwrap(),
+                path: absolute_path("/mnt/nas"),
             },
             RunTrigger::Manual,
             at(started_at),

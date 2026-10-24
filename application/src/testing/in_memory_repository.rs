@@ -116,23 +116,19 @@ impl HistoryRepository for InMemoryRepository<ExecutionRecord> {
 mod tests {
     use super::*;
     use crate::testing::history_repository_contract::check_history_repository_contract;
+    use crate::testing::paths::absolute_path;
     use crate::testing::repository_contract::check_repository_contract;
-    use domain::absolute_path::AbsolutePath;
+
     use domain::configuration::source_group::SourceGroup;
     use domain::ids::SourceGroupId;
     use domain::name::Name;
     use uuid::Uuid;
 
     fn source_group(id: u128, name: &str) -> SourceGroup {
-        let folder = if cfg!(windows) {
-            "C:/home/anna"
-        } else {
-            "/home/anna"
-        };
         SourceGroup::new(
             SourceGroupId::from_uuid(Uuid::from_u128(id)),
             Name::new(name).unwrap(),
-            vec![AbsolutePath::new(folder).unwrap()],
+            vec![absolute_path("/home/anna")],
         )
         .unwrap()
     }
