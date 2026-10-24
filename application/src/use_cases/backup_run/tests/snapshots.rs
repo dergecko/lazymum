@@ -293,3 +293,56 @@ async fn should_refuse_to_run_an_unknown_plan() {
 
     assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
 }
+
+/// A short label per event, ignoring progress, to check the order of milestones.
+fn milestones(events: &[RunEvent]) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            RunEvent::DestinationStarted {
+                destination,
+                is_resumed,
+                ..
+            } => Some(format!("started {destination:?} resumed={is_resumed}")),
+            RunEvent::DestinationFinished(record) => Some(format!(
+                "finished {:?} {:?}",
+                record.destination(),
+                record.outcome()
+            )),
+            RunEvent::Progress(_) => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn should_announce_each_destination_before_writing_and_report_its_record_after() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture
+        .store_plan(&["/home/anna"], &["/mnt/nas", "/mnt/usb"], 3)
+        .await;
+
+    let (records, events) = fixture
+        .run_collecting_events(plan, CancellationToken::new())
+        .await;
+
+    let nas = Destination::LocalFolder {
+        path: absolute_path("/mnt/nas"),
+    };
+    let usb = Destination::LocalFolder {
+        path: absolute_path("/mnt/usb"),
+    };
+    assert_eq!(
+        milestones(&events),
+        vec![
+            format!("started {nas:?} resumed=false"),
+            format!("finished {:?} {:?}", Some(&nas), Some(&RunOutcome::Success)),
+            format!("started {usb:?} resumed=false"),
+            format!("finished {:?} {:?}", Some(&usb), Some(&RunOutcome::Success)),
+        ]
+    );
+    assert_eq!(
+        events.last(),
+        Some(&RunEvent::DestinationFinished(records[1].clone()))
+    );
+}

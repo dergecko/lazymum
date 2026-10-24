@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{BackupRun, BackupRunError, RunProgress};
+use super::{BackupRun, BackupRunError, RunEvent, RunProgress};
 use crate::ports::file_system::FileSystem;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
@@ -124,17 +124,33 @@ impl Fixture {
         plan_id: BackupPlanId,
         stop: CancellationToken,
     ) -> (Vec<ExecutionRecord>, Vec<RunProgress>) {
-        let (progress_sender, mut progress_receiver) = mpsc::unbounded_channel();
+        let (records, events) = self.run_collecting_events(plan_id, stop).await;
+        let progress = events
+            .into_iter()
+            .filter_map(|event| match event {
+                RunEvent::Progress(progress) => Some(progress),
+                _ => None,
+            })
+            .collect();
+        (records, progress)
+    }
+
+    async fn run_collecting_events(
+        &self,
+        plan_id: BackupPlanId,
+        stop: CancellationToken,
+    ) -> (Vec<ExecutionRecord>, Vec<RunEvent>) {
+        let (event_sender, mut event_receiver) = mpsc::unbounded_channel();
         let records = self
             .backup_run
-            .run(plan_id, RunTrigger::Manual, progress_sender, stop)
+            .run(plan_id, RunTrigger::Manual, event_sender, stop)
             .await
             .unwrap();
-        let mut progress = Vec::new();
-        while let Ok(update) = progress_receiver.try_recv() {
-            progress.push(update);
+        let mut events = Vec::new();
+        while let Ok(event) = event_receiver.try_recv() {
+            events.push(event);
         }
-        (records, progress)
+        (records, events)
     }
 
     fn plan_folder(&self, destination: &str, plan_id: BackupPlanId) -> AbsolutePath {

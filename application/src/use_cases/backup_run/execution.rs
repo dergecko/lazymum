@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use tokio::sync::mpsc::unbounded_channel;
 
 use super::preparation::PreparedSnapshot;
-use super::{BackupRun, RunProgress, Target};
+use super::{BackupRun, RunEvent, RunProgress, Target};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
@@ -80,12 +80,11 @@ impl<'run> Execution<'run> {
             self.bytes_already_done + self.bytes_copied,
             now,
         );
-        // A dropped receiver only means nobody watches the progress.
-        let _ = self.target.progress.send(RunProgress {
+        self.target.announce(RunEvent::Progress(RunProgress {
             plan_id: self.target.plan.id(),
             destination: self.target.destination.clone(),
             progress,
-        });
+        }));
     }
 }
 

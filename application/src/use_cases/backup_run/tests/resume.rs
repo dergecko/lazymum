@@ -289,3 +289,30 @@ async fn should_continue_progress_from_the_work_already_done() {
     assert_eq!((last.files_completed, last.total_files), (2, 2));
     assert_eq!((last.bytes_copied, last.total_bytes), (400, 400));
 }
+
+#[tokio::test]
+async fn should_announce_that_a_destination_is_resumed() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.add_snapshot_file(
+        "/mnt/nas",
+        plan,
+        &unfinished(UNFINISHED_NAME),
+        "/home/anna/a.txt",
+        b"a",
+        10,
+    );
+
+    let (_, events) = fixture
+        .run_collecting_events(plan, CancellationToken::new())
+        .await;
+
+    assert!(matches!(
+        events.first(),
+        Some(RunEvent::DestinationStarted {
+            is_resumed: true,
+            ..
+        })
+    ));
+}

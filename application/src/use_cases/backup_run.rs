@@ -27,6 +27,24 @@ use crate::use_cases::EntityKind;
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
 
+/// Something that happened during a run, in the order it happened.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunEvent {
+    /// The run started writing to a destination.
+    DestinationStarted {
+        /// The running plan.
+        plan_id: BackupPlanId,
+        /// The destination.
+        destination: Destination,
+        /// Whether the run continues an unfinished snapshot there.
+        is_resumed: bool,
+    },
+    /// The snapshot on a destination made progress.
+    Progress(RunProgress),
+    /// A destination is done, with its finished history record.
+    DestinationFinished(ExecutionRecord),
+}
+
 /// Progress of a run on one destination.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunProgress {
@@ -67,7 +85,7 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
         trigger: RunTrigger,
-        progress: UnboundedSender<RunProgress>,
+        events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let plan = self
@@ -97,7 +115,7 @@ impl<P: Ports> BackupRun<P> {
             let target = Target {
                 plan: &plan,
                 destination,
-                progress: &progress,
+                events: &events,
                 stop: &stop,
             };
             records.push(
@@ -115,6 +133,7 @@ impl<P: Ports> BackupRun<P> {
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let layout = self.inspect_destination(target).await;
+        let is_resumed = matches!(&layout, Ok(layout) if layout.resumable_snapshot.is_some());
         let resumed_from = match &layout {
             Ok(layout) if layout.resumable_snapshot.is_some() => {
                 self.first_attempt_of_unfinished_snapshot(target).await?
@@ -130,6 +149,11 @@ impl<P: Ports> BackupRun<P> {
             resumed_from,
         );
         self.ports.history().save(&record).await?;
+        target.announce(RunEvent::DestinationStarted {
+            plan_id: target.plan.id(),
+            destination: target.destination.clone(),
+            is_resumed,
+        });
 
         let (outcome, statistics) = match layout {
             Ok(layout) => self.write_snapshot(target, source_group, layout).await,
@@ -146,6 +170,7 @@ impl<P: Ports> BackupRun<P> {
         // A freshly started record can always be finished once.
         let _ = record.finish(outcome, statistics, finished_at);
         self.ports.history().save(&record).await?;
+        target.announce(RunEvent::DestinationFinished(record.clone()));
         Ok(record)
     }
 
@@ -221,8 +246,15 @@ impl<P: Ports> BackupRun<P> {
 struct Target<'run> {
     plan: &'run BackupPlan,
     destination: &'run Destination,
-    progress: &'run UnboundedSender<RunProgress>,
+    events: &'run UnboundedSender<RunEvent>,
     stop: &'run CancellationToken,
+}
+
+impl Target<'_> {
+    fn announce(&self, event: RunEvent) {
+        // A dropped receiver only means nobody watches the run.
+        let _ = self.events.send(event);
+    }
 }
 
 #[cfg(test)]
