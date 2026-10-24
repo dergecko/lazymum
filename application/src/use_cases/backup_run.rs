@@ -14,9 +14,11 @@ use domain::run::execution_record::{
 };
 use domain::run::progress::{Progress, ProgressTracker};
 use domain::snapshot::change_plan::{
-    CannotStoreReason, ChangeCounts, FileAction, PlannedFile, bytes_to_copy, plan_changes,
+    CannotStoreReason, ChangeCounts, DestinationCapabilities, FileAction, PlannedFile,
+    bytes_to_copy, plan_changes,
 };
 use domain::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
+use domain::snapshot::resumption::plan_resumption;
 use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::space_requirement::{InsufficientSpace, SpaceRequirement};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -140,17 +142,29 @@ where
         source_group: &SourceGroup,
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
+        let layout = self
+            .inspect_destination(target.plan, target.destination)
+            .await;
+        let resumed_from = match &layout {
+            Ok(layout) if layout.unfinished_snapshot.is_some() => {
+                self.first_attempt_of_unfinished_snapshot(target).await?
+            }
+            _ => None,
+        };
         let mut record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(self.id_generator.new_uuid()),
             target.plan.id(),
             target.destination.clone(),
             trigger,
             self.clock.now().timestamp(),
-            None,
+            resumed_from,
         );
         self.history.save(&record).await?;
 
-        let (outcome, statistics) = self.write_snapshot(target, source_group).await;
+        let (outcome, statistics) = match layout {
+            Ok(layout) => self.write_snapshot(target, source_group, layout).await,
+            Err(reason) => (RunOutcome::Failed(reason), RunStatistics::default()),
+        };
 
         // A clock set back during the run must not make the record invalid.
         let finished_at = self.clock.now().timestamp().max(record.started_at());
@@ -160,50 +174,130 @@ where
         Ok(record)
     }
 
-    /// Writes one snapshot. File system problems become the outcome instead of an error.
+    /// Finds the plan's snapshots on the destination and deletes stale unfinished ones.
+    async fn inspect_destination(
+        &self,
+        plan: &BackupPlan,
+        destination: &Destination,
+    ) -> Result<DestinationLayout, FailureReason> {
+        let root = self
+            .reachable_root(destination)
+            .await
+            .ok_or(FailureReason::DestinationUnreachable)?;
+        let plan_folder = root
+            .join(&folder_name(BACKUP_FOLDER_NAME))
+            .join(&folder_name(&plan.id().to_string()));
+        let capabilities = self
+            .file_system
+            .destination_capabilities(&root)
+            .await
+            .map_err(|error| unexpected(&error))?;
+
+        let names = self
+            .file_system
+            .list_directory_names(&plan_folder)
+            .await
+            .unwrap_or_default();
+        let mut completed_snapshots = Vec::new();
+        let mut unfinished_snapshots = Vec::new();
+        for name in names {
+            if let Ok(id) = SnapshotId::from_folder_name(&name) {
+                completed_snapshots.push((id, name));
+            } else if let Some(snapshot_name) = name.strip_suffix(UNFINISHED_SUFFIX)
+                && let Ok(id) = SnapshotId::from_folder_name(snapshot_name)
+            {
+                unfinished_snapshots.push((id, snapshot_name.to_string()));
+            }
+        }
+        completed_snapshots.sort();
+        unfinished_snapshots.sort();
+
+        // Only an unfinished snapshot newer than every finished one is worth continuing.
+        let latest_completed = completed_snapshots.last().map(|(id, _)| *id);
+        let (unfinished_snapshot, stale_snapshots) = match unfinished_snapshots.pop() {
+            Some(newest) if latest_completed.is_none_or(|latest| newest.0 > latest) => {
+                (Some(newest), unfinished_snapshots)
+            }
+            Some(outdated) => {
+                unfinished_snapshots.push(outdated);
+                (None, unfinished_snapshots)
+            }
+            None => (None, unfinished_snapshots),
+        };
+        for (_, snapshot_name) in stale_snapshots {
+            // A stale folder that can't be deleted now is deleted by a later run.
+            let _ = self
+                .file_system
+                .remove_directory_recursively(&unfinished_folder(&plan_folder, &snapshot_name))
+                .await;
+        }
+        Ok(DestinationLayout {
+            root,
+            plan_folder,
+            capabilities,
+            completed_snapshots,
+            unfinished_snapshot,
+        })
+    }
+
+    /// The attempt that started the unfinished snapshot, following earlier resumptions back.
+    async fn first_attempt_of_unfinished_snapshot(
+        &self,
+        target: &Target<'_>,
+    ) -> Result<Option<ExecutionRecordId>, RepositoryError> {
+        let latest = self
+            .history
+            .latest_for_destination(target.plan.id(), target.destination)
+            .await?;
+        Ok(latest
+            .filter(|record| {
+                record
+                    .outcome()
+                    .is_none_or(RunOutcome::leaves_resumable_snapshot)
+            })
+            .map(|record| record.resumed_from().unwrap_or(record.id())))
+    }
+
+    /// Writes or continues one snapshot. File system problems become the outcome instead of an error.
     async fn write_snapshot(
         &self,
         target: &Target<'_>,
         source_group: &SourceGroup,
+        layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
-        let without_changes = |reason| (RunOutcome::Failed(reason), RunStatistics::default());
-        let Some(destination_root) = self.reachable_root(target.destination).await else {
-            return without_changes(FailureReason::DestinationUnreachable);
-        };
-        let plan_folder = destination_root
-            .join(&folder_name(BACKUP_FOLDER_NAME))
-            .join(&folder_name(&target.plan.id().to_string()));
-        let capabilities = match self
-            .file_system
-            .destination_capabilities(&destination_root)
-            .await
-        {
-            Ok(capabilities) => capabilities,
-            Err(error) => return without_changes(unexpected(&error)),
-        };
-
-        let completed_snapshots = self.completed_snapshots(&plan_folder).await;
-        let previous_snapshot_folder = completed_snapshots
+        let previous_snapshot_folder = layout
+            .completed_snapshots
             .last()
-            .map(|(_, name)| plan_folder.join(&folder_name(name)));
+            .map(|(_, name)| layout.plan_folder.join(&folder_name(name)));
         let previous_manifest = match &previous_snapshot_folder {
             Some(folder) => self.manifest_of(folder).await,
             None => Manifest::default(),
         };
         let sources = self.collect_source_files(source_group).await;
-        let change_plan = plan_changes(sources.files, &previous_manifest, &capabilities);
+        let change_plan = plan_changes(sources.files, &previous_manifest, &layout.capabilities);
         let change_counts = change_plan.change_counts();
         let statistics = |bytes_copied| RunStatistics {
             change_counts,
             bytes_copied,
         };
 
-        let requirement = SpaceRequirement::for_planned_files(&change_plan.planned_files);
-        let free_space = match self
-            .file_system
-            .free_space_in_bytes(&destination_root)
-            .await
-        {
+        let started = self.clock.now();
+        let is_resuming = layout.unfinished_snapshot.is_some();
+        let (snapshot_id, snapshot_name) =
+            layout.unfinished_snapshot.clone().unwrap_or_else(|| {
+                let id = SnapshotId::new(started.timestamp());
+                (id, id.folder_name(started.time_zone()))
+            });
+        let unfinished_folder = unfinished_folder(&layout.plan_folder, &snapshot_name);
+        let already_written = if is_resuming {
+            self.manifest_of(&unfinished_folder).await
+        } else {
+            Manifest::default()
+        };
+        let resumption = plan_resumption(&change_plan, &already_written);
+
+        let requirement = SpaceRequirement::for_planned_files(&resumption.remaining_actions);
+        let free_space = match self.file_system.free_space_in_bytes(&layout.root).await {
             Ok(free_space) => free_space,
             Err(error) => return (RunOutcome::Failed(unexpected(&error)), statistics(0)),
         };
@@ -213,11 +307,6 @@ where
                 statistics(0),
             );
         }
-
-        let started = self.clock.now();
-        let snapshot_name = SnapshotId::new(started.timestamp()).folder_name(started.time_zone());
-        let unfinished_folder =
-            plan_folder.join(&folder_name(&format!("{snapshot_name}{UNFINISHED_SUFFIX}")));
         if let Err(error) = self
             .file_system
             .create_directory_all(&unfinished_folder)
@@ -226,25 +315,45 @@ where
             return (RunOutcome::Failed(unexpected(&error)), statistics(0));
         }
 
+        let mut failed_files = sources.failed_files;
+        for entry in &resumption.entries_to_remove {
+            if let Err(error) = self
+                .file_system
+                .remove_file(&unfinished_folder.join(entry))
+                .await
+                && error.kind != FileSystemErrorKind::NotFound
+            {
+                failed_files.push(FailedFile {
+                    relative_path: entry.clone(),
+                    reason: error.kind.to_string(),
+                });
+            }
+        }
+
+        let files_already_done = resumption.files_already_done();
+        let bytes_already_done = resumption.bytes_already_done();
         let mut execution = Execution {
             target,
             unfinished_folder: &unfinished_folder,
             previous_snapshot_folder: previous_snapshot_folder.as_ref(),
             source_paths: &sources.source_paths,
-            tracker: ProgressTracker::new(
+            tracker: ProgressTracker::resuming(
                 change_plan.planned_files.len() as u64,
                 bytes_to_copy(&change_plan.planned_files),
+                files_already_done,
+                bytes_already_done,
                 started.timestamp(),
             ),
-            files_completed: 0,
+            files_completed: files_already_done,
+            bytes_already_done,
             bytes_copied: 0,
-            failed_files: sources.failed_files,
+            failed_files,
         };
-        for planned in &change_plan.planned_files {
+        for planned in &resumption.remaining_actions {
             if let Err(error) = self.execute(&mut execution, planned).await {
                 if error.kind == FileSystemErrorKind::NoSpaceLeft {
                     return self
-                        .give_up_on_full_destination(&execution, &requirement, &destination_root)
+                        .give_up_on_full_destination(&execution, &requirement, &layout.root)
                         .await;
                 }
                 execution.failed_files.push(FailedFile {
@@ -256,7 +365,7 @@ where
             execution.report_progress(self.clock.now().timestamp());
         }
 
-        let finished_folder = plan_folder.join(&folder_name(&snapshot_name));
+        let finished_folder = layout.plan_folder.join(&folder_name(&snapshot_name));
         if let Err(error) = self
             .file_system
             .rename(&unfinished_folder, &finished_folder)
@@ -269,9 +378,9 @@ where
         }
         self.prune(
             target.plan,
-            &plan_folder,
-            completed_snapshots,
-            (SnapshotId::new(started.timestamp()), snapshot_name),
+            &layout.plan_folder,
+            layout.completed_snapshots,
+            (snapshot_id, snapshot_name),
         )
         .await;
 
@@ -294,21 +403,6 @@ where
             .await
             .ok()
             .map(|_| root)
-    }
-
-    /// Finished snapshots of the plan, oldest first, with their folder names as found on disk.
-    async fn completed_snapshots(&self, plan_folder: &AbsolutePath) -> Vec<(SnapshotId, String)> {
-        let names = self
-            .file_system
-            .list_directory_names(plan_folder)
-            .await
-            .unwrap_or_default();
-        let mut snapshots: Vec<(SnapshotId, String)> = names
-            .into_iter()
-            .filter_map(|name| Some((SnapshotId::from_folder_name(&name).ok()?, name)))
-            .collect();
-        snapshots.sort();
-        snapshots
     }
 
     async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
@@ -492,6 +586,17 @@ struct Target<'run> {
     progress: &'run UnboundedSender<RunProgress>,
 }
 
+/// What a destination holds for the plan, found before the run starts writing.
+struct DestinationLayout {
+    root: AbsolutePath,
+    plan_folder: AbsolutePath,
+    capabilities: DestinationCapabilities,
+    /// Finished snapshots, oldest first, with their folder names as found on disk.
+    completed_snapshots: Vec<(SnapshotId, String)>,
+    /// The unfinished snapshot to continue, named without its suffix.
+    unfinished_snapshot: Option<(SnapshotId, String)>,
+}
+
 /// State of a snapshot being written.
 struct Execution<'run> {
     target: &'run Target<'run>,
@@ -500,15 +605,20 @@ struct Execution<'run> {
     source_paths: &'run HashMap<RelativePath, AbsolutePath>,
     tracker: ProgressTracker,
     files_completed: u64,
+    /// Bytes an earlier attempt already copied into the unfinished snapshot.
+    bytes_already_done: u64,
+    /// Bytes copied by this attempt.
     bytes_copied: u64,
     failed_files: Vec<FailedFile>,
 }
 
 impl Execution<'_> {
     fn report_progress(&mut self, now: jiff::Timestamp) {
-        let progress = self
-            .tracker
-            .record(self.files_completed, self.bytes_copied, now);
+        let progress = self.tracker.record(
+            self.files_completed,
+            self.bytes_already_done + self.bytes_copied,
+            now,
+        );
         // A dropped receiver only means nobody watches the progress.
         let _ = self.target.progress.send(RunProgress {
             plan_id: self.target.plan.id(),
@@ -524,6 +634,10 @@ struct SourceFiles {
     files: Vec<FileMetadata>,
     source_paths: HashMap<RelativePath, AbsolutePath>,
     failed_files: Vec<FailedFile>,
+}
+
+fn unfinished_folder(plan_folder: &AbsolutePath, snapshot_name: &str) -> AbsolutePath {
+    plan_folder.join(&folder_name(&format!("{snapshot_name}{UNFINISHED_SUFFIX}")))
 }
 
 /// A single folder name as a relative path.
