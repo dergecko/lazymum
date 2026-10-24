@@ -1,9 +1,15 @@
 //! A repository keeping aggregates in memory.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::sync::Mutex;
 
+use domain::destination_group::Destination;
+use domain::execution_record::ExecutionRecord;
+use domain::ids::BackupPlanId;
+
+use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 
 /// A [`Repository`] backed by a map, for tests.
@@ -49,9 +55,67 @@ impl<T: Aggregate> Repository<T> for InMemoryRepository<T> {
     }
 }
 
+impl HistoryRepository for InMemoryRepository<ExecutionRecord> {
+    fn list_for_plan(
+        &self,
+        plan_id: BackupPlanId,
+        page: Page,
+    ) -> impl Future<Output = Result<Vec<ExecutionRecord>, RepositoryError>> + Send {
+        let mut records: Vec<ExecutionRecord> = self
+            .aggregates
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|record| record.plan_id() == plan_id)
+            .cloned()
+            .collect();
+        records.sort_by_key(|record| Reverse((record.started_at(), record.id())));
+        let page_size = page.size.get() as usize;
+        let skipped = (page.number as usize).saturating_mul(page_size);
+        ready(Ok(records
+            .into_iter()
+            .skip(skipped)
+            .take(page_size)
+            .collect()))
+    }
+
+    fn unfinished_records(
+        &self,
+    ) -> impl Future<Output = Result<Vec<ExecutionRecord>, RepositoryError>> + Send {
+        let records = self
+            .aggregates
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|record| record.finished_at().is_none())
+            .cloned()
+            .collect();
+        ready(Ok(records))
+    }
+
+    fn latest_for_destination(
+        &self,
+        plan_id: BackupPlanId,
+        destination: &Destination,
+    ) -> impl Future<Output = Result<Option<ExecutionRecord>, RepositoryError>> + Send {
+        let latest = self
+            .aggregates
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|record| {
+                record.plan_id() == plan_id && record.destination() == Some(destination)
+            })
+            .max_by_key(|record| (record.started_at(), record.id()))
+            .cloned();
+        ready(Ok(latest))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::history_repository_contract::check_history_repository_contract;
     use crate::testing::repository_contract::check_repository_contract;
     use domain::absolute_path::AbsolutePath;
     use domain::ids::SourceGroupId;
@@ -82,5 +146,10 @@ mod tests {
             source_group(1, "Documents renamed"),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn should_satisfy_the_history_repository_contract() {
+        check_history_repository_contract(InMemoryRepository::default).await;
     }
 }
