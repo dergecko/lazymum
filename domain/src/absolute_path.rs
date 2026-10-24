@@ -42,7 +42,7 @@ impl AbsolutePath {
         &self.0
     }
 
-    /// The path without its root, e.g. `home/anna` for `/home/anna`. `None` for a root itself.
+    /// The path without its root, e.g. `home/anna` for `/home/anna` or `C` for `C:\`. `None` for `/`.
     pub fn without_root(&self) -> Option<RelativePath> {
         let components: Vec<String> = self
             .0
@@ -141,10 +141,18 @@ mod tests {
     }
 
     #[test]
-    fn should_have_nothing_left_without_the_root_of_a_root() {
-        let root = if cfg!(windows) { "C:/" } else { "/" };
+    #[cfg(not(windows))]
+    fn should_have_nothing_left_of_the_unix_root() {
+        assert_eq!(AbsolutePath::new("/").unwrap().without_root(), None);
+    }
 
-        assert_eq!(AbsolutePath::new(root).unwrap().without_root(), None);
+    #[test]
+    #[cfg(windows)]
+    fn should_keep_the_drive_letter_of_a_windows_drive_root() {
+        assert_eq!(
+            AbsolutePath::new("C:/").unwrap().without_root(),
+            Some(relative_path("C"))
+        );
     }
 
     #[test]
