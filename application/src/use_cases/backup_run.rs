@@ -23,7 +23,7 @@ use crate::ports::clock::Clock;
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
-use crate::use_cases::EntityKind;
+use crate::use_cases::{EntityKind, LookupError, find_existing};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
 
@@ -65,6 +65,15 @@ pub enum BackupRunError {
     /// The storage failed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
+}
+
+impl From<LookupError> for BackupRunError {
+    fn from(error: LookupError) -> Self {
+        match error {
+            LookupError::NotFound(kind) => Self::NotFound(kind),
+            LookupError::Repository(error) => Self::Repository(error),
+        }
+    }
 }
 
 /// Runs backup plans on top of the ports.
@@ -126,24 +135,19 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<(BackupPlan, SourceGroup, DestinationGroup), BackupRunError> {
-        let plan = self
-            .ports
-            .plans()
-            .find(plan_id)
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::Plan))?;
-        let source_group = self
-            .ports
-            .source_groups()
-            .find(plan.source_group_id())
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::SourceGroup))?;
-        let destination_group = self
-            .ports
-            .destination_groups()
-            .find(plan.destination_group_id())
-            .await?
-            .ok_or(BackupRunError::NotFound(EntityKind::DestinationGroup))?;
+        let plan = find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?;
+        let source_group = find_existing(
+            self.ports.source_groups(),
+            plan.source_group_id(),
+            EntityKind::SourceGroup,
+        )
+        .await?;
+        let destination_group = find_existing(
+            self.ports.destination_groups(),
+            plan.destination_group_id(),
+            EntityKind::DestinationGroup,
+        )
+        .await?;
         Ok((plan, source_group, destination_group))
     }
 

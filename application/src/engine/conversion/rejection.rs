@@ -9,9 +9,9 @@ use domain::configuration::source_group::SourceGroupError;
 use domain::name::{MAXIMUM_NAME_LENGTH, NameError};
 
 use crate::ports::repository::RepositoryError;
-use crate::use_cases::EntityKind;
 use crate::use_cases::backup_run::BackupRunError;
 use crate::use_cases::configuration::ConfigurationError;
+use crate::use_cases::{EntityKind, LookupError};
 
 use super::{IntoRejection, ToView};
 
@@ -128,6 +128,17 @@ impl IntoRejection for ConfigurationError {
             ConfigurationError::InvalidDestinationGroup(error) => error.into_rejection(),
             ConfigurationError::DestinationInsideSource(error) => error.into_rejection(),
             ConfigurationError::Repository(error) => error.into_rejection(),
+        }
+    }
+}
+
+impl IntoRejection for LookupError {
+    fn into_rejection(self) -> RejectionReason {
+        match self {
+            LookupError::NotFound(kind) => RejectionReason::NotFound {
+                kind: kind.to_view(),
+            },
+            LookupError::Repository(error) => error.into_rejection(),
         }
     }
 }

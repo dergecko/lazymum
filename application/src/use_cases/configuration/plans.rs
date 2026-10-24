@@ -6,11 +6,11 @@ use domain::configuration::schedule::Schedule;
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use domain::name::Name;
 
-use super::{Configuration, ConfigurationError, ensure_name_is_free, find_existing};
+use super::{Configuration, ConfigurationError, ensure_name_is_free};
 use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
-use crate::use_cases::EntityKind;
+use crate::use_cases::{EntityKind, find_existing};
 
 /// Everything the user chooses for a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]

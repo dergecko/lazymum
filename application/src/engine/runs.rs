@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use api::messages::{CommandAccepted, EntityKind, Event, RejectionReason};
+use api::messages::{CommandAccepted, Event, RejectionReason};
 use domain::ids::BackupPlanId;
 use domain::run::execution_record::RunTrigger;
 use jiff::{SignedDuration, Timestamp};
@@ -15,8 +15,8 @@ use super::actor::Engine;
 use super::conversion::{IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::ports::repository::Repository;
 use crate::use_cases::backup_run::{BackupRun, RunEvent};
+use crate::use_cases::{EntityKind, find_existing};
 
 /// Shortest time between two progress events of a destination, so the user interface isn't flooded.
 const PROGRESS_INTERVAL: SignedDuration = SignedDuration::from_millis(100);
@@ -35,17 +35,9 @@ impl<P: Ports> Engine<P> {
             });
             return Err(RejectionReason::AlreadyRunning);
         }
-        let plan = self
-            .ports
-            .plans()
-            .find(plan_id)
+        find_existing(self.ports.plans(), plan_id, EntityKind::Plan)
             .await
             .map_err(IntoRejection::into_rejection)?;
-        if plan.is_none() {
-            return Err(RejectionReason::NotFound {
-                kind: EntityKind::Plan,
-            });
-        }
 
         let stop = CancellationToken::new();
         self.running_plans.insert(plan_id, stop.clone());

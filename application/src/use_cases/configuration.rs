@@ -15,7 +15,7 @@ use domain::name::Name;
 
 use crate::ports::Ports;
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
-use crate::use_cases::EntityKind;
+use crate::use_cases::{EntityKind, LookupError};
 
 /// Reasons a configuration change was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -95,18 +95,6 @@ impl Named for BackupPlan {
     }
 }
 
-/// The stored aggregate with the id, or `NotFound`.
-async fn find_existing<T: Aggregate>(
-    repository: &impl Repository<T>,
-    id: T::Id,
-    kind: EntityKind,
-) -> Result<T, ConfigurationError> {
-    repository
-        .find(id)
-        .await?
-        .ok_or(ConfigurationError::NotFound(kind))
-}
-
 /// Fails when another aggregate of the same kind has the name, ignoring case.
 async fn ensure_name_is_free<T: Aggregate + Named>(
     repository: &impl Repository<T>,
@@ -122,6 +110,15 @@ async fn ensure_name_is_free<T: Aggregate + Named>(
         return Err(ConfigurationError::NameTaken(name.clone()));
     }
     Ok(())
+}
+
+impl From<LookupError> for ConfigurationError {
+    fn from(error: LookupError) -> Self {
+        match error {
+            LookupError::NotFound(kind) => Self::NotFound(kind),
+            LookupError::Repository(error) => Self::Repository(error),
+        }
+    }
 }
 
 impl ConfigurationError {

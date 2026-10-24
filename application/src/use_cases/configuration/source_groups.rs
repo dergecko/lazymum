@@ -6,11 +6,11 @@ use domain::configuration::source_group::SourceGroup;
 use domain::ids::SourceGroupId;
 use domain::name::Name;
 
-use super::{Configuration, ConfigurationError, ensure_name_is_free, find_existing};
+use super::{Configuration, ConfigurationError, ensure_name_is_free};
 use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
-use crate::use_cases::EntityKind;
+use crate::use_cases::{EntityKind, find_existing};
 
 impl<P: Ports> Configuration<P> {
     /// Creates a source group with a name no other source group has.
