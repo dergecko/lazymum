@@ -40,11 +40,27 @@ struct WorkSample {
 impl ProgressTracker {
     /// Starts tracking a run of `total_files` files and `total_bytes` bytes to copy.
     pub fn new(total_files: u64, total_bytes: u64, started_at: Timestamp) -> Self {
+        Self::resuming(total_files, total_bytes, 0, 0, started_at)
+    }
+
+    /// Continues an unfinished snapshot. Work already done counts towards percent but not throughput.
+    pub fn resuming(
+        total_files: u64,
+        total_bytes: u64,
+        files_already_done: u64,
+        bytes_already_done: u64,
+        started_at: Timestamp,
+    ) -> Self {
+        let work_already_done = if total_bytes > 0 {
+            bytes_already_done
+        } else {
+            files_already_done
+        };
         Self {
             total_files,
             total_bytes,
             last_sample: WorkSample {
-                work_done: 0,
+                work_done: work_already_done,
                 taken_at: started_at,
             },
             smoothed_work_per_second: None,
@@ -215,6 +231,42 @@ mod tests {
         assert_eq!(
             progress.estimated_time_remaining,
             Some(SignedDuration::from_secs(8))
+        );
+    }
+
+    #[test]
+    fn should_continue_percent_from_work_already_done() {
+        let mut tracker =
+            ProgressTracker::resuming(10, 100 * MEGABYTE, 4, 50 * MEGABYTE, at_second(0));
+
+        let progress = tracker.record(4, 50 * MEGABYTE, at_second(0));
+
+        assert_eq!(progress.percent_complete, 50.0);
+    }
+
+    #[test]
+    fn should_not_count_work_already_done_as_throughput() {
+        let mut tracker =
+            ProgressTracker::resuming(10, 100 * MEGABYTE, 4, 50 * MEGABYTE, at_second(0));
+
+        let progress = tracker.record(5, 60 * MEGABYTE, at_second(1));
+
+        assert_eq!(
+            progress.estimated_time_remaining,
+            Some(SignedDuration::from_secs(4))
+        );
+    }
+
+    #[test]
+    fn should_resume_by_file_count_when_nothing_needs_copying() {
+        let mut tracker = ProgressTracker::resuming(4, 0, 2, 0, at_second(0));
+
+        let progress = tracker.record(3, 0, at_second(1));
+
+        assert_eq!(progress.percent_complete, 75.0);
+        assert_eq!(
+            progress.estimated_time_remaining,
+            Some(SignedDuration::from_secs(1))
         );
     }
 
