@@ -136,7 +136,7 @@ mod tests {
     #[tokio::test]
     async fn should_satisfy_the_repository_contract() {
         check_repository_contract(
-            InMemoryRepository::default,
+            async || InMemoryRepository::default(),
             source_group(1, "Documents"),
             source_group(2, "Photos"),
             source_group(1, "Documents renamed"),
@@ -146,6 +146,6 @@ mod tests {
 
     #[tokio::test]
     async fn should_satisfy_the_history_repository_contract() {
-        check_history_repository_contract(InMemoryRepository::default).await;
+        check_history_repository_contract(async || InMemoryRepository::default()).await;
     }
 }

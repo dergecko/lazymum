@@ -8,7 +8,7 @@ use crate::ports::repository::{Aggregate, Repository};
 ///
 /// `first` and `first_changed` share an id, `second` has a different one.
 pub async fn check_repository_contract<T, R>(
-    create_repository: impl Fn() -> R,
+    create_repository: impl AsyncFn() -> R,
     first: T,
     second: T,
     first_changed: T,
@@ -23,12 +23,13 @@ pub async fn check_repository_contract<T, R>(
     );
     assert_ne!(first.id(), second.id(), "`second` must have its own id");
 
-    should_find_saved_aggregate(&create_repository(), &first).await;
-    should_find_nothing_for_unknown_id(&create_repository(), &first).await;
-    should_replace_aggregate_with_the_same_id(&create_repository(), &first, &first_changed).await;
-    should_list_all_saved_aggregates(&create_repository(), &first, &second).await;
-    should_delete_only_the_given_aggregate(&create_repository(), &first, &second).await;
-    should_accept_deleting_an_unknown_id(&create_repository(), &first).await;
+    should_find_saved_aggregate(&create_repository().await, &first).await;
+    should_find_nothing_for_unknown_id(&create_repository().await, &first).await;
+    should_replace_aggregate_with_the_same_id(&create_repository().await, &first, &first_changed)
+        .await;
+    should_list_all_saved_aggregates(&create_repository().await, &first, &second).await;
+    should_delete_only_the_given_aggregate(&create_repository().await, &first, &second).await;
+    should_accept_deleting_an_unknown_id(&create_repository().await, &first).await;
 }
 
 async fn should_find_saved_aggregate<T, R>(repository: &R, aggregate: &T)

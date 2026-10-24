@@ -14,13 +14,13 @@ use crate::testing::paths::{absolute_path, at_second};
 
 /// Runs all contract checks, each on a fresh repository.
 pub async fn check_history_repository_contract<R: HistoryRepository>(
-    create_repository: impl Fn() -> R,
+    create_repository: impl AsyncFn() -> R,
 ) {
-    should_list_records_of_one_plan_newest_first(&create_repository()).await;
-    should_page_through_records(&create_repository()).await;
-    should_list_only_unfinished_records(&create_repository()).await;
-    should_find_latest_record_of_a_destination(&create_repository()).await;
-    should_find_no_latest_record_for_destination_without_runs(&create_repository()).await;
+    should_list_records_of_one_plan_newest_first(&create_repository().await).await;
+    should_page_through_records(&create_repository().await).await;
+    should_list_only_unfinished_records(&create_repository().await).await;
+    should_find_latest_record_of_a_destination(&create_repository().await).await;
+    should_find_no_latest_record_for_destination_without_runs(&create_repository().await).await;
 }
 
 fn plan(number: u128) -> BackupPlanId {
