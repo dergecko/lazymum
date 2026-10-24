@@ -1,0 +1,223 @@
+//! Running, stopping and starting over plans in the engine.
+
+use api::messages::{EntityKind, RejectionReason};
+use api::views::OutcomeView;
+use uuid::Uuid;
+
+use super::*;
+use crate::ports::file_system::FileSystem;
+
+fn count(events: &[Event], matches: impl Fn(&Event) -> bool) -> usize {
+    events.iter().filter(|event| matches(event)).count()
+}
+
+#[tokio::test]
+async fn should_run_a_plan_and_report_its_progress() {
+    let mut fixture = Fixture::new();
+    fixture.ports.file_system.add_file(
+        &absolute_path("/home/anna/notes.txt"),
+        b"todo",
+        at_second(0),
+    );
+    let plan_id = fixture.create_plan("Daily").await;
+    fixture.published_events();
+
+    let accepted = fixture.command(Command::RunPlanNow { plan_id }).await;
+    let events = fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(accepted, Ok(CommandAccepted::Done));
+    assert!(matches!(
+        events.first(),
+        Some(Event::RunStarted {
+            is_resumed: false,
+            ..
+        })
+    ));
+    assert!(
+        count(&events, |event| matches!(
+            event,
+            Event::BackupProgress { .. }
+        )) >= 1
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::DestinationFinished { entry, .. } if entry.outcome == Some(OutcomeView::Success)
+    )));
+    let history = fixture.history(plan_id).await;
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].outcome, Some(OutcomeView::Success));
+}
+
+#[tokio::test]
+async fn should_refuse_to_run_a_plan_that_is_already_running() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+    fixture.published_events();
+
+    let (first, second) = tokio::join!(
+        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::RunPlanNow { plan_id }),
+    );
+    let events = fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(first, Ok(CommandAccepted::Done));
+    assert_eq!(
+        second,
+        Err(CommandRejected {
+            reason: RejectionReason::AlreadyRunning
+        })
+    );
+    assert!(events.contains(&Event::RunRejected {
+        plan_id,
+        reason: RejectionReason::AlreadyRunning
+    }));
+}
+
+#[tokio::test]
+async fn should_let_a_plan_run_again_once_its_run_finished() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+    fixture
+        .command(Command::RunPlanNow { plan_id })
+        .await
+        .unwrap();
+    fixture.events_until_run_finished(plan_id).await;
+
+    let again = fixture.command(Command::RunPlanNow { plan_id }).await;
+
+    assert_eq!(again, Ok(CommandAccepted::Done));
+}
+
+#[tokio::test]
+async fn should_refuse_to_run_an_unknown_plan() {
+    let fixture = Fixture::new();
+
+    let result = fixture
+        .command(Command::RunPlanNow {
+            plan_id: BackupPlanId(Uuid::from_u128(999)),
+        })
+        .await;
+
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::NotFound {
+                kind: EntityKind::Plan
+            }
+        })
+    );
+}
+
+#[tokio::test]
+async fn should_stop_a_running_plan() {
+    let mut fixture = Fixture::new();
+    fixture.ports.file_system.add_file(
+        &absolute_path("/home/anna/notes.txt"),
+        b"todo",
+        at_second(0),
+    );
+    let plan_id = fixture.create_plan("Daily").await;
+
+    let (run, stop) = tokio::join!(
+        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::StopRun { plan_id }),
+    );
+    fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(run, Ok(CommandAccepted::Done));
+    assert_eq!(stop, Ok(CommandAccepted::Done));
+    assert_eq!(
+        fixture.history(plan_id).await,
+        Vec::new(),
+        "stopped before it started writing"
+    );
+}
+
+#[tokio::test]
+async fn should_refuse_to_stop_a_plan_that_is_not_running() {
+    let fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+
+    let result = fixture.command(Command::StopRun { plan_id }).await;
+
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::NotRunning
+        })
+    );
+}
+
+#[tokio::test]
+async fn should_report_progress_at_most_ten_times_a_second() {
+    let mut fixture = Fixture::new();
+    fixture.ports.file_system.add_file(
+        &absolute_path("/home/anna/big.bin"),
+        &[1; 100_000],
+        at_second(0),
+    );
+    let plan_id = fixture.create_plan("Daily").await;
+    fixture.published_events();
+
+    fixture
+        .command(Command::RunPlanNow { plan_id })
+        .await
+        .unwrap();
+    let events = fixture.events_until_run_finished(plan_id).await;
+
+    // The clock doesn't move, so only the first update and the completing one get through.
+    let progress: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::BackupProgress { progress, .. } => Some(progress),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(progress.len(), 2, "{progress:?}");
+    assert_eq!(progress[1].percent_complete, 100.0);
+}
+
+#[tokio::test]
+async fn should_start_over_by_discarding_unfinished_snapshots() {
+    let fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+    let unfinished_folder = absolute_path(&format!(
+        "/mnt/nas/lazymum/{}/2026-05-12T09-00-00+0200.partial",
+        plan_id.0
+    ));
+    fixture.ports.file_system.add_directory(&unfinished_folder);
+
+    let result = fixture
+        .command(Command::DiscardUnfinishedBackup { plan_id })
+        .await;
+
+    assert_eq!(result, Ok(CommandAccepted::Done));
+    let remaining = fixture
+        .ports
+        .file_system
+        .list_directory_names(&absolute_path(&format!("/mnt/nas/lazymum/{}", plan_id.0)))
+        .await
+        .unwrap();
+    assert_eq!(remaining, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn should_refuse_to_start_over_while_the_plan_runs() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+
+    let (_, discard) = tokio::join!(
+        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture
+            .engine
+            .command(Command::DiscardUnfinishedBackup { plan_id }),
+    );
+    fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(
+        discard,
+        Err(CommandRejected {
+            reason: RejectionReason::AlreadyRunning
+        })
+    );
+}

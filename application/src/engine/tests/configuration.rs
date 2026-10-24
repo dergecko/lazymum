@@ -1,0 +1,165 @@
+//! Configuration commands, queries and the startup check.
+
+use api::messages::{EntityKind, RejectionReason};
+use api::views::OutcomeView;
+use domain::configuration::destination_group::Destination;
+use domain::ids::ExecutionRecordId;
+use domain::run::execution_record::{ExecutionRecord, RunTrigger};
+use uuid::Uuid;
+
+use super::*;
+use crate::ports::repository::Repository;
+
+#[tokio::test]
+async fn should_create_a_source_group_and_announce_the_change() {
+    let mut fixture = Fixture::new();
+
+    let id = fixture.create_source_group("Photos", "/home/anna").await;
+
+    assert_eq!(
+        fixture.published_events(),
+        vec![Event::ConfigurationChanged]
+    );
+    match fixture.query(Query::ListSourceGroups).await {
+        QueryResult::SourceGroups(groups) => {
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].id, id);
+            assert_eq!(groups[0].name, "Photos");
+            assert_eq!(groups[0].source_folders, vec![path("/home/anna")]);
+        }
+        other => panic!("unexpected answer {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn should_reject_invalid_input_without_announcing_a_change() {
+    let mut fixture = Fixture::new();
+
+    let result = fixture
+        .command(Command::CreateSourceGroup {
+            name: "   ".to_string(),
+            source_folders: vec![path("/home/anna")],
+        })
+        .await;
+
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::EmptyName
+        })
+    );
+    assert_eq!(fixture.published_events(), Vec::new());
+}
+
+#[tokio::test]
+async fn should_reject_deleting_a_group_a_plan_uses() {
+    let fixture = Fixture::new();
+    fixture.create_plan("Daily").await;
+    let source_group_id = match fixture.query(Query::ListSourceGroups).await {
+        QueryResult::SourceGroups(groups) => groups[0].id,
+        other => panic!("unexpected answer {other:?}"),
+    };
+
+    let result = fixture
+        .command(Command::DeleteSourceGroup {
+            id: source_group_id,
+        })
+        .await;
+
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::InUse {
+                plan_names: vec!["Daily".to_string()]
+            }
+        })
+    );
+}
+
+#[tokio::test]
+async fn should_list_plans_sorted_by_name_regardless_of_case() {
+    let fixture = Fixture::new();
+    fixture.create_plan("Weekly").await;
+    fixture.create_plan("daily").await;
+
+    let names = match fixture.query(Query::ListPlans).await {
+        QueryResult::Plans(plans) => plans
+            .into_iter()
+            .map(|plan| plan.settings.name)
+            .collect::<Vec<_>>(),
+        other => panic!("unexpected answer {other:?}"),
+    };
+
+    assert_eq!(names, vec!["daily".to_string(), "Weekly".to_string()]);
+}
+
+#[tokio::test]
+async fn should_refuse_history_pages_without_entries() {
+    let fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+
+    let answer = fixture
+        .query(Query::GetHistory {
+            plan_id,
+            page_number: 0,
+            page_size: 0,
+        })
+        .await;
+
+    assert_eq!(
+        answer,
+        QueryResult::Failed {
+            reason: RejectionReason::ZeroPageSize
+        }
+    );
+}
+
+#[tokio::test]
+async fn should_refuse_to_update_an_unknown_plan() {
+    let fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+    let settings = match fixture.query(Query::ListPlans).await {
+        QueryResult::Plans(plans) => plans[0].settings.clone(),
+        other => panic!("unexpected answer {other:?}"),
+    };
+
+    let result = fixture
+        .command(Command::UpdatePlan {
+            id: BackupPlanId(Uuid::from_u128(u128::MAX)),
+            settings,
+        })
+        .await;
+
+    assert_ne!(BackupPlanId(Uuid::from_u128(u128::MAX)), plan_id);
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::NotFound {
+                kind: EntityKind::Plan
+            }
+        })
+    );
+}
+
+#[tokio::test]
+async fn should_mark_runs_left_open_by_an_earlier_session_as_interrupted() {
+    let ports = ports();
+    let plan_id = domain::ids::BackupPlanId::from_uuid(Uuid::from_u128(300));
+    let left_open = ExecutionRecord::start(
+        ExecutionRecordId::from_uuid(Uuid::from_u128(50)),
+        plan_id,
+        Destination::LocalFolder {
+            path: absolute_path("/mnt/nas"),
+        },
+        RunTrigger::Manual,
+        at_second(0),
+        None,
+    );
+    ports.history.save(&left_open).await.unwrap();
+
+    let fixture = Fixture::on(ports);
+    let history = fixture.history(BackupPlanId(plan_id.as_uuid())).await;
+
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].outcome, Some(OutcomeView::Interrupted));
+}
