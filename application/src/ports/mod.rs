@@ -1,0 +1,4 @@
+//! Traits the application needs from the outside world, implemented by infrastructure adapters.
+
+pub mod clock;
+pub mod id_generator;

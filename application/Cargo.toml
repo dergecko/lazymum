@@ -3,9 +3,20 @@ name = "application"
 version.workspace = true
 edition.workspace = true
 
+[features]
+# In-memory fakes and port contract tests, used by this crate's tests and by infrastructure tests.
+testing = []
+
 [dependencies]
 domain.workspace = true
 api.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+test-case.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true
