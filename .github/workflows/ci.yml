@@ -8,6 +8,8 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Queries are checked against the committed `.sqlx/` metadata, so CI needs no database.
+  SQLX_OFFLINE: "true"
 
 jobs:
   build-and-test:

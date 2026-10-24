@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO source_groups (id, document) VALUES (?, ?)\n           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "360f79fc1df30c102919531e20a016edeb2de6d0d52677a8594af2f1cdb916a0"
+}
