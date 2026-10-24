@@ -7,3 +7,4 @@ pub mod ports;
     reason = "test support shared with other crates' tests"
 )]
 pub mod testing;
+pub mod use_cases;
