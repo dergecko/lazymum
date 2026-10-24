@@ -3,12 +3,12 @@
 use jiff::Zoned;
 
 use crate::absolute_path::AbsolutePath;
-use crate::destination_group::{Destination, DestinationGroup};
+use crate::configuration::destination_group::{Destination, DestinationGroup};
+use crate::configuration::retention_policy::RetentionPolicy;
+use crate::configuration::schedule::Schedule;
+use crate::configuration::source_group::SourceGroup;
 use crate::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use crate::name::Name;
-use crate::retention_policy::RetentionPolicy;
-use crate::schedule::Schedule;
-use crate::source_group::SourceGroup;
 
 /// Links a source group to a destination group with a schedule and a retention policy.
 #[derive(Debug, Clone, PartialEq, Eq)]

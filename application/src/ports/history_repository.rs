@@ -3,9 +3,9 @@
 use std::future::Future;
 use std::num::NonZeroU32;
 
-use domain::destination_group::Destination;
-use domain::execution_record::ExecutionRecord;
+use domain::configuration::destination_group::Destination;
 use domain::ids::BackupPlanId;
+use domain::run::execution_record::ExecutionRecord;
 
 use crate::ports::repository::{Repository, RepositoryError};
 

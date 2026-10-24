@@ -2,9 +2,9 @@
 
 use std::collections::HashSet;
 
-use crate::change_plan::{ChangePlan, FileAction, PlannedFile, bytes_to_copy};
-use crate::file_metadata::{FileMetadata, Manifest};
 use crate::relative_path::RelativePath;
+use crate::snapshot::change_plan::{ChangePlan, FileAction, PlannedFile, bytes_to_copy};
+use crate::snapshot::file_metadata::{FileMetadata, Manifest};
 
 /// What is left to do for a snapshot, given what an unfinished `.partial` folder already holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,7 +65,7 @@ fn is_already_done(planned: &PlannedFile, existing_entry: &FileMetadata) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::CannotStoreReason;
+    use crate::snapshot::change_plan::CannotStoreReason;
     use crate::test_support::{
         ELEVEN_O_CLOCK, TEN_O_CLOCK, planned, regular_file, relative_path, symbolic_link,
     };

@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::sync::Mutex;
 
-use domain::destination_group::Destination;
-use domain::execution_record::ExecutionRecord;
+use domain::configuration::destination_group::Destination;
 use domain::ids::BackupPlanId;
+use domain::run::execution_record::ExecutionRecord;
 
 use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
@@ -118,9 +118,9 @@ mod tests {
     use crate::testing::history_repository_contract::check_history_repository_contract;
     use crate::testing::repository_contract::check_repository_contract;
     use domain::absolute_path::AbsolutePath;
+    use domain::configuration::source_group::SourceGroup;
     use domain::ids::SourceGroupId;
     use domain::name::Name;
-    use domain::source_group::SourceGroup;
     use uuid::Uuid;
 
     fn source_group(id: u128, name: &str) -> SourceGroup {

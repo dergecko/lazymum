@@ -3,12 +3,12 @@
 use std::fmt::Debug;
 use std::future::Future;
 
-use domain::backup_plan::BackupPlan;
-use domain::destination_group::DestinationGroup;
-use domain::execution_record::ExecutionRecord;
+use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::destination_group::DestinationGroup;
+use domain::configuration::source_group::SourceGroup;
+use domain::configuration::usb_device::UsbDevice;
 use domain::ids::{BackupPlanId, DestinationGroupId, DeviceId, ExecutionRecordId, SourceGroupId};
-use domain::source_group::SourceGroup;
-use domain::usb_device::UsbDevice;
+use domain::run::execution_record::ExecutionRecord;
 
 /// An entity stored and loaded as a whole, identified by its id.
 pub trait Aggregate: Clone + Send + Sync + 'static {

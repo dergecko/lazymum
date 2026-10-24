@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use crate::file_metadata::{FileKind, FileMetadata, Manifest};
 use crate::relative_path::RelativePath;
+use crate::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
 
 /// What a destination file system can store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

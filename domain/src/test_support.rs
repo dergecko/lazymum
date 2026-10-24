@@ -3,10 +3,10 @@
 use jiff::Timestamp;
 
 use crate::absolute_path::AbsolutePath;
-use crate::change_plan::{FileAction, FileChange, PlannedFile};
-use crate::destination_group::Destination;
-use crate::file_metadata::{FileKind, FileMetadata};
+use crate::configuration::destination_group::Destination;
 use crate::relative_path::RelativePath;
+use crate::snapshot::change_plan::{FileAction, FileChange, PlannedFile};
+use crate::snapshot::file_metadata::{FileKind, FileMetadata};
 
 pub(crate) const TEN_O_CLOCK: &str = "2026-03-28T10:00:00Z";
 pub(crate) const ELEVEN_O_CLOCK: &str = "2026-03-28T11:00:00Z";

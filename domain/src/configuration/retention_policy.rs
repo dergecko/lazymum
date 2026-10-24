@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU8;
 
-use crate::snapshot::SnapshotId;
+use crate::snapshot::snapshot_id::SnapshotId;
 
 /// Keeps the newest N snapshots and prunes the rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

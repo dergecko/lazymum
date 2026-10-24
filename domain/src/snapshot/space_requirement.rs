@@ -1,6 +1,6 @@
 //! Whether a backup fits on a destination, checked before anything is written.
 
-use crate::change_plan::{PlannedFile, bytes_to_copy};
+use crate::snapshot::change_plan::{PlannedFile, bytes_to_copy};
 
 /// Smallest safety margin added on top of the copied bytes.
 const MINIMUM_SAFETY_MARGIN_IN_BYTES: u64 = 10 * 1024 * 1024;
@@ -57,7 +57,7 @@ impl SpaceRequirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::{CannotStoreReason, FileAction};
+    use crate::snapshot::change_plan::{CannotStoreReason, FileAction};
     use crate::test_support::{self, TEN_O_CLOCK, regular_file};
     use test_case::test_case;
 

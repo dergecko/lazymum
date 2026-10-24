@@ -3,11 +3,11 @@
 use std::num::NonZeroU32;
 
 use domain::absolute_path::AbsolutePath;
-use domain::destination_group::Destination;
-use domain::execution_record::{
+use domain::configuration::destination_group::Destination;
+use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::run::execution_record::{
     ExecutionRecord, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
-use domain::ids::{BackupPlanId, ExecutionRecordId};
 use jiff::Timestamp;
 use uuid::Uuid;
 

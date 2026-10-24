@@ -2,12 +2,12 @@
 
 use jiff::Timestamp;
 
-use crate::backup_plan::DestinationInsideSource;
-use crate::change_plan::ChangeCounts;
-use crate::destination_group::Destination;
+use crate::configuration::backup_plan::DestinationInsideSource;
+use crate::configuration::destination_group::Destination;
 use crate::ids::{BackupPlanId, ExecutionRecordId};
 use crate::relative_path::RelativePath;
-use crate::space_requirement::InsufficientSpace;
+use crate::snapshot::change_plan::ChangeCounts;
+use crate::snapshot::space_requirement::InsufficientSpace;
 
 /// What started a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
