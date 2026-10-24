@@ -75,6 +75,7 @@ impl RetryPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     fn attempts(count: u32) -> NonZeroU32 {
         NonZeroU32::new(count).unwrap()
@@ -84,48 +85,32 @@ mod tests {
         Duration::from_secs(count)
     }
 
-    #[test]
-    fn should_not_retry_when_only_one_attempt_is_allowed() {
-        let policy = RetryPolicy::new(attempts(1), seconds(1), 2.0, seconds(10)).unwrap();
+    #[test_case(1, 1, 2.0, 10, &[] ; "no retry when only one attempt is allowed")]
+    #[test_case(2, 3, 2.0, 10, &[3] ; "initial delay before first retry")]
+    #[test_case(4, 1, 2.0, 60, &[1, 2, 4] ; "delay multiplied for each further retry")]
+    #[test_case(5, 2, 3.0, 10, &[2, 6, 10, 10] ; "delay capped at maximum delay")]
+    #[test_case(3, 5, 1.0, 10, &[5, 5] ; "constant delay when multiplier is one")]
+    fn should_wait_expected_delays_between_retries(
+        maximum_attempts: u32,
+        initial_delay_seconds: u64,
+        backoff_multiplier: f64,
+        maximum_delay_seconds: u64,
+        expected_delay_seconds: &[u64],
+    ) {
+        let policy = RetryPolicy::new(
+            attempts(maximum_attempts),
+            seconds(initial_delay_seconds),
+            backoff_multiplier,
+            seconds(maximum_delay_seconds),
+        )
+        .unwrap();
 
-        assert_eq!(policy.retry_delays().count(), 0);
-    }
-
-    #[test]
-    fn should_wait_initial_delay_before_first_retry() {
-        let policy = RetryPolicy::new(attempts(2), seconds(3), 2.0, seconds(10)).unwrap();
-
-        assert_eq!(policy.retry_delays().collect::<Vec<_>>(), vec![seconds(3)]);
-    }
-
-    #[test]
-    fn should_multiply_delay_for_each_further_retry() {
-        let policy = RetryPolicy::new(attempts(4), seconds(1), 2.0, seconds(60)).unwrap();
-
-        assert_eq!(
-            policy.retry_delays().collect::<Vec<_>>(),
-            vec![seconds(1), seconds(2), seconds(4)]
-        );
-    }
-
-    #[test]
-    fn should_cap_delay_at_maximum_delay() {
-        let policy = RetryPolicy::new(attempts(5), seconds(2), 3.0, seconds(10)).unwrap();
-
-        assert_eq!(
-            policy.retry_delays().collect::<Vec<_>>(),
-            vec![seconds(2), seconds(6), seconds(10), seconds(10)]
-        );
-    }
-
-    #[test]
-    fn should_keep_constant_delay_when_multiplier_is_one() {
-        let policy = RetryPolicy::new(attempts(3), seconds(5), 1.0, seconds(10)).unwrap();
-
-        assert_eq!(
-            policy.retry_delays().collect::<Vec<_>>(),
-            vec![seconds(5), seconds(5)]
-        );
+        let expected_delays: Vec<_> = expected_delay_seconds
+            .iter()
+            .copied()
+            .map(seconds)
+            .collect();
+        assert_eq!(policy.retry_delays().collect::<Vec<_>>(), expected_delays);
     }
 
     #[test]
@@ -135,23 +120,16 @@ mod tests {
         assert_eq!(policy.retry_delays().last(), Some(Duration::MAX));
     }
 
-    #[test]
-    fn should_reject_backoff_multiplier_below_one() {
-        let result = RetryPolicy::new(attempts(3), seconds(1), 0.5, seconds(10));
+    #[test_case(0.5 ; "below one")]
+    #[test_case(f64::NAN ; "not a number")]
+    #[test_case(f64::INFINITY ; "infinite")]
+    fn should_reject_invalid_backoff_multiplier(backoff_multiplier: f64) {
+        let result = RetryPolicy::new(attempts(3), seconds(1), backoff_multiplier, seconds(10));
 
-        assert_eq!(result, Err(RetryPolicyError::InvalidBackoffMultiplier(0.5)));
-    }
-
-    #[test]
-    fn should_reject_backoff_multiplier_that_is_not_a_finite_number() {
-        for multiplier in [f64::NAN, f64::INFINITY] {
-            let result = RetryPolicy::new(attempts(3), seconds(1), multiplier, seconds(10));
-
-            assert!(matches!(
-                result,
-                Err(RetryPolicyError::InvalidBackoffMultiplier(_))
-            ));
-        }
+        assert!(matches!(
+            result,
+            Err(RetryPolicyError::InvalidBackoffMultiplier(_))
+        ));
     }
 
     #[test]

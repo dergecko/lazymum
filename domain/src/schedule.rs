@@ -111,108 +111,53 @@ fn next_local_time_after(
 mod tests {
     use super::*;
     use jiff::civil::time;
+    use test_case::test_case;
 
     fn zoned(text: &str) -> Zoned {
         text.parse().unwrap()
     }
 
-    fn daily_at(hour: i8, minute: i8) -> Schedule {
-        Schedule::Daily {
-            time_of_day: time(hour, minute, 0, 0),
-        }
-    }
-
-    fn weekly_at(weekdays: &[Weekday], hour: i8, minute: i8) -> Schedule {
-        Schedule::Weekly {
-            weekdays: Weekdays::new(weekdays.iter().copied()).unwrap(),
-            time_of_day: time(hour, minute, 0, 0),
-        }
-    }
-
-    fn every_hours(hours: u8) -> Schedule {
-        Schedule::EveryNumberOfHours {
-            hours: NonZeroU8::new(hours).unwrap(),
-        }
+    fn next_after(schedule: Schedule, reference: &str) -> Option<Zoned> {
+        schedule.next_occurrence_after(&zoned(reference))
     }
 
     // 2026-03-28 is a Saturday. Berlin springs forward on Sunday 2026-03-29 (02:00 → 03:00)
     // and falls back on Sunday 2026-10-25 (03:00 → 02:00).
 
-    #[test]
-    fn should_run_daily_later_today_when_time_is_not_reached_yet() {
-        let next = daily_at(14, 0).next_occurrence_after(&zoned("2026-03-28T10:00[Europe/Berlin]"));
+    #[test_case((14, 0), "2026-03-28T10:00[Europe/Berlin]", "2026-03-28T14:00[Europe/Berlin]" ; "later today when time is not reached yet")]
+    #[test_case((8, 0), "2026-03-27T10:00[Europe/Berlin]", "2026-03-28T08:00[Europe/Berlin]" ; "tomorrow when time has passed")]
+    #[test_case((8, 0), "2026-03-27T08:00[Europe/Berlin]", "2026-03-28T08:00[Europe/Berlin]" ; "tomorrow when reference is exactly the run time")]
+    #[test_case((8, 0), "2026-03-28T09:00[Europe/Berlin]", "2026-03-29T08:00+02:00[Europe/Berlin]" ; "same local time after daylight saving change")]
+    #[test_case((2, 30), "2026-03-29T00:00[Europe/Berlin]", "2026-03-29T03:30+02:00[Europe/Berlin]" ; "shifted by the gap when time does not exist on spring forward day")]
+    #[test_case((2, 30), "2026-10-25T00:00[Europe/Berlin]", "2026-10-25T02:30+02:00[Europe/Berlin]" ; "first occurrence when time repeats on fall back day")]
+    #[test_case((2, 30), "2026-10-25T02:30+02:00[Europe/Berlin]", "2026-10-26T02:30+01:00[Europe/Berlin]" ; "only once when time repeats on fall back day")]
+    fn should_run_daily_at_next_local_time(
+        (hour, minute): (i8, i8),
+        reference: &str,
+        expected: &str,
+    ) {
+        let schedule = Schedule::Daily {
+            time_of_day: time(hour, minute, 0, 0),
+        };
 
-        assert_eq!(next, Some(zoned("2026-03-28T14:00[Europe/Berlin]")));
+        assert_eq!(next_after(schedule, reference), Some(zoned(expected)));
     }
 
-    #[test]
-    fn should_run_daily_tomorrow_when_time_has_passed() {
-        let next = daily_at(8, 0).next_occurrence_after(&zoned("2026-03-27T10:00[Europe/Berlin]"));
+    #[test_case(&[Weekday::Wednesday], "2026-03-28T08:00[Europe/Berlin]", "2026-04-01T09:00[Europe/Berlin]" ; "on next selected weekday")]
+    #[test_case(&[Weekday::Monday, Weekday::Saturday], "2026-03-28T08:00[Europe/Berlin]", "2026-03-28T09:00[Europe/Berlin]" ; "today when today is selected and time is not reached yet")]
+    #[test_case(&[Weekday::Saturday], "2026-03-28T10:00[Europe/Berlin]", "2026-04-04T09:00[Europe/Berlin]" ; "next week when today is the only selected weekday and time has passed")]
+    #[test_case(&[Weekday::Friday], "2026-03-28T08:00[Europe/Berlin]", "2026-04-03T09:00[Europe/Berlin]" ; "next week when the only selected weekday has passed")]
+    fn should_run_weekly_on_next_selected_weekday(
+        weekdays: &[Weekday],
+        reference: &str,
+        expected: &str,
+    ) {
+        let schedule = Schedule::Weekly {
+            weekdays: Weekdays::new(weekdays.iter().copied()).unwrap(),
+            time_of_day: time(9, 0, 0, 0),
+        };
 
-        assert_eq!(next, Some(zoned("2026-03-28T08:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_daily_tomorrow_when_reference_is_exactly_the_run_time() {
-        let next = daily_at(8, 0).next_occurrence_after(&zoned("2026-03-27T08:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-03-28T08:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_keep_local_time_of_day_across_daylight_saving_change() {
-        let next = daily_at(8, 0).next_occurrence_after(&zoned("2026-03-28T09:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-03-29T08:00+02:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_shift_daily_run_by_the_gap_when_time_does_not_exist_on_spring_forward_day() {
-        let next = daily_at(2, 30).next_occurrence_after(&zoned("2026-03-29T00:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-03-29T03:30+02:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_daily_at_first_occurrence_when_time_repeats_on_fall_back_day() {
-        let next = daily_at(2, 30).next_occurrence_after(&zoned("2026-10-25T00:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-10-25T02:30+02:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_daily_only_once_when_time_repeats_on_fall_back_day() {
-        let next =
-            daily_at(2, 30).next_occurrence_after(&zoned("2026-10-25T02:30+02:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-10-26T02:30+01:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_weekly_on_next_selected_weekday() {
-        let schedule = weekly_at(&[Weekday::Wednesday], 9, 0);
-
-        let next = schedule.next_occurrence_after(&zoned("2026-03-28T10:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-04-01T09:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_weekly_today_when_today_is_selected_and_time_is_not_reached_yet() {
-        let schedule = weekly_at(&[Weekday::Monday, Weekday::Saturday], 18, 0);
-
-        let next = schedule.next_occurrence_after(&zoned("2026-03-28T10:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-03-28T18:00[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_run_weekly_next_week_when_the_only_selected_weekday_has_passed() {
-        let schedule = weekly_at(&[Weekday::Saturday], 8, 0);
-
-        let next = schedule.next_occurrence_after(&zoned("2026-03-28T10:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-04-04T08:00[Europe/Berlin]")));
+        assert_eq!(next_after(schedule, reference), Some(zoned(expected)));
     }
 
     #[test]
@@ -229,17 +174,13 @@ mod tests {
         assert!(!weekdays.contains(Weekday::Tuesday));
     }
 
-    #[test]
-    fn should_run_interval_the_given_hours_after_reference() {
-        let next = every_hours(6).next_occurrence_after(&zoned("2026-03-28T10:15[Europe/Berlin]"));
+    #[test_case(6, "2026-03-28T10:15[Europe/Berlin]", "2026-03-28T16:15[Europe/Berlin]" ; "the given hours after reference")]
+    #[test_case(2, "2026-03-29T01:00[Europe/Berlin]", "2026-03-29T04:00+02:00[Europe/Berlin]" ; "real elapsed hours across spring forward")]
+    fn should_run_interval_after_real_elapsed_hours(hours: u8, reference: &str, expected: &str) {
+        let schedule = Schedule::EveryNumberOfHours {
+            hours: NonZeroU8::new(hours).unwrap(),
+        };
 
-        assert_eq!(next, Some(zoned("2026-03-28T16:15[Europe/Berlin]")));
-    }
-
-    #[test]
-    fn should_count_real_elapsed_hours_for_interval_across_spring_forward() {
-        let next = every_hours(2).next_occurrence_after(&zoned("2026-03-29T01:00[Europe/Berlin]"));
-
-        assert_eq!(next, Some(zoned("2026-03-29T04:00+02:00[Europe/Berlin]")));
+        assert_eq!(next_after(schedule, reference), Some(zoned(expected)));
     }
 }

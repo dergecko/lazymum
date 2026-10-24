@@ -53,6 +53,7 @@ impl SnapshotId {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     fn berlin() -> TimeZone {
         TimeZone::get("Europe/Berlin").unwrap()
@@ -94,15 +95,15 @@ mod tests {
         assert!(first < second);
     }
 
-    #[test]
-    fn should_reject_folder_names_that_are_not_snapshots() {
-        for folder_name in ["photos", "2026-03-28T10-00-05+0100.partial", "2026-03-28"] {
-            assert_eq!(
-                SnapshotId::from_folder_name(folder_name),
-                Err(SnapshotIdError::NotASnapshotFolderName(
-                    folder_name.to_string()
-                ))
-            );
-        }
+    #[test_case("photos" ; "unrelated folder")]
+    #[test_case("2026-03-28T10-00-05+0100.partial" ; "unfinished snapshot")]
+    #[test_case("2026-03-28" ; "date without time")]
+    fn should_reject_folder_names_that_are_not_snapshots(folder_name: &str) {
+        assert_eq!(
+            SnapshotId::from_folder_name(folder_name),
+            Err(SnapshotIdError::NotASnapshotFolderName(
+                folder_name.to_string()
+            ))
+        );
     }
 }

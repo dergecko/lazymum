@@ -20,6 +20,7 @@ api = { path = "api" }
 infrastructure = { path = "infrastructure" }
 ui = { path = "ui" }
 jiff = "0.2.38"
+test-case = "3.4.0"
 thiserror = "2.0.21"
 
 [workspace.lints.rust]

@@ -36,6 +36,7 @@ impl RetentionPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     fn keep(versions: u8) -> RetentionPolicy {
         RetentionPolicy::new(NonZeroU8::new(versions).unwrap())
@@ -45,36 +46,23 @@ mod tests {
         SnapshotId::new(format!("2026-03-{day:02}T10:00:00Z").parse().unwrap())
     }
 
-    #[test]
-    fn should_prune_nothing_when_there_are_fewer_snapshots_than_versions_to_keep() {
-        let pruned = keep(3).snapshots_to_prune(&[snapshot(1), snapshot(2)]);
-
-        assert!(pruned.is_empty());
+    fn snapshots(days: &[u8]) -> Vec<SnapshotId> {
+        days.iter().copied().map(snapshot).collect()
     }
 
-    #[test]
-    fn should_prune_nothing_when_snapshot_count_equals_versions_to_keep() {
-        let pruned = keep(2).snapshots_to_prune(&[snapshot(1), snapshot(2)]);
+    #[test_case(3, &[1, 2], &[] ; "nothing when there are fewer snapshots than versions to keep")]
+    #[test_case(2, &[1, 2], &[] ; "nothing when snapshot count equals versions to keep")]
+    #[test_case(1, &[], &[] ; "nothing when there are no snapshots")]
+    #[test_case(2, &[1, 2, 3, 4], &[1, 2] ; "oldest snapshots beyond versions to keep")]
+    #[test_case(2, &[3, 1, 4, 2], &[1, 2] ; "by creation time regardless of input order")]
+    fn should_prune_oldest_snapshots_beyond_versions_to_keep(
+        versions_to_keep: u8,
+        existing_days: &[u8],
+        expected_pruned_days: &[u8],
+    ) {
+        let pruned = keep(versions_to_keep).snapshots_to_prune(&snapshots(existing_days));
 
-        assert!(pruned.is_empty());
-    }
-
-    #[test]
-    fn should_prune_oldest_snapshots_beyond_versions_to_keep() {
-        let existing = [snapshot(1), snapshot(2), snapshot(3), snapshot(4)];
-
-        let pruned = keep(2).snapshots_to_prune(&existing);
-
-        assert_eq!(pruned, vec![snapshot(1), snapshot(2)]);
-    }
-
-    #[test]
-    fn should_prune_by_creation_time_regardless_of_input_order() {
-        let existing = [snapshot(3), snapshot(1), snapshot(4), snapshot(2)];
-
-        let pruned = keep(2).snapshots_to_prune(&existing);
-
-        assert_eq!(pruned, vec![snapshot(1), snapshot(2)]);
+        assert_eq!(pruned, snapshots(expected_pruned_days));
     }
 
     #[test]
@@ -85,10 +73,5 @@ mod tests {
 
         assert!(!pruned.contains(&snapshot(9)));
         assert_eq!(pruned.len(), 2);
-    }
-
-    #[test]
-    fn should_prune_nothing_when_there_are_no_snapshots() {
-        assert!(keep(1).snapshots_to_prune(&[]).is_empty());
     }
 }
