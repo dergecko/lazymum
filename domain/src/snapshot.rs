@@ -3,5 +3,6 @@
 pub mod change_plan;
 pub mod file_metadata;
 pub mod resumption;
+pub mod snapshot_folder;
 pub mod snapshot_id;
 pub mod space_requirement;

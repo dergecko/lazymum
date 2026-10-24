@@ -18,7 +18,9 @@ use domain::snapshot::change_plan::{
 };
 use domain::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
 use domain::snapshot::resumption::plan_resumption;
-use domain::snapshot::snapshot_id::SnapshotId;
+use domain::snapshot::snapshot_folder::{
+    SnapshotFolder, classify_snapshot_folders, folders_to_prune, plan_folder,
+};
 use domain::snapshot::space_requirement::{InsufficientSpace, SpaceRequirement};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
@@ -30,11 +32,6 @@ use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
 use crate::use_cases::EntityKind;
-
-/// Folder on each destination that holds the snapshots of all plans.
-const BACKUP_FOLDER_NAME: &str = "lazymum";
-/// Suffix of a snapshot folder that is still being written.
-const UNFINISHED_SUFFIX: &str = ".partial";
 
 /// Progress of a run on one destination.
 #[derive(Debug, Clone, PartialEq)]
@@ -127,7 +124,7 @@ impl<P: Ports> BackupRun<P> {
             .inspect_destination(target.plan, target.destination)
             .await;
         let resumed_from = match &layout {
-            Ok(layout) if layout.unfinished_snapshot.is_some() => {
+            Ok(layout) if layout.resumable_snapshot.is_some() => {
                 self.first_attempt_of_unfinished_snapshot(target).await?
             }
             _ => None,
@@ -170,9 +167,7 @@ impl<P: Ports> BackupRun<P> {
             .reachable_root(destination)
             .await
             .ok_or(FailureReason::DestinationUnreachable)?;
-        let plan_folder = root
-            .join(&folder_name(BACKUP_FOLDER_NAME))
-            .join(&folder_name(&plan.id().to_string()));
+        let plan_folder = plan_folder(&root, plan.id());
         let capabilities = self
             .ports
             .file_system()
@@ -186,46 +181,21 @@ impl<P: Ports> BackupRun<P> {
             .list_directory_names(&plan_folder)
             .await
             .unwrap_or_default();
-        let mut completed_snapshots = Vec::new();
-        let mut unfinished_snapshots = Vec::new();
-        for name in names {
-            if let Ok(id) = SnapshotId::from_folder_name(&name) {
-                completed_snapshots.push((id, name));
-            } else if let Some(snapshot_name) = name.strip_suffix(UNFINISHED_SUFFIX)
-                && let Ok(id) = SnapshotId::from_folder_name(snapshot_name)
-            {
-                unfinished_snapshots.push((id, snapshot_name.to_string()));
-            }
-        }
-        completed_snapshots.sort();
-        unfinished_snapshots.sort();
-
-        // Only an unfinished snapshot newer than every finished one is worth continuing.
-        let latest_completed = completed_snapshots.last().map(|(id, _)| *id);
-        let (unfinished_snapshot, stale_snapshots) = match unfinished_snapshots.pop() {
-            Some(newest) if latest_completed.is_none_or(|latest| newest.0 > latest) => {
-                (Some(newest), unfinished_snapshots)
-            }
-            Some(outdated) => {
-                unfinished_snapshots.push(outdated);
-                (None, unfinished_snapshots)
-            }
-            None => (None, unfinished_snapshots),
-        };
-        for (_, snapshot_name) in stale_snapshots {
+        let folders = classify_snapshot_folders(names);
+        for stale in &folders.stale {
             // A stale folder that can't be deleted now is deleted by a later run.
             let _ = self
                 .ports
                 .file_system()
-                .remove_directory_recursively(&unfinished_folder(&plan_folder, &snapshot_name))
+                .remove_directory_recursively(&plan_folder.join(&stale.unfinished_name()))
                 .await;
         }
         Ok(DestinationLayout {
             root,
             plan_folder,
             capabilities,
-            completed_snapshots,
-            unfinished_snapshot,
+            finished_snapshots: folders.finished,
+            resumable_snapshot: folders.resumable,
         })
     }
 
@@ -256,9 +226,9 @@ impl<P: Ports> BackupRun<P> {
         layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
         let previous_snapshot_folder = layout
-            .completed_snapshots
+            .finished_snapshots
             .last()
-            .map(|(_, name)| layout.plan_folder.join(&folder_name(name)));
+            .map(|folder| layout.plan_folder.join(&folder.finished_name()));
         let previous_manifest = match &previous_snapshot_folder {
             Some(folder) => self.manifest_of(folder).await,
             None => Manifest::default(),
@@ -272,13 +242,12 @@ impl<P: Ports> BackupRun<P> {
         };
 
         let started = self.ports.clock().now();
-        let is_resuming = layout.unfinished_snapshot.is_some();
-        let (snapshot_id, snapshot_name) =
-            layout.unfinished_snapshot.clone().unwrap_or_else(|| {
-                let id = SnapshotId::new(started.timestamp());
-                (id, id.folder_name(started.time_zone()))
-            });
-        let unfinished_folder = unfinished_folder(&layout.plan_folder, &snapshot_name);
+        let is_resuming = layout.resumable_snapshot.is_some();
+        let snapshot = layout
+            .resumable_snapshot
+            .clone()
+            .unwrap_or_else(|| SnapshotFolder::created_at(&started));
+        let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
         let already_written = if is_resuming {
             self.manifest_of(&unfinished_folder).await
         } else {
@@ -373,7 +342,7 @@ impl<P: Ports> BackupRun<P> {
             execution.report_progress(self.ports.clock().now().timestamp());
         }
 
-        let finished_folder = layout.plan_folder.join(&folder_name(&snapshot_name));
+        let finished_folder = layout.plan_folder.join(&snapshot.finished_name());
         if let Err(error) = self
             .ports
             .file_system()
@@ -388,8 +357,8 @@ impl<P: Ports> BackupRun<P> {
         self.prune(
             target.plan,
             &layout.plan_folder,
-            layout.completed_snapshots,
-            (snapshot_id, snapshot_name),
+            layout.finished_snapshots,
+            snapshot,
         )
         .await;
 
@@ -460,7 +429,9 @@ impl<P: Ports> BackupRun<P> {
                 }
                 Err(error) => sources.failed_files.push(FailedFile {
                     // Only a root folder as source has no path of its own.
-                    relative_path: prefix.unwrap_or_else(|| folder_name("root")),
+                    relative_path: prefix.unwrap_or_else(|| {
+                        RelativePath::new("root").expect("`root` is a valid relative path")
+                    }),
                     problem: error.kind.into(),
                 }),
             }
@@ -582,22 +553,18 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan: &BackupPlan,
         plan_folder: &AbsolutePath,
-        completed_snapshots: Vec<(SnapshotId, String)>,
-        new_snapshot: (SnapshotId, String),
+        finished_snapshots: Vec<SnapshotFolder>,
+        new_snapshot: SnapshotFolder,
     ) {
-        let mut snapshots = completed_snapshots;
+        let mut snapshots = finished_snapshots;
         snapshots.push(new_snapshot);
-        let ids: Vec<SnapshotId> = snapshots.iter().map(|(id, _)| *id).collect();
-        let names: HashMap<SnapshotId, String> = snapshots.into_iter().collect();
-        for id in plan.retention_policy().snapshots_to_prune(&ids) {
-            if let Some(name) = names.get(&id) {
-                // A snapshot that can't be pruned now is pruned by a later run.
-                let _ = self
-                    .ports
-                    .file_system()
-                    .remove_directory_recursively(&plan_folder.join(&folder_name(name)))
-                    .await;
-            }
+        for folder in folders_to_prune(&plan.retention_policy(), &snapshots) {
+            // A snapshot that can't be pruned now is pruned by a later run.
+            let _ = self
+                .ports
+                .file_system()
+                .remove_directory_recursively(&plan_folder.join(&folder.finished_name()))
+                .await;
         }
     }
 }
@@ -615,10 +582,10 @@ struct DestinationLayout {
     root: AbsolutePath,
     plan_folder: AbsolutePath,
     capabilities: DestinationCapabilities,
-    /// Finished snapshots, oldest first, with their folder names as found on disk.
-    completed_snapshots: Vec<(SnapshotId, String)>,
-    /// The unfinished snapshot to continue, named without its suffix.
-    unfinished_snapshot: Option<(SnapshotId, String)>,
+    /// Finished snapshots, oldest first.
+    finished_snapshots: Vec<SnapshotFolder>,
+    /// The unfinished snapshot to continue.
+    resumable_snapshot: Option<SnapshotFolder>,
 }
 
 /// State of a snapshot being written.
@@ -658,15 +625,6 @@ struct SourceFiles {
     files: Vec<FileMetadata>,
     source_paths: HashMap<RelativePath, AbsolutePath>,
     failed_files: Vec<FailedFile>,
-}
-
-fn unfinished_folder(plan_folder: &AbsolutePath, snapshot_name: &str) -> AbsolutePath {
-    plan_folder.join(&folder_name(&format!("{snapshot_name}{UNFINISHED_SUFFIX}")))
-}
-
-/// A single folder name as a relative path.
-fn folder_name(name: &str) -> RelativePath {
-    RelativePath::new(name).expect("folder names used by the run are single, non-empty components")
 }
 
 #[cfg(test)]
