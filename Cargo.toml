@@ -6,7 +6,7 @@ members = [
     "api",
     "infrastructure",
     "ui",
-    "app",
+    "lazymum",
 ]
 
 [workspace.package]
