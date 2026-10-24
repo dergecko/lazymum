@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::change_plan::{ChangePlan, FileAction, PlannedFile};
+use crate::change_plan::{ChangePlan, FileAction, PlannedFile, bytes_to_copy};
 use crate::file_metadata::{FileMetadata, Manifest};
 use crate::relative_path::RelativePath;
 
@@ -25,12 +25,7 @@ impl ResumptionPlan {
 
     /// Bytes of copied files already done, matching how progress counts bytes.
     pub fn bytes_already_done(&self) -> u64 {
-        self.already_done
-            .iter()
-            .filter(|planned| planned.action == FileAction::Copy)
-            .fold(0_u64, |total, planned| {
-                total.saturating_add(planned.file.size_in_bytes)
-            })
+        bytes_to_copy(&self.already_done)
     }
 }
 

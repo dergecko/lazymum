@@ -138,6 +138,16 @@ pub fn plan_changes(
     }
 }
 
+/// Total size of the files that are copied. Links and files that can't be stored take no bytes.
+pub fn bytes_to_copy(planned_files: &[PlannedFile]) -> u64 {
+    planned_files
+        .iter()
+        .filter(|planned| planned.action == FileAction::Copy)
+        .fold(0_u64, |total, planned| {
+            total.saturating_add(planned.file.size_in_bytes)
+        })
+}
+
 fn classify_change(file: &FileMetadata, previous_snapshot: &Manifest) -> FileChange {
     match previous_snapshot.get(&file.relative_path) {
         None => FileChange::Added,
@@ -290,6 +300,42 @@ mod tests {
             .map(|planned| planned.file)
             .collect();
         assert_eq!(planned_paths, source_files);
+    }
+
+    #[test]
+    fn should_sum_only_sizes_of_copied_files() {
+        let planned_files = [
+            PlannedFile {
+                file: file("copied.txt", 10),
+                change: FileChange::Added,
+                action: FileAction::Copy,
+            },
+            PlannedFile {
+                file: file("linked.txt", 20),
+                change: FileChange::Unchanged,
+                action: FileAction::HardLinkFromPreviousSnapshot,
+            },
+            PlannedFile {
+                file: file("movie.mkv", 40),
+                change: FileChange::Added,
+                action: FileAction::CannotStore(CannotStoreReason::ExceedsMaximumFileSize {
+                    maximum_file_size_in_bytes: 30,
+                }),
+            },
+        ];
+
+        assert_eq!(bytes_to_copy(&planned_files), 10);
+    }
+
+    #[test]
+    fn should_not_overflow_when_copied_sizes_are_huge() {
+        let huge = PlannedFile {
+            file: file("huge.bin", u64::MAX),
+            change: FileChange::Added,
+            action: FileAction::Copy,
+        };
+
+        assert_eq!(bytes_to_copy(&[huge.clone(), huge]), u64::MAX);
     }
 
     #[test]

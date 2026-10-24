@@ -1,6 +1,6 @@
 //! Whether a backup fits on a destination, checked before anything is written.
 
-use crate::change_plan::{ChangePlan, FileAction};
+use crate::change_plan::{ChangePlan, bytes_to_copy};
 
 /// Smallest safety margin added on top of the copied bytes.
 const MINIMUM_SAFETY_MARGIN_IN_BYTES: u64 = 10 * 1024 * 1024;
@@ -26,13 +26,7 @@ pub struct InsufficientSpace {
 impl SpaceRequirement {
     /// Space needed for the copied files plus a safety margin. Links take no space.
     pub fn for_plan(plan: &ChangePlan) -> Self {
-        let copied_bytes = plan
-            .planned_files
-            .iter()
-            .filter(|planned| planned.action == FileAction::Copy)
-            .fold(0_u64, |total, planned| {
-                total.saturating_add(planned.file.size_in_bytes)
-            });
+        let copied_bytes = bytes_to_copy(&plan.planned_files);
         let safety_margin = if copied_bytes == 0 {
             0
         } else {
@@ -63,7 +57,7 @@ impl SpaceRequirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change_plan::{CannotStoreReason, FileChange, PlannedFile};
+    use crate::change_plan::{CannotStoreReason, FileAction, FileChange, PlannedFile};
     use crate::file_metadata::{FileKind, FileMetadata};
     use crate::relative_path::RelativePath;
     use test_case::test_case;
