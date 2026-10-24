@@ -1,12 +1,13 @@
 //! Starts lazymum: the database, the engine and the window.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use application::engine::start_engine;
+use clap::Parser;
 use infrastructure::sqlite::SqliteDatabase;
 use lazymum::LocalPorts;
+use lazymum::settings::{CommandLine, Settings};
 use ui::connection::Repainter;
 
 fn main() -> ExitCode {
@@ -14,10 +15,20 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(error) => return fail(&format!("can't start: {error}")),
     };
-    let database_path = match database_path() {
-        Ok(path) => path,
-        Err(message) => return fail(&message),
+    let command_line = CommandLine::parse();
+    let Some(defaults) = Settings::defaults() else {
+        return fail("can't find a folder for application data");
     };
+    let settings = match Settings::load(&command_line, defaults) {
+        Ok(settings) => settings,
+        Err(error) => return fail(&format!("has invalid settings: {error}")),
+    };
+    let database_path = settings.database;
+    if let Some(folder) = database_path.parent()
+        && let Err(error) = std::fs::create_dir_all(folder)
+    {
+        return fail(&format!("can't create {}: {error}", folder.display()));
+    }
     let database = match runtime.block_on(SqliteDatabase::open(&database_path)) {
         Ok(database) => database,
         Err(error) => {
@@ -33,16 +44,6 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&format!("the window failed: {error}")),
     }
-}
-
-/// Where the database lives, e.g. `~/.local/share/lazymum/lazymum.db` on Linux.
-fn database_path() -> Result<PathBuf, String> {
-    let folder = dirs::data_dir()
-        .ok_or("no folder for application data found")?
-        .join("lazymum");
-    std::fs::create_dir_all(&folder)
-        .map_err(|error| format!("can't create {}: {error}", folder.display()))?;
-    Ok(folder.join("lazymum.db"))
 }
 
 fn fail(message: &str) -> ExitCode {
