@@ -2,6 +2,7 @@
 
 pub mod absolute_path;
 pub mod change_plan;
+pub mod destination_group;
 pub mod file_metadata;
 pub mod ids;
 pub mod marker_file;
