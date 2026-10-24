@@ -4,6 +4,7 @@ pub mod absolute_path;
 pub mod backup_plan;
 pub mod change_plan;
 pub mod destination_group;
+pub mod execution_record;
 pub mod file_metadata;
 pub mod ids;
 pub mod marker_file;
