@@ -63,8 +63,10 @@ pub enum RunOutcome {
     },
     /// No snapshot was completed.
     Failed(FailureReason),
-    /// The user cancelled the run.
-    Cancelled,
+    /// The user stopped the run. The unfinished snapshot is kept and the next run resumes it.
+    Stopped,
+    /// The app was closed or crashed during the run, found at the next start. Resumable like `Stopped`.
+    Interrupted,
     /// The run never started.
     Skipped(SkipReason),
 }
@@ -77,6 +79,14 @@ impl RunOutcome {
         } else {
             Self::PartialFailure { failed_files }
         }
+    }
+
+    /// Whether the run left an unfinished snapshot that the next run resumes.
+    pub fn leaves_resumable_snapshot(&self) -> bool {
+        matches!(
+            self,
+            Self::Stopped | Self::Interrupted | Self::Failed(FailureReason::DeviceRemoved)
+        )
     }
 }
 
@@ -128,6 +138,7 @@ pub struct ExecutionRecord {
     destination: Option<Destination>,
     trigger: RunTrigger,
     started_at: Timestamp,
+    resumed_from: Option<ExecutionRecordId>,
     completion: Option<Completion>,
 }
 
@@ -139,13 +150,14 @@ struct Completion {
 }
 
 impl ExecutionRecord {
-    /// Records the start of a run on a destination.
+    /// Records the start of a run on a destination. `resumed_from` is the attempt whose snapshot it continues.
     pub fn start(
         id: ExecutionRecordId,
         plan_id: BackupPlanId,
         destination: Destination,
         trigger: RunTrigger,
         started_at: Timestamp,
+        resumed_from: Option<ExecutionRecordId>,
     ) -> Self {
         Self {
             id,
@@ -153,6 +165,7 @@ impl ExecutionRecord {
             destination: Some(destination),
             trigger,
             started_at,
+            resumed_from,
             completion: None,
         }
     }
@@ -171,6 +184,7 @@ impl ExecutionRecord {
             destination: None,
             trigger,
             started_at: skipped_at,
+            resumed_from: None,
             completion: Some(Completion {
                 finished_at: skipped_at,
                 outcome: RunOutcome::Skipped(reason),
@@ -225,6 +239,11 @@ impl ExecutionRecord {
         self.started_at
     }
 
+    /// The earlier attempt whose unfinished snapshot this run continues, if any.
+    pub fn resumed_from(&self) -> Option<ExecutionRecordId> {
+        self.resumed_from
+    }
+
     /// When the run ended. `None` while it is running.
     pub fn finished_at(&self) -> Option<Timestamp> {
         self.completion
@@ -267,6 +286,7 @@ mod tests {
             },
             RunTrigger::Manual,
             at_second(0),
+            None,
         )
     }
 
@@ -313,7 +333,7 @@ mod tests {
             .finish(RunOutcome::Success, statistics(), at_second(30))
             .unwrap();
 
-        let result = record.finish(RunOutcome::Cancelled, statistics(), at_second(40));
+        let result = record.finish(RunOutcome::Stopped, statistics(), at_second(40));
 
         assert_eq!(result, Err(ExecutionRecordError::AlreadyFinished));
         assert_eq!(record.outcome(), Some(&RunOutcome::Success));
@@ -356,6 +376,37 @@ mod tests {
         expected: RunOutcome,
     ) {
         assert_eq!(RunOutcome::from_failed_files(failed_files), expected);
+    }
+
+    #[test]
+    fn should_link_resumed_run_to_the_attempt_that_started_the_snapshot() {
+        let first_attempt = ExecutionRecordId::from_uuid(Uuid::from_u128(1));
+
+        let record = ExecutionRecord::start(
+            ExecutionRecordId::from_uuid(Uuid::from_u128(2)),
+            BackupPlanId::from_uuid(Uuid::nil()),
+            Destination::LocalFolder {
+                path: absolute_path("/mnt/nas"),
+            },
+            RunTrigger::UsbDrive,
+            at_second(100),
+            Some(first_attempt),
+        );
+
+        assert_eq!(record.resumed_from(), Some(first_attempt));
+        assert_eq!(running_record().resumed_from(), None);
+    }
+
+    #[test_case(RunOutcome::Stopped, true ; "stopped by the user")]
+    #[test_case(RunOutcome::Interrupted, true ; "interrupted by closing the app")]
+    #[test_case(RunOutcome::Failed(FailureReason::DeviceRemoved), true ; "usb drive removed")]
+    #[test_case(RunOutcome::Success, false ; "success")]
+    #[test_case(RunOutcome::PartialFailure { failed_files: vec![failed_file("mail.pst")] }, false ; "partial failure")]
+    #[test_case(RunOutcome::Failed(FailureReason::InsufficientSpace(InsufficientSpace { required_bytes: 2, available_bytes: 1 })), false ; "destination full, unfinished snapshot deleted")]
+    #[test_case(RunOutcome::Failed(FailureReason::DestinationUnreachable), false ; "destination unreachable")]
+    #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
+    fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
+        assert_eq!(outcome.leaves_resumable_snapshot(), expected);
     }
 
     #[test]
