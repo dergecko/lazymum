@@ -93,30 +93,10 @@ impl RunOutcome {
 /// File and byte counts of a run.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RunStatistics {
-    /// Files not in the previous snapshot.
-    pub files_added: u64,
-    /// Files that differ from the previous snapshot.
-    pub files_changed: u64,
-    /// Files of the previous snapshot that no longer exist in the source.
-    pub files_deleted: u64,
-    /// Files identical to the previous snapshot.
-    pub files_unchanged: u64,
-    /// Bytes actually copied.
+    /// Changes relative to the previous snapshot, the same for every attempt of a snapshot.
+    pub change_counts: ChangeCounts,
+    /// Bytes copied by this attempt only.
     pub bytes_copied: u64,
-}
-
-impl RunStatistics {
-    /// Combines the change counts of a run with the bytes it copied.
-    pub fn from_change_counts(change_counts: ChangeCounts, bytes_copied: u64) -> Self {
-        let to_u64 = |count: usize| u64::try_from(count).unwrap_or(u64::MAX);
-        Self {
-            files_added: to_u64(change_counts.files_added),
-            files_changed: to_u64(change_counts.files_changed),
-            files_deleted: to_u64(change_counts.files_deleted),
-            files_unchanged: to_u64(change_counts.files_unchanged),
-            bytes_copied,
-        }
-    }
 }
 
 /// Reasons a record can't be finished.
@@ -299,9 +279,11 @@ mod tests {
 
     fn statistics() -> RunStatistics {
         RunStatistics {
-            files_added: 1,
+            change_counts: ChangeCounts {
+                files_added: 1,
+                ..ChangeCounts::default()
+            },
             bytes_copied: 100,
-            ..RunStatistics::default()
         }
     }
 
@@ -407,26 +389,5 @@ mod tests {
     #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
     fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
         assert_eq!(outcome.leaves_resumable_snapshot(), expected);
-    }
-
-    #[test]
-    fn should_build_statistics_from_change_counts() {
-        let change_counts = ChangeCounts {
-            files_added: 1,
-            files_changed: 2,
-            files_deleted: 3,
-            files_unchanged: 4,
-        };
-
-        assert_eq!(
-            RunStatistics::from_change_counts(change_counts, 500),
-            RunStatistics {
-                files_added: 1,
-                files_changed: 2,
-                files_deleted: 3,
-                files_unchanged: 4,
-                bytes_copied: 500,
-            }
-        );
     }
 }

@@ -76,30 +76,30 @@ pub struct ChangePlan {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChangeCounts {
     /// Files not in the previous snapshot.
-    pub files_added: usize,
+    pub files_added: u64,
     /// Files that differ from the previous snapshot.
-    pub files_changed: usize,
+    pub files_changed: u64,
     /// Files of the previous snapshot missing from the source.
-    pub files_deleted: usize,
+    pub files_deleted: u64,
     /// Files identical to the previous snapshot.
-    pub files_unchanged: usize,
+    pub files_unchanged: u64,
 }
 
 impl ChangePlan {
     /// Counts the files per kind of change.
     pub fn change_counts(&self) -> ChangeCounts {
-        let count = |change| {
-            self.planned_files
-                .iter()
-                .filter(|planned| planned.change == change)
-                .count()
+        let mut counts = ChangeCounts {
+            files_deleted: u64::try_from(self.deleted_files.len()).unwrap_or(u64::MAX),
+            ..ChangeCounts::default()
         };
-        ChangeCounts {
-            files_added: count(FileChange::Added),
-            files_changed: count(FileChange::Changed),
-            files_deleted: self.deleted_files.len(),
-            files_unchanged: count(FileChange::Unchanged),
+        for planned in &self.planned_files {
+            match planned.change {
+                FileChange::Added => counts.files_added += 1,
+                FileChange::Changed => counts.files_changed += 1,
+                FileChange::Unchanged => counts.files_unchanged += 1,
+            }
         }
+        counts
     }
 }
 
