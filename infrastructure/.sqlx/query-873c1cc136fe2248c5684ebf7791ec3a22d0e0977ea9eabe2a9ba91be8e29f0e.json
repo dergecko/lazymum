@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT document FROM execution_records\n                 WHERE plan_id = ?\n                 ORDER BY started_at DESC, id DESC\n                 LIMIT ? OFFSET ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "document",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "execution_records",
+            "name": "document"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "873c1cc136fe2248c5684ebf7791ec3a22d0e0977ea9eabe2a9ba91be8e29f0e"
+}

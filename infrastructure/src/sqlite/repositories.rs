@@ -91,7 +91,7 @@ macro_rules! document_repository {
 }
 
 /// Parses a stored document and rebuilds the aggregate through the domain's rules.
-fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, RepositoryError> {
+pub(super) fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, RepositoryError> {
     let document: D =
         serde_json::from_str(text).map_err(IntoRepositoryError::into_repository_error)?;
     document.into_aggregate().map_err(RepositoryError::Corrupt)

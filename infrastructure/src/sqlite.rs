@@ -1,6 +1,7 @@
 //! The SQLite database holding configuration and history.
 
 mod documents;
+mod history;
 mod repositories;
 
 use std::path::Path;
