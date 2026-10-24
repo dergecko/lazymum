@@ -1,0 +1,141 @@
+//! Deciding what a run writes and making room for it before anything is copied.
+
+use std::collections::HashMap;
+
+use domain::absolute_path::AbsolutePath;
+use domain::configuration::source_group::SourceGroup;
+use domain::relative_path::RelativePath;
+use domain::run::execution_record::{FailedFile, FailureReason, RunOutcome, RunStatistics};
+use domain::snapshot::change_plan::{ChangePlan, plan_changes};
+use domain::snapshot::file_metadata::Manifest;
+use domain::snapshot::resumption::{ResumptionPlan, plan_resumption};
+use domain::snapshot::snapshot_folder::SnapshotFolder;
+use domain::snapshot::space_requirement::SpaceRequirement;
+
+use super::destination::DestinationLayout;
+use super::{BackupRun, Target};
+use crate::ports::Ports;
+use crate::ports::clock::Clock;
+use crate::ports::file_system::{FileSystem, FileSystemErrorKind};
+
+/// A snapshot ready to be written: everything decided, the unfinished folder in place.
+pub(super) struct PreparedSnapshot {
+    pub(super) change_plan: ChangePlan,
+    pub(super) resumption: ResumptionPlan,
+    pub(super) snapshot: SnapshotFolder,
+    pub(super) unfinished_folder: AbsolutePath,
+    pub(super) previous_snapshot_folder: Option<AbsolutePath>,
+    pub(super) source_paths: HashMap<RelativePath, AbsolutePath>,
+    /// Files already known to fail, e.g. unreadable sources.
+    pub(super) failed_files: Vec<FailedFile>,
+    pub(super) space_requirement: SpaceRequirement,
+}
+
+impl<P: Ports> BackupRun<P> {
+    /// Plans the snapshot and checks the space. Ends the run early when it can't or shouldn't start writing.
+    pub(super) async fn prepare_snapshot(
+        &self,
+        target: &Target<'_>,
+        source_group: &SourceGroup,
+        layout: &DestinationLayout,
+    ) -> Result<PreparedSnapshot, (RunOutcome, RunStatistics)> {
+        let previous_snapshot_folder = layout
+            .finished_snapshots
+            .last()
+            .map(|folder| layout.plan_folder.join(&folder.finished_name()));
+        let previous_manifest = match &previous_snapshot_folder {
+            Some(folder) => self.manifest_of(folder).await,
+            None => Manifest::default(),
+        };
+        let sources = self.collect_source_files(source_group).await;
+        let change_plan = plan_changes(sources.files, &previous_manifest, &layout.capabilities);
+        let ended_early = |outcome| {
+            (
+                outcome,
+                RunStatistics {
+                    change_counts: change_plan.change_counts(),
+                    bytes_copied: 0,
+                },
+            )
+        };
+
+        let snapshot = match &layout.resumable_snapshot {
+            Some(resumable) => resumable.clone(),
+            None => SnapshotFolder::created_at(&self.ports.clock().now()),
+        };
+        let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
+        let already_written = if layout.resumable_snapshot.is_some() {
+            self.manifest_of(&unfinished_folder).await
+        } else {
+            Manifest::default()
+        };
+        let resumption = plan_resumption(&change_plan, &already_written);
+
+        let space_requirement = SpaceRequirement::for_planned_files(&resumption.remaining_actions);
+        let free_space = match self
+            .ports
+            .file_system()
+            .free_space_in_bytes(&layout.root)
+            .await
+        {
+            Ok(free_space) => free_space,
+            Err(error) => return Err(ended_early(RunOutcome::Failed(error.into()))),
+        };
+        if let Err(insufficient) = space_requirement.check(free_space) {
+            return Err(ended_early(RunOutcome::Failed(
+                FailureReason::InsufficientSpace(insufficient),
+            )));
+        }
+        if target.stop.is_cancelled() {
+            return Err(ended_early(RunOutcome::Stopped));
+        }
+        if let Err(error) = self
+            .ports
+            .file_system()
+            .create_directory_all(&unfinished_folder)
+            .await
+        {
+            return Err(ended_early(RunOutcome::Failed(error.into())));
+        }
+
+        let mut failed_files = sources.failed_files;
+        failed_files.extend(
+            self.remove_outdated_entries(&unfinished_folder, &resumption.entries_to_remove)
+                .await,
+        );
+        Ok(PreparedSnapshot {
+            change_plan,
+            resumption,
+            snapshot,
+            unfinished_folder,
+            previous_snapshot_folder,
+            source_paths: sources.source_paths,
+            failed_files,
+            space_requirement,
+        })
+    }
+
+    /// Removes entries of an unfinished snapshot that the source no longer has as they are.
+    async fn remove_outdated_entries(
+        &self,
+        unfinished_folder: &AbsolutePath,
+        entries_to_remove: &[RelativePath],
+    ) -> Vec<FailedFile> {
+        let mut failed_files = Vec::new();
+        for entry in entries_to_remove {
+            if let Err(error) = self
+                .ports
+                .file_system()
+                .remove_file(&unfinished_folder.join(entry))
+                .await
+                && error.kind != FileSystemErrorKind::NotFound
+            {
+                failed_files.push(FailedFile {
+                    relative_path: entry.clone(),
+                    problem: error.kind.into(),
+                });
+            }
+        }
+        failed_files
+    }
+}

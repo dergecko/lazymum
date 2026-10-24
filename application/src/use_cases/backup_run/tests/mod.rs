@@ -1,0 +1,217 @@
+use std::num::NonZeroU8;
+use std::sync::Arc;
+
+use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::destination_group::{Destination, DestinationGroup};
+use domain::configuration::retention_policy::RetentionPolicy;
+use domain::configuration::source_group::SourceGroup;
+use domain::ids::{BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId};
+use domain::name::Name;
+use domain::relative_path::RelativePath;
+use domain::run::execution_record::{
+    ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
+};
+use jiff::{SignedDuration, Timestamp};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{BackupRun, BackupRunError, RunProgress};
+use crate::ports::file_system::FileSystem;
+use crate::ports::repository::Repository;
+use crate::testing::in_memory_ports::InMemoryPorts;
+use crate::use_cases::EntityKind;
+
+/// Name of the first snapshot, taken at the fixture's start time.
+const FIRST_SNAPSHOT: &str = "2026-05-12T10-00-00+0200";
+
+fn absolute_path(unix_style_path: &str) -> AbsolutePath {
+    let path = if cfg!(windows) {
+        format!("C:{unix_style_path}")
+    } else {
+        unix_style_path.to_string()
+    };
+    AbsolutePath::new(path).unwrap()
+}
+
+fn relative_path(text: &str) -> RelativePath {
+    RelativePath::new(text).unwrap()
+}
+
+/// Where a source file ends up inside a snapshot, which mirrors its full path.
+fn mirrored(unix_style_path: &str) -> RelativePath {
+    absolute_path(unix_style_path).without_root().unwrap()
+}
+
+fn at_second(second: i64) -> Timestamp {
+    Timestamp::from_second(1_774_692_000 + second).unwrap()
+}
+
+struct Fixture {
+    ports: Arc<InMemoryPorts>,
+    backup_run: BackupRun<InMemoryPorts>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        // Ids from the generator start at 1, stored test data uses 100 and up.
+        let ports = Arc::new(InMemoryPorts::starting_at(
+            "2026-05-12T10:00[Europe/Berlin]".parse().unwrap(),
+        ));
+        ports.file_system.add_directory(&absolute_path("/mnt/nas"));
+        ports.file_system.add_directory(&absolute_path("/mnt/usb"));
+        let backup_run = BackupRun::new(Arc::clone(&ports));
+        Self { ports, backup_run }
+    }
+
+    async fn store_plan(
+        &self,
+        source_folders: &[&str],
+        destination_folders: &[&str],
+        versions_to_keep: u8,
+    ) -> BackupPlanId {
+        let source_group = SourceGroup::new(
+            SourceGroupId::from_uuid(Uuid::from_u128(100)),
+            Name::new("Home").unwrap(),
+            source_folders
+                .iter()
+                .map(|path| absolute_path(path))
+                .collect(),
+        )
+        .unwrap();
+        let destination_group = DestinationGroup::new(
+            DestinationGroupId::from_uuid(Uuid::from_u128(200)),
+            Name::new("Backups").unwrap(),
+            destination_folders
+                .iter()
+                .map(|path| Destination::LocalFolder {
+                    path: absolute_path(path),
+                })
+                .collect(),
+        )
+        .unwrap();
+        let plan = BackupPlan::new(
+            BackupPlanId::from_uuid(Uuid::from_u128(300)),
+            Name::new("Daily").unwrap(),
+            source_group.id(),
+            destination_group.id(),
+            None,
+            RetentionPolicy::new(NonZeroU8::new(versions_to_keep).unwrap()),
+        );
+        self.ports.source_groups.save(&source_group).await.unwrap();
+        self.ports
+            .destination_groups
+            .save(&destination_group)
+            .await
+            .unwrap();
+        self.ports.plans.save(&plan).await.unwrap();
+        plan.id()
+    }
+
+    fn add_source_file(&self, path: &str, contents: &[u8], modified_second: i64) {
+        self.ports
+            .file_system
+            .add_file(&absolute_path(path), contents, at_second(modified_second));
+    }
+
+    async fn run(&self, plan_id: BackupPlanId) -> (Vec<ExecutionRecord>, Vec<RunProgress>) {
+        self.run_with_stop(plan_id, CancellationToken::new()).await
+    }
+
+    async fn run_with_stop(
+        &self,
+        plan_id: BackupPlanId,
+        stop: CancellationToken,
+    ) -> (Vec<ExecutionRecord>, Vec<RunProgress>) {
+        let (progress_sender, mut progress_receiver) = mpsc::unbounded_channel();
+        let records = self
+            .backup_run
+            .run(plan_id, RunTrigger::Manual, progress_sender, stop)
+            .await
+            .unwrap();
+        let mut progress = Vec::new();
+        while let Ok(update) = progress_receiver.try_recv() {
+            progress.push(update);
+        }
+        (records, progress)
+    }
+
+    fn plan_folder(&self, destination: &str, plan_id: BackupPlanId) -> AbsolutePath {
+        absolute_path(destination)
+            .join(&relative_path("lazymum"))
+            .join(&relative_path(&plan_id.to_string()))
+    }
+
+    fn snapshot_file(
+        &self,
+        destination: &str,
+        plan_id: BackupPlanId,
+        snapshot: &str,
+        source_path: &str,
+    ) -> AbsolutePath {
+        self.plan_folder(destination, plan_id)
+            .join(&relative_path(snapshot))
+            .join(&mirrored(source_path))
+    }
+
+    /// Puts a file into a snapshot folder directly, e.g. to simulate an unfinished run.
+    fn add_snapshot_file(
+        &self,
+        destination: &str,
+        plan_id: BackupPlanId,
+        snapshot: &str,
+        source_path: &str,
+        contents: &[u8],
+        modified_second: i64,
+    ) {
+        let path = self.snapshot_file(destination, plan_id, snapshot, source_path);
+        self.ports
+            .file_system
+            .add_file(&path, contents, at_second(modified_second));
+    }
+
+    /// Stores an earlier attempt on the destination that ended with `outcome`.
+    async fn store_earlier_attempt(
+        &self,
+        id: u128,
+        plan_id: BackupPlanId,
+        destination: &str,
+        outcome: RunOutcome,
+    ) -> ExecutionRecordId {
+        let mut record = ExecutionRecord::start(
+            ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
+            plan_id,
+            Destination::LocalFolder {
+                path: absolute_path(destination),
+            },
+            RunTrigger::Manual,
+            at_second(id as i64),
+            None,
+        );
+        record
+            .finish(outcome, Default::default(), at_second(id as i64 + 1))
+            .unwrap();
+        self.ports.history.save(&record).await.unwrap();
+        record.id()
+    }
+
+    async fn snapshot_names(&self, destination: &str, plan_id: BackupPlanId) -> Vec<String> {
+        self.ports
+            .file_system
+            .list_directory_names(&self.plan_folder(destination, plan_id))
+            .await
+            .unwrap_or_default()
+    }
+}
+
+/// An unfinished snapshot started an hour before the fixture's start time.
+const UNFINISHED_NAME: &str = "2026-05-12T09-00-00+0200";
+
+fn unfinished(name: &str) -> String {
+    format!("{name}.partial")
+}
+
+mod resume;
+mod snapshots;
+mod stop;

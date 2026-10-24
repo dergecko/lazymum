@@ -1,37 +1,31 @@
 //! Running a backup plan: one snapshot on each destination of the plan.
 
-use std::collections::HashMap;
+mod destination;
+mod execution;
+mod preparation;
+mod source_scan;
+
 use std::sync::Arc;
 
-use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::Destination;
 use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
-use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
-    ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger,
+    ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
 };
-use domain::run::progress::{Progress, ProgressTracker};
-use domain::snapshot::change_plan::{
-    ChangeCounts, DestinationCapabilities, FileAction, PlannedFile, bytes_to_copy, plan_changes,
-};
-use domain::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
-use domain::snapshot::resumption::plan_resumption;
-use domain::snapshot::snapshot_folder::{
-    SnapshotFolder, classify_snapshot_folders, folders_to_prune, plan_folder,
-};
-use domain::snapshot::space_requirement::{InsufficientSpace, SpaceRequirement};
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use domain::run::progress::Progress;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
 use crate::use_cases::EntityKind;
+use destination::DestinationLayout;
+use execution::{Execution, ExecutionEnd};
 
 /// Progress of a run on one destination.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,9 +114,7 @@ impl<P: Ports> BackupRun<P> {
         source_group: &SourceGroup,
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
-        let layout = self
-            .inspect_destination(target.plan, target.destination)
-            .await;
+        let layout = self.inspect_destination(target).await;
         let resumed_from = match &layout {
             Ok(layout) if layout.resumable_snapshot.is_some() => {
                 self.first_attempt_of_unfinished_snapshot(target).await?
@@ -157,48 +149,6 @@ impl<P: Ports> BackupRun<P> {
         Ok(record)
     }
 
-    /// Finds the plan's snapshots on the destination and deletes stale unfinished ones.
-    async fn inspect_destination(
-        &self,
-        plan: &BackupPlan,
-        destination: &Destination,
-    ) -> Result<DestinationLayout, FailureReason> {
-        let root = self
-            .reachable_root(destination)
-            .await
-            .ok_or(FailureReason::DestinationUnreachable)?;
-        let plan_folder = plan_folder(&root, plan.id());
-        let capabilities = self
-            .ports
-            .file_system()
-            .destination_capabilities(&root)
-            .await
-            .map_err(FailureReason::from)?;
-
-        let names = self
-            .ports
-            .file_system()
-            .list_directory_names(&plan_folder)
-            .await
-            .unwrap_or_default();
-        let folders = classify_snapshot_folders(names);
-        for stale in &folders.stale {
-            // A stale folder that can't be deleted now is deleted by a later run.
-            let _ = self
-                .ports
-                .file_system()
-                .remove_directory_recursively(&plan_folder.join(&stale.unfinished_name()))
-                .await;
-        }
-        Ok(DestinationLayout {
-            root,
-            plan_folder,
-            capabilities,
-            finished_snapshots: folders.finished,
-            resumable_snapshot: folders.resumable,
-        })
-    }
-
     /// The attempt that started the unfinished snapshot, following earlier resumptions back.
     async fn first_attempt_of_unfinished_snapshot(
         &self,
@@ -225,347 +175,45 @@ impl<P: Ports> BackupRun<P> {
         source_group: &SourceGroup,
         layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
-        let previous_snapshot_folder = layout
-            .finished_snapshots
-            .last()
-            .map(|folder| layout.plan_folder.join(&folder.finished_name()));
-        let previous_manifest = match &previous_snapshot_folder {
-            Some(folder) => self.manifest_of(folder).await,
-            None => Manifest::default(),
+        let prepared = match self.prepare_snapshot(target, source_group, &layout).await {
+            Ok(prepared) => prepared,
+            Err(early_end) => return early_end,
         };
-        let sources = self.collect_source_files(source_group).await;
-        let change_plan = plan_changes(sources.files, &previous_manifest, &layout.capabilities);
-        let change_counts = change_plan.change_counts();
+        let change_counts = prepared.change_plan.change_counts();
         let statistics = |bytes_copied| RunStatistics {
             change_counts,
             bytes_copied,
         };
 
-        let started = self.ports.clock().now();
-        let is_resuming = layout.resumable_snapshot.is_some();
-        let snapshot = layout
-            .resumable_snapshot
-            .clone()
-            .unwrap_or_else(|| SnapshotFolder::created_at(&started));
-        let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
-        let already_written = if is_resuming {
-            self.manifest_of(&unfinished_folder).await
-        } else {
-            Manifest::default()
-        };
-        let resumption = plan_resumption(&change_plan, &already_written);
+        let mut execution = Execution::new(target, &prepared, self.ports.clock().now().timestamp());
+        match self.execute_all(&mut execution, &prepared).await {
+            ExecutionEnd::Completed => {}
+            ExecutionEnd::Stopped => {
+                return (RunOutcome::Stopped, statistics(execution.bytes_copied()));
+            }
+            ExecutionEnd::DestinationFull(insufficient) => {
+                // A retry would fail the same way, so the space goes back to the user.
+                self.discard_unfinished_snapshot(&prepared.unfinished_folder)
+                    .await;
+                return (
+                    RunOutcome::Failed(FailureReason::InsufficientSpace(insufficient)),
+                    statistics(execution.bytes_copied()),
+                );
+            }
+        }
 
-        let requirement = SpaceRequirement::for_planned_files(&resumption.remaining_actions);
-        let free_space = match self
-            .ports
-            .file_system()
-            .free_space_in_bytes(&layout.root)
+        let bytes_copied = execution.bytes_copied();
+        let failed_files = execution.into_failed_files();
+        if let Err(reason) = self
+            .finish_snapshot(target.plan, layout, prepared.snapshot)
             .await
         {
-            Ok(free_space) => free_space,
-            Err(error) => return (RunOutcome::Failed(error.into()), statistics(0)),
-        };
-        if let Err(insufficient) = requirement.check(free_space) {
-            return (
-                RunOutcome::Failed(FailureReason::InsufficientSpace(insufficient)),
-                statistics(0),
-            );
+            return (RunOutcome::Failed(reason), statistics(bytes_copied));
         }
-        if target.stop.is_cancelled() {
-            return (RunOutcome::Stopped, statistics(0));
-        }
-        if let Err(error) = self
-            .ports
-            .file_system()
-            .create_directory_all(&unfinished_folder)
-            .await
-        {
-            return (RunOutcome::Failed(error.into()), statistics(0));
-        }
-
-        let mut failed_files = sources.failed_files;
-        for entry in &resumption.entries_to_remove {
-            if let Err(error) = self
-                .ports
-                .file_system()
-                .remove_file(&unfinished_folder.join(entry))
-                .await
-                && error.kind != FileSystemErrorKind::NotFound
-            {
-                failed_files.push(FailedFile {
-                    relative_path: entry.clone(),
-                    problem: error.kind.into(),
-                });
-            }
-        }
-
-        let files_already_done = resumption.files_already_done();
-        let bytes_already_done = resumption.bytes_already_done();
-        let mut execution = Execution {
-            target,
-            unfinished_folder: &unfinished_folder,
-            previous_snapshot_folder: previous_snapshot_folder.as_ref(),
-            source_paths: &sources.source_paths,
-            tracker: ProgressTracker::resuming(
-                change_plan.planned_files.len() as u64,
-                bytes_to_copy(&change_plan.planned_files),
-                files_already_done,
-                bytes_already_done,
-                started.timestamp(),
-            ),
-            files_completed: files_already_done,
-            bytes_already_done,
-            bytes_copied: 0,
-            failed_files,
-        };
-        for planned in &resumption.remaining_actions {
-            if target.stop.is_cancelled() {
-                return (RunOutcome::Stopped, statistics(execution.bytes_copied));
-            }
-            let result = self.execute(&mut execution, planned).await;
-            // The unfinished snapshot stays as it is, the next run continues it.
-            if target.stop.is_cancelled() {
-                return (RunOutcome::Stopped, statistics(execution.bytes_copied));
-            }
-            if let Err(error) = result {
-                if error.kind == FileSystemErrorKind::NoSpaceLeft {
-                    return self
-                        .give_up_on_full_destination(&execution, &requirement, &layout.root)
-                        .await;
-                }
-                execution.failed_files.push(FailedFile {
-                    relative_path: planned.file.relative_path.clone(),
-                    problem: error.kind.into(),
-                });
-            }
-            execution.files_completed += 1;
-            execution.report_progress(self.ports.clock().now().timestamp());
-        }
-
-        let finished_folder = layout.plan_folder.join(&snapshot.finished_name());
-        if let Err(error) = self
-            .ports
-            .file_system()
-            .rename(&unfinished_folder, &finished_folder)
-            .await
-        {
-            return (
-                RunOutcome::Failed(error.into()),
-                statistics(execution.bytes_copied),
-            );
-        }
-        self.prune(
-            target.plan,
-            &layout.plan_folder,
-            layout.finished_snapshots,
-            snapshot,
-        )
-        .await;
-
-        let bytes_copied = execution.bytes_copied;
         (
-            RunOutcome::from_failed_files(execution.failed_files),
+            RunOutcome::from_failed_files(failed_files),
             statistics(bytes_copied),
         )
-    }
-
-    /// The folder backups are written below, if the destination is available.
-    async fn reachable_root(&self, destination: &Destination) -> Option<AbsolutePath> {
-        let root = match destination {
-            Destination::LocalFolder { path } => path.clone(),
-            // Finding mounted USB drives comes with the USB triggers.
-            Destination::UsbDrive { .. } => return None,
-        };
-        self.ports
-            .file_system()
-            .list_directory_names(&root)
-            .await
-            .ok()
-            .map(|_| root)
-    }
-
-    async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
-        // An unreadable previous snapshot only costs a full copy.
-        self.ports
-            .file_system()
-            .walk(snapshot_folder)
-            .await
-            .map(|walked| Manifest::new(walked.files))
-            .unwrap_or_default()
-    }
-
-    async fn collect_source_files(&self, source_group: &SourceGroup) -> SourceFiles {
-        let mut sources = SourceFiles::default();
-        for source_folder in source_group.source_folders() {
-            let prefix = source_folder.without_root();
-            let in_snapshot = |relative_path: &RelativePath| match &prefix {
-                Some(prefix) => prefix.join(relative_path),
-                None => relative_path.clone(),
-            };
-            match self.ports.file_system().walk(source_folder).await {
-                Ok(walked) => {
-                    for file in walked.files {
-                        let snapshot_path = in_snapshot(&file.relative_path);
-                        sources.source_paths.insert(
-                            snapshot_path.clone(),
-                            source_folder.join(&file.relative_path),
-                        );
-                        sources.files.push(FileMetadata {
-                            relative_path: snapshot_path,
-                            ..file
-                        });
-                    }
-                    sources
-                        .failed_files
-                        .extend(
-                            walked
-                                .unreadable_entries
-                                .into_iter()
-                                .map(|entry| FailedFile {
-                                    relative_path: in_snapshot(&entry.relative_path),
-                                    problem: entry.kind.into(),
-                                }),
-                        );
-                }
-                Err(error) => sources.failed_files.push(FailedFile {
-                    // Only a root folder as source has no path of its own.
-                    relative_path: prefix.unwrap_or_else(|| {
-                        RelativePath::new("root").expect("`root` is a valid relative path")
-                    }),
-                    problem: error.kind.into(),
-                }),
-            }
-        }
-        sources
-    }
-
-    async fn execute(
-        &self,
-        execution: &mut Execution<'_>,
-        planned: &PlannedFile,
-    ) -> Result<(), FileSystemError> {
-        let target_path = execution
-            .unfinished_folder
-            .join(&planned.file.relative_path);
-        match planned.action {
-            FileAction::Copy => {
-                let source_path = execution
-                    .source_paths
-                    .get(&planned.file.relative_path)
-                    .cloned()
-                    .unwrap_or_else(|| target_path.clone());
-                self.copy_with_progress(execution, &source_path, &target_path)
-                    .await
-            }
-            FileAction::HardLinkFromPreviousSnapshot => {
-                let Some(previous_snapshot_folder) = execution.previous_snapshot_folder else {
-                    return Err(FileSystemError {
-                        path: target_path.as_path().to_path_buf(),
-                        kind: FileSystemErrorKind::NotFound,
-                    });
-                };
-                let existing_file = previous_snapshot_folder.join(&planned.file.relative_path);
-                self.ports
-                    .file_system()
-                    .hard_link(&existing_file, &target_path)
-                    .await
-            }
-            FileAction::CreateSymbolicLink => match &planned.file.kind {
-                FileKind::SymbolicLink {
-                    target_path: link_target,
-                } => {
-                    self.ports
-                        .file_system()
-                        .create_symbolic_link(link_target, &target_path)
-                        .await
-                }
-                FileKind::RegularFile => Ok(()),
-            },
-            FileAction::CannotStore(reason) => {
-                execution.failed_files.push(FailedFile {
-                    relative_path: planned.file.relative_path.clone(),
-                    problem: FileProblem::CannotStore(reason),
-                });
-                Ok(())
-            }
-        }
-    }
-
-    /// Copies a file while forwarding its byte counts as progress.
-    async fn copy_with_progress(
-        &self,
-        execution: &mut Execution<'_>,
-        source_path: &AbsolutePath,
-        target_path: &AbsolutePath,
-    ) -> Result<(), FileSystemError> {
-        let stop = execution.target.stop;
-        let (bytes_sender, mut bytes_receiver) = unbounded_channel();
-        let copy = self
-            .ports
-            .file_system()
-            .copy_file(source_path, target_path, bytes_sender);
-        let forward_progress = async {
-            while let Some(bytes) = bytes_receiver.recv().await {
-                execution.bytes_copied += bytes;
-                execution.report_progress(self.ports.clock().now().timestamp());
-            }
-        };
-        tokio::select! {
-            // A copy that is already complete counts, so the snapshot and the statistics agree.
-            biased;
-            (result, ()) = async { tokio::join!(copy, forward_progress) } => result,
-            // The temporary file of the cut-off copy is removed when the run resumes.
-            () = stop.cancelled() => Ok(()),
-        }
-    }
-
-    async fn give_up_on_full_destination(
-        &self,
-        execution: &Execution<'_>,
-        requirement: &SpaceRequirement,
-        destination_root: &AbsolutePath,
-    ) -> (RunOutcome, RunStatistics) {
-        // A retry would fail the same way, so the space goes back to the user.
-        let _ = self
-            .ports
-            .file_system()
-            .remove_directory_recursively(execution.unfinished_folder)
-            .await;
-        let available_bytes = self
-            .ports
-            .file_system()
-            .free_space_in_bytes(destination_root)
-            .await
-            .unwrap_or(0);
-        (
-            RunOutcome::Failed(FailureReason::InsufficientSpace(InsufficientSpace {
-                required_bytes: requirement.required_bytes(),
-                available_bytes,
-            })),
-            RunStatistics {
-                change_counts: ChangeCounts::default(),
-                bytes_copied: execution.bytes_copied,
-            },
-        )
-    }
-
-    async fn prune(
-        &self,
-        plan: &BackupPlan,
-        plan_folder: &AbsolutePath,
-        finished_snapshots: Vec<SnapshotFolder>,
-        new_snapshot: SnapshotFolder,
-    ) {
-        let mut snapshots = finished_snapshots;
-        snapshots.push(new_snapshot);
-        for folder in folders_to_prune(&plan.retention_policy(), &snapshots) {
-            // A snapshot that can't be pruned now is pruned by a later run.
-            let _ = self
-                .ports
-                .file_system()
-                .remove_directory_recursively(&plan_folder.join(&folder.finished_name()))
-                .await;
-        }
     }
 }
 
@@ -575,56 +223,6 @@ struct Target<'run> {
     destination: &'run Destination,
     progress: &'run UnboundedSender<RunProgress>,
     stop: &'run CancellationToken,
-}
-
-/// What a destination holds for the plan, found before the run starts writing.
-struct DestinationLayout {
-    root: AbsolutePath,
-    plan_folder: AbsolutePath,
-    capabilities: DestinationCapabilities,
-    /// Finished snapshots, oldest first.
-    finished_snapshots: Vec<SnapshotFolder>,
-    /// The unfinished snapshot to continue.
-    resumable_snapshot: Option<SnapshotFolder>,
-}
-
-/// State of a snapshot being written.
-struct Execution<'run> {
-    target: &'run Target<'run>,
-    unfinished_folder: &'run AbsolutePath,
-    previous_snapshot_folder: Option<&'run AbsolutePath>,
-    source_paths: &'run HashMap<RelativePath, AbsolutePath>,
-    tracker: ProgressTracker,
-    files_completed: u64,
-    /// Bytes an earlier attempt already copied into the unfinished snapshot.
-    bytes_already_done: u64,
-    /// Bytes copied by this attempt.
-    bytes_copied: u64,
-    failed_files: Vec<FailedFile>,
-}
-
-impl Execution<'_> {
-    fn report_progress(&mut self, now: jiff::Timestamp) {
-        let progress = self.tracker.record(
-            self.files_completed,
-            self.bytes_already_done + self.bytes_copied,
-            now,
-        );
-        // A dropped receiver only means nobody watches the progress.
-        let _ = self.target.progress.send(RunProgress {
-            plan_id: self.target.plan.id(),
-            destination: self.target.destination.clone(),
-            progress,
-        });
-    }
-}
-
-/// Source files with their snapshot paths, and where each one is read from.
-#[derive(Default)]
-struct SourceFiles {
-    files: Vec<FileMetadata>,
-    source_paths: HashMap<RelativePath, AbsolutePath>,
-    failed_files: Vec<FailedFile>,
 }
 
 #[cfg(test)]

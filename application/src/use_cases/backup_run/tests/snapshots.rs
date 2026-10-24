@@ -1,0 +1,295 @@
+//! Writing, linking, pruning and reporting snapshots.
+
+use super::*;
+
+#[tokio::test]
+async fn should_copy_source_files_into_a_new_snapshot_that_mirrors_their_paths() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/photos/beach.jpg", b"sand", 10);
+    fixture.add_source_file("/home/anna/notes.txt", b"todo", 20);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    fixture.run(plan).await;
+
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        vec![FIRST_SNAPSHOT.to_string()],
+        "one finished snapshot and no unfinished folder left"
+    );
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/photos/beach.jpg"
+            )),
+        Some(b"sand".to_vec())
+    );
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/notes.txt"
+            )),
+        Some(b"todo".to_vec())
+    );
+}
+
+#[tokio::test]
+async fn should_record_a_successful_run_with_its_statistics() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"aaa", 10);
+    fixture.add_source_file("/home/anna/b.txt", b"bb", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.outcome(), Some(&RunOutcome::Success));
+    assert_eq!(record.trigger(), RunTrigger::Manual);
+    let statistics = record.statistics().unwrap();
+    assert_eq!(statistics.change_counts.files_added, 2);
+    assert_eq!(statistics.bytes_copied, 5);
+    assert_eq!(
+        fixture
+            .ports
+            .history
+            .find(record.id())
+            .await
+            .unwrap()
+            .as_ref(),
+        Some(record),
+        "the finished record is stored"
+    );
+}
+
+#[tokio::test]
+async fn should_hard_link_unchanged_files_from_the_previous_snapshot() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"aaa", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+
+    let (records, _) = fixture.run(plan).await;
+
+    let second_snapshot = "2026-05-13T10-00-00+0200";
+    assert!(fixture.ports.file_system.are_hard_linked(
+        &fixture.snapshot_file("/mnt/nas", plan, FIRST_SNAPSHOT, "/home/anna/a.txt"),
+        &fixture.snapshot_file("/mnt/nas", plan, second_snapshot, "/home/anna/a.txt"),
+    ));
+    let statistics = records[0].statistics().unwrap();
+    assert_eq!(statistics.change_counts.files_unchanged, 1);
+    assert_eq!(statistics.bytes_copied, 0);
+}
+
+#[tokio::test]
+async fn should_copy_changed_files_and_leave_out_deleted_ones() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/changed.txt", b"old", 10);
+    fixture.add_source_file("/home/anna/deleted.txt", b"gone", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.add_source_file("/home/anna/changed.txt", b"new!", 500);
+    fixture
+        .ports
+        .file_system
+        .remove_file(&absolute_path("/home/anna/deleted.txt"))
+        .await
+        .unwrap();
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+
+    let (records, _) = fixture.run(plan).await;
+
+    let second_snapshot = "2026-05-13T10-00-00+0200";
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                second_snapshot,
+                "/home/anna/changed.txt"
+            )),
+        Some(b"new!".to_vec())
+    );
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                second_snapshot,
+                "/home/anna/deleted.txt"
+            )),
+        None
+    );
+    let counts = records[0].statistics().unwrap().change_counts;
+    assert_eq!((counts.files_changed, counts.files_deleted), (1, 1));
+}
+
+#[tokio::test]
+async fn should_prune_snapshots_beyond_the_versions_to_keep() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 2).await;
+
+    for _ in 0..3 {
+        fixture.run(plan).await;
+        fixture.ports.clock.advance(SignedDuration::from_hours(24));
+    }
+
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        vec![
+            "2026-05-13T10-00-00+0200".to_string(),
+            "2026-05-14T10-00-00+0200".to_string(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn should_not_write_anything_when_the_destination_lacks_space() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/movie.mkv", &[0; 100], 10);
+    fixture.ports.file_system.set_free_space_in_bytes(50);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert!(matches!(
+        records[0].outcome(),
+        Some(RunOutcome::Failed(FailureReason::InsufficientSpace(insufficient)))
+            if insufficient.available_bytes == 50
+    ));
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .list_directory_names(&absolute_path("/mnt/nas"))
+            .await
+            .unwrap(),
+        Vec::<String>::new(),
+        "nothing was created on the destination"
+    );
+}
+
+#[tokio::test]
+async fn should_back_up_the_rest_and_report_unreadable_files() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/ok.txt", b"ok", 10);
+    fixture.add_source_file("/home/anna/mail.pst", b"locked", 10);
+    fixture
+        .ports
+        .file_system
+        .make_unreadable(&absolute_path("/home/anna/mail.pst"));
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(
+        records[0].outcome(),
+        Some(&RunOutcome::PartialFailure {
+            failed_files: vec![FailedFile {
+                relative_path: mirrored("/home/anna/mail.pst"),
+                problem: FileProblem::PermissionDenied,
+            }]
+        })
+    );
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/ok.txt"
+            )),
+        Some(b"ok".to_vec())
+    );
+}
+
+#[tokio::test]
+async fn should_report_progress_until_everything_is_copied() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/big.bin", &[1; 10_000], 10);
+    fixture.add_source_file("/home/anna/small.bin", &[2; 100], 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    let (_, progress) = fixture.run(plan).await;
+
+    assert!(
+        progress.len() > 2,
+        "progress is reported during copying, not only per file"
+    );
+    let last = progress.last().unwrap();
+    assert_eq!(last.plan_id, plan);
+    assert_eq!(last.progress.bytes_copied, 10_100);
+    assert_eq!(last.progress.files_completed, 2);
+    assert_eq!(last.progress.percent_complete, 100.0);
+}
+
+#[tokio::test]
+async fn should_back_up_to_every_destination_of_the_group() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture
+        .store_plan(&["/home/anna"], &["/mnt/nas", "/mnt/usb"], 3)
+        .await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records.len(), 2);
+    for destination in ["/mnt/nas", "/mnt/usb"] {
+        assert_eq!(
+            fixture.snapshot_names(destination, plan).await,
+            vec![FIRST_SNAPSHOT.to_string()],
+            "snapshot on {destination}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn should_record_an_unreachable_destination_and_continue_with_the_others() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture
+        .store_plan(&["/home/anna"], &["/mnt/missing", "/mnt/nas"], 3)
+        .await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(
+        records[0].outcome(),
+        Some(&RunOutcome::Failed(FailureReason::DestinationUnreachable))
+    );
+    assert_eq!(records[1].outcome(), Some(&RunOutcome::Success));
+}
+
+#[tokio::test]
+async fn should_refuse_to_run_an_unknown_plan() {
+    let fixture = Fixture::new();
+
+    let result = fixture
+        .backup_run
+        .run(
+            BackupPlanId::from_uuid(Uuid::from_u128(999)),
+            RunTrigger::Manual,
+            mpsc::unbounded_channel().0,
+            CancellationToken::new(),
+        )
+        .await;
+
+    assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
+}
