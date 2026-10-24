@@ -3,6 +3,7 @@
 pub mod change_plan;
 pub mod file_metadata;
 pub mod ids;
+pub mod marker_file;
 pub mod progress;
 pub mod relative_path;
 pub mod retention_policy;
