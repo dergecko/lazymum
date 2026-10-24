@@ -11,6 +11,7 @@ pub mod marker_file;
 pub mod name;
 pub mod progress;
 pub mod relative_path;
+pub mod resumption;
 pub mod retention_policy;
 pub mod retry_policy;
 pub mod schedule;
