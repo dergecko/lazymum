@@ -42,6 +42,28 @@ impl AbsolutePath {
         &self.0
     }
 
+    /// The path without its root, e.g. `home/anna` for `/home/anna`. `None` for a root itself.
+    pub fn without_root(&self) -> Option<RelativePath> {
+        let components: Vec<String> = self
+            .0
+            .components()
+            .filter_map(|component| match component {
+                // A Windows drive like `C:` becomes the folder `C`.
+                Component::Prefix(prefix) => Some(
+                    prefix
+                        .as_os_str()
+                        .to_string_lossy()
+                        .trim_start_matches(['\\', '?', '.'])
+                        .replace(':', ""),
+                ),
+                Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                Component::RootDir | Component::CurDir | Component::ParentDir => None,
+            })
+            .filter(|component| !component.is_empty())
+            .collect();
+        RelativePath::new(&components.join("/")).ok()
+    }
+
     /// The path of `relative_path` inside this folder.
     pub fn join(&self, relative_path: &RelativePath) -> AbsolutePath {
         // A relative path has no `..` or root, so the result stays below this folder.
@@ -104,6 +126,25 @@ mod tests {
             absolute_path(folder).contains(&absolute_path(other)),
             expected
         );
+    }
+
+    #[test]
+    fn should_drop_the_root() {
+        assert_eq!(
+            absolute_path("/home/anna/photos").without_root(),
+            Some(relative_path(if cfg!(windows) {
+                "C/home/anna/photos"
+            } else {
+                "home/anna/photos"
+            }))
+        );
+    }
+
+    #[test]
+    fn should_have_nothing_left_without_the_root_of_a_root() {
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+
+        assert_eq!(AbsolutePath::new(root).unwrap().without_root(), None);
     }
 
     #[test]

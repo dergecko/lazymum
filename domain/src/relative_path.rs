@@ -43,6 +43,12 @@ impl RelativePath {
         self.0.split('/')
     }
 
+    /// This path followed by `other`.
+    pub fn join(&self, other: &RelativePath) -> RelativePath {
+        // Both sides are valid, so the joined text is valid too.
+        RelativePath(format!("{}/{}", self.0, other.0))
+    }
+
     /// The path as `/`-separated text.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -90,6 +96,15 @@ mod tests {
             RelativePath::new(path),
             Err(RelativePathError::InvalidComponent(path.to_string()))
         );
+    }
+
+    #[test]
+    fn should_join_another_relative_path() {
+        let joined = RelativePath::new("home/anna")
+            .unwrap()
+            .join(&RelativePath::new("photos/beach.jpg").unwrap());
+
+        assert_eq!(joined.as_str(), "home/anna/photos/beach.jpg");
     }
 
     #[test]
