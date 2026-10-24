@@ -12,7 +12,7 @@ domain.workspace = true
 api.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 uuid.workspace = true
 
 [dev-dependencies]
