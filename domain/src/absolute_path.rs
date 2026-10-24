@@ -3,6 +3,8 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use crate::relative_path::RelativePath;
+
 /// An absolute path without `..` components. Adapters canonicalize paths before creating one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AbsolutePath(PathBuf);
@@ -38,6 +40,14 @@ impl AbsolutePath {
     /// The path for passing to adapters.
     pub fn as_path(&self) -> &Path {
         &self.0
+    }
+
+    /// The path of `relative_path` inside this folder.
+    pub fn join(&self, relative_path: &RelativePath) -> AbsolutePath {
+        // A relative path has no `..` or root, so the result stays below this folder.
+        let mut joined = self.0.clone();
+        joined.extend(relative_path.components());
+        AbsolutePath(joined)
     }
 
     /// Whether `other` is this folder or lies anywhere below it.
@@ -104,5 +114,23 @@ mod tests {
             absolute_path(folder).contains(&absolute_path(other)),
             expected
         );
+    }
+
+    #[test]
+    fn should_join_relative_path_below_the_folder() {
+        let joined = absolute_path("/media/usb/lazymum")
+            .join(&RelativePath::new("photos/2026/beach.jpg").unwrap());
+
+        assert_eq!(
+            joined,
+            absolute_path("/media/usb/lazymum/photos/2026/beach.jpg")
+        );
+    }
+
+    #[test]
+    fn should_place_joined_path_inside_the_folder() {
+        let folder = absolute_path("/media/usb");
+
+        assert!(folder.contains(&folder.join(&RelativePath::new("a/b").unwrap())));
     }
 }
