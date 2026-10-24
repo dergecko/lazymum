@@ -58,6 +58,22 @@ impl Weekdays {
         self.bits & Self::bit_of(weekday) != 0
     }
 
+    /// The weekdays in the set, Monday first.
+    pub fn iter(&self) -> impl Iterator<Item = Weekday> {
+        let set = *self;
+        [
+            Weekday::Monday,
+            Weekday::Tuesday,
+            Weekday::Wednesday,
+            Weekday::Thursday,
+            Weekday::Friday,
+            Weekday::Saturday,
+            Weekday::Sunday,
+        ]
+        .into_iter()
+        .filter(move |weekday| set.contains(*weekday))
+    }
+
     fn bit_of(weekday: Weekday) -> u8 {
         1 << weekday.to_monday_zero_offset()
     }
@@ -172,6 +188,17 @@ mod tests {
         assert!(weekdays.contains(Weekday::Monday));
         assert!(weekdays.contains(Weekday::Sunday));
         assert!(!weekdays.contains(Weekday::Tuesday));
+    }
+
+    #[test]
+    fn should_list_the_weekdays_monday_first() {
+        let weekdays =
+            Weekdays::new([Weekday::Sunday, Weekday::Wednesday, Weekday::Monday]).unwrap();
+
+        assert_eq!(
+            weekdays.iter().collect::<Vec<_>>(),
+            vec![Weekday::Monday, Weekday::Wednesday, Weekday::Sunday]
+        );
     }
 
     #[test_case(6, "2026-03-28T10:15[Europe/Berlin]", "2026-03-28T16:15[Europe/Berlin]" ; "the given hours after reference")]
