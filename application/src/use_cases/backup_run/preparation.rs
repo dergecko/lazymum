@@ -61,7 +61,10 @@ impl<P: Ports> BackupRun<P> {
 
         let snapshot = match &layout.resumable_snapshot {
             Some(resumable) => resumable.clone(),
-            None => SnapshotFolder::created_at(&self.ports.clock().now()),
+            None => SnapshotFolder::created_after(
+                &self.ports.clock().now(),
+                layout.finished_snapshots.last(),
+            ),
         };
         let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
         let already_written = if layout.resumable_snapshot.is_some() {

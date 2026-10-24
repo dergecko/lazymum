@@ -1,6 +1,6 @@
 //! Where snapshots live on a destination and which unfinished one to continue.
 
-use jiff::Zoned;
+use jiff::{SignedDuration, Zoned};
 
 use crate::absolute_path::AbsolutePath;
 use crate::configuration::retention_policy::RetentionPolicy;
@@ -30,10 +30,25 @@ pub struct SnapshotFolder {
 impl SnapshotFolder {
     /// A new snapshot taken at `created_at`, named in its time zone.
     pub fn created_at(created_at: &Zoned) -> Self {
-        let id = SnapshotId::new(created_at.timestamp());
+        Self::created_after(created_at, None)
+    }
+
+    /// A new snapshot named after `now`, but always after `latest_finished` so names never collide.
+    pub fn created_after(now: &Zoned, latest_finished: Option<&SnapshotFolder>) -> Self {
+        let taken_now = SnapshotId::new(now.timestamp());
+        let created_at = match latest_finished {
+            // Names have whole seconds, so a second run in the same second moves one second on.
+            Some(latest) if latest.id >= taken_now => latest
+                .id
+                .created_at()
+                .checked_add(SignedDuration::from_secs(1))
+                .unwrap_or_else(|_| now.timestamp()),
+            _ => now.timestamp(),
+        };
+        let id = SnapshotId::new(created_at);
         Self {
             id,
-            name: id.folder_name(created_at.time_zone()),
+            name: id.folder_name(now.time_zone()),
         }
     }
 
@@ -172,6 +187,52 @@ mod tests {
         assert_eq!(
             folder.unfinished_name(),
             relative_path("2026-05-12T10-00-05+0200.partial")
+        );
+    }
+
+    #[test]
+    fn should_name_new_snapshot_by_its_time_when_later_than_the_latest() {
+        let latest = folder("2026-05-12T09-00-00+0200");
+
+        let new = SnapshotFolder::created_after(
+            &"2026-05-12T10:00:00[Europe/Berlin]".parse().unwrap(),
+            Some(&latest),
+        );
+
+        assert_eq!(
+            new.finished_name(),
+            relative_path("2026-05-12T10-00-00+0200")
+        );
+    }
+
+    #[test]
+    fn should_name_new_snapshot_one_second_after_the_latest_taken_in_the_same_second() {
+        let latest = folder("2026-05-12T10-00-00+0200");
+
+        let new = SnapshotFolder::created_after(
+            &"2026-05-12T10:00:00.700[Europe/Berlin]".parse().unwrap(),
+            Some(&latest),
+        );
+
+        assert_eq!(
+            new.finished_name(),
+            relative_path("2026-05-12T10-00-01+0200")
+        );
+        assert!(new.id() > latest.id());
+    }
+
+    #[test]
+    fn should_name_new_snapshot_after_the_latest_when_the_clock_went_back() {
+        let latest = folder("2026-05-12T10-00-00+0200");
+
+        let new = SnapshotFolder::created_after(
+            &"2026-05-12T08:00:00[Europe/Berlin]".parse().unwrap(),
+            Some(&latest),
+        );
+
+        assert_eq!(
+            new.finished_name(),
+            relative_path("2026-05-12T10-00-01+0200")
         );
     }
 

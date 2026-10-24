@@ -346,3 +346,22 @@ async fn should_announce_each_destination_before_writing_and_report_its_record_a
         Some(&RunEvent::DestinationFinished(records[1].clone()))
     );
 }
+
+#[tokio::test]
+async fn should_name_a_second_snapshot_taken_in_the_same_second_one_second_later() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        vec![
+            FIRST_SNAPSHOT.to_string(),
+            "2026-05-12T10-00-01+0200".to_string()
+        ]
+    );
+}
