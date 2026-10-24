@@ -1,5 +1,6 @@
 //! Creating, changing and deleting source groups, destination groups and backup plans.
 
+mod destination_groups;
 mod source_groups;
 
 use std::sync::Arc;
