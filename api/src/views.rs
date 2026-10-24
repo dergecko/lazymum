@@ -270,6 +270,8 @@ pub struct HistoryEntryView {
     pub outcome: Option<OutcomeView>,
     /// File and byte counts. `None` while running.
     pub statistics: Option<StatisticsView>,
+    /// Whether the run left an unfinished snapshot that the next run continues.
+    pub leaves_resumable_snapshot: bool,
 }
 
 /// How far a run on one destination is.

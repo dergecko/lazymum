@@ -156,6 +156,9 @@ impl ToView for ExecutionRecord {
             resumed_from: self.resumed_from().map(|id| id.to_view()),
             outcome: self.outcome().map(ToView::to_view),
             statistics: self.statistics().map(|statistics| statistics.to_view()),
+            leaves_resumable_snapshot: self
+                .outcome()
+                .is_some_and(RunOutcome::leaves_resumable_snapshot),
         }
     }
 }
@@ -204,6 +207,7 @@ mod tests {
 
     use super::*;
     use crate::testing::paths::{absolute_path, path};
+    use test_case::test_case;
 
     #[test]
     fn should_show_a_history_entry_with_its_outcome_and_statistics() {
@@ -265,6 +269,7 @@ mod tests {
                     files_unchanged: 4,
                     bytes_copied: 500,
                 }),
+                leaves_resumable_snapshot: false,
             }
         );
     }
@@ -291,5 +296,32 @@ mod tests {
                 estimated_time_remaining_in_seconds: Some(7),
             }
         );
+    }
+
+    #[test_case(RunOutcome::Stopped, true ; "stopped")]
+    #[test_case(RunOutcome::Success, false ; "success")]
+    fn should_tell_whether_a_history_entry_leaves_a_resumable_snapshot(
+        outcome: RunOutcome,
+        expected: bool,
+    ) {
+        let mut record = ExecutionRecord::start(
+            ExecutionRecordId::from_uuid(Uuid::from_u128(5)),
+            BackupPlanId::from_uuid(Uuid::from_u128(3)),
+            Destination::LocalFolder {
+                path: absolute_path("/mnt/nas"),
+            },
+            RunTrigger::Manual,
+            Timestamp::from_second(1_778_572_800).unwrap(),
+            None,
+        );
+        record
+            .finish(
+                outcome,
+                RunStatistics::default(),
+                Timestamp::from_second(1_778_572_860).unwrap(),
+            )
+            .unwrap();
+
+        assert_eq!(record.to_view().leaves_resumable_snapshot, expected);
     }
 }

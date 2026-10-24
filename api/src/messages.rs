@@ -403,6 +403,7 @@ mod tests {
                 bytes_copied: 100,
                 ..StatisticsView::default()
             }),
+            leaves_resumable_snapshot: false,
         }]));
         assert_round_trips(QueryResult::Failed {
             reason: RejectionReason::StorageUnavailable {
