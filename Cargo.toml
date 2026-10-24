@@ -1,13 +1,6 @@
 [workspace]
 resolver = "3"
-members = [
-    "domain",
-    "application",
-    "api",
-    "infrastructure",
-    "ui",
-    "lazymum",
-]
+members = ["domain", "application", "api", "infrastructure", "ui", "lazymum"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,3 +24,4 @@ missing_docs = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
