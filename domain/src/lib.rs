@@ -7,3 +7,4 @@ pub mod retention_policy;
 pub mod retry_policy;
 pub mod schedule;
 pub mod snapshot;
+pub mod space_requirement;
