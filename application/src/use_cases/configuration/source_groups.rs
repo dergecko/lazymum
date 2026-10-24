@@ -1,24 +1,18 @@
 //! Use cases for source groups.
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
-use domain::configuration::destination_group::DestinationGroup;
+use domain::configuration::backup_plan::check_destinations_outside_sources;
 use domain::configuration::source_group::SourceGroup;
 use domain::ids::SourceGroupId;
 use domain::name::Name;
 
 use super::{Configuration, ConfigurationError, names_match};
+use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
 use crate::use_cases::EntityKind;
 
-impl<S, D, P, I> Configuration<S, D, P, I>
-where
-    S: Repository<SourceGroup>,
-    D: Repository<DestinationGroup>,
-    P: Repository<BackupPlan>,
-    I: IdGenerator,
-{
+impl<P: Ports> Configuration<P> {
     /// Creates a source group with a name no other source group has.
     pub async fn create_source_group(
         &self,
@@ -26,9 +20,9 @@ where
         source_folders: Vec<AbsolutePath>,
     ) -> Result<SourceGroupId, ConfigurationError> {
         self.ensure_source_group_name_is_free(&name, None).await?;
-        let id = SourceGroupId::from_uuid(self.id_generator.new_uuid());
+        let id = SourceGroupId::from_uuid(self.ports.id_generator().new_uuid());
         let group = SourceGroup::new(id, name, source_folders)?;
-        self.source_groups.save(&group).await?;
+        self.ports.source_groups().save(&group).await?;
         Ok(id)
     }
 
@@ -40,7 +34,8 @@ where
         source_folders: Vec<AbsolutePath>,
     ) -> Result<(), ConfigurationError> {
         let mut group = self
-            .source_groups
+            .ports
+            .source_groups()
             .find(id)
             .await?
             .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
@@ -53,14 +48,15 @@ where
             .await?
         {
             if let Some(destination_group) = self
-                .destination_groups
+                .ports
+                .destination_groups()
                 .find(plan.destination_group_id())
                 .await?
             {
                 check_destinations_outside_sources(&group, &destination_group)?;
             }
         }
-        self.source_groups.save(&group).await?;
+        self.ports.source_groups().save(&group).await?;
         Ok(())
     }
 
@@ -72,7 +68,7 @@ where
         if !using_plans.is_empty() {
             return Err(ConfigurationError::in_use_by(&using_plans));
         }
-        self.source_groups.delete(id).await?;
+        self.ports.source_groups().delete(id).await?;
         Ok(())
     }
 
@@ -82,7 +78,8 @@ where
         except: Option<SourceGroupId>,
     ) -> Result<(), ConfigurationError> {
         let is_taken = self
-            .source_groups
+            .ports
+            .source_groups()
             .list()
             .await?
             .iter()
@@ -115,7 +112,7 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.source_groups.find(id).await.unwrap().unwrap();
+        let stored = fixture.ports.source_groups.find(id).await.unwrap().unwrap();
         assert_eq!(id, SourceGroupId::from_uuid(Uuid::from_u128(1)));
         assert_eq!(stored.name(), &name("Photos"));
         assert_eq!(
@@ -154,7 +151,7 @@ mod tests {
                 SourceGroupError::NoSourceFolders
             ))
         );
-        assert!(fixture.source_groups.list().await.unwrap().is_empty());
+        assert!(fixture.ports.source_groups.list().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -174,7 +171,7 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.source_groups.find(id).await.unwrap().unwrap();
+        let stored = fixture.ports.source_groups.find(id).await.unwrap().unwrap();
         assert_eq!(stored.name(), &name("Pictures"));
         assert_eq!(
             stored.source_folders(),
@@ -248,6 +245,7 @@ mod tests {
             ))
         );
         let stored = fixture
+            .ports
             .source_groups
             .find(source_group)
             .await
@@ -268,7 +266,7 @@ mod tests {
 
         fixture.configuration.delete_source_group(id).await.unwrap();
 
-        assert_eq!(fixture.source_groups.find(id).await.unwrap(), None);
+        assert_eq!(fixture.ports.source_groups.find(id).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -297,6 +295,7 @@ mod tests {
         );
         assert!(
             fixture
+                .ports
                 .source_groups
                 .find(source_group)
                 .await

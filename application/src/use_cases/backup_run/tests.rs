@@ -20,10 +20,7 @@ use uuid::Uuid;
 use super::{BackupRun, BackupRunError, RunProgress};
 use crate::ports::file_system::FileSystem;
 use crate::ports::repository::Repository;
-use crate::testing::fixed_clock::FixedClock;
-use crate::testing::in_memory_file_system::InMemoryFileSystem;
-use crate::testing::in_memory_repository::InMemoryRepository;
-use crate::testing::sequential_id_generator::SequentialIdGenerator;
+use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::use_cases::EntityKind;
 
 /// Name of the first snapshot, taken at the fixture's start time.
@@ -51,57 +48,21 @@ fn at_second(second: i64) -> Timestamp {
     Timestamp::from_second(1_774_692_000 + second).unwrap()
 }
 
-type TestBackupRun = BackupRun<
-    InMemoryRepository<SourceGroup>,
-    InMemoryRepository<DestinationGroup>,
-    InMemoryRepository<BackupPlan>,
-    InMemoryRepository<ExecutionRecord>,
-    InMemoryFileSystem,
-    FixedClock,
-    SequentialIdGenerator,
->;
-
 struct Fixture {
-    source_groups: Arc<InMemoryRepository<SourceGroup>>,
-    destination_groups: Arc<InMemoryRepository<DestinationGroup>>,
-    plans: Arc<InMemoryRepository<BackupPlan>>,
-    history: Arc<InMemoryRepository<ExecutionRecord>>,
-    file_system: Arc<InMemoryFileSystem>,
-    clock: Arc<FixedClock>,
-    backup_run: TestBackupRun,
+    ports: Arc<InMemoryPorts>,
+    backup_run: BackupRun<InMemoryPorts>,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let source_groups = Arc::new(InMemoryRepository::default());
-        let destination_groups = Arc::new(InMemoryRepository::default());
-        let plans = Arc::new(InMemoryRepository::default());
-        let history = Arc::new(InMemoryRepository::default());
-        let file_system = Arc::new(InMemoryFileSystem::default());
-        let clock = Arc::new(FixedClock::new(
+        // Ids from the generator start at 1, stored test data uses 100 and up.
+        let ports = Arc::new(InMemoryPorts::starting_at(
             "2026-05-12T10:00[Europe/Berlin]".parse().unwrap(),
         ));
-        file_system.add_directory(&absolute_path("/mnt/nas"));
-        file_system.add_directory(&absolute_path("/mnt/usb"));
-        let backup_run = BackupRun::new(
-            Arc::clone(&source_groups),
-            Arc::clone(&destination_groups),
-            Arc::clone(&plans),
-            Arc::clone(&history),
-            Arc::clone(&file_system),
-            Arc::clone(&clock),
-            // Ids from the generator start at 1, stored test data uses 100 and up.
-            Arc::new(SequentialIdGenerator::default()),
-        );
-        Self {
-            source_groups,
-            destination_groups,
-            plans,
-            history,
-            file_system,
-            clock,
-            backup_run,
-        }
+        ports.file_system.add_directory(&absolute_path("/mnt/nas"));
+        ports.file_system.add_directory(&absolute_path("/mnt/usb"));
+        let backup_run = BackupRun::new(Arc::clone(&ports));
+        Self { ports, backup_run }
     }
 
     async fn store_plan(
@@ -138,17 +99,19 @@ impl Fixture {
             None,
             RetentionPolicy::new(NonZeroU8::new(versions_to_keep).unwrap()),
         );
-        self.source_groups.save(&source_group).await.unwrap();
-        self.destination_groups
+        self.ports.source_groups.save(&source_group).await.unwrap();
+        self.ports
+            .destination_groups
             .save(&destination_group)
             .await
             .unwrap();
-        self.plans.save(&plan).await.unwrap();
+        self.ports.plans.save(&plan).await.unwrap();
         plan.id()
     }
 
     fn add_source_file(&self, path: &str, contents: &[u8], modified_second: i64) {
-        self.file_system
+        self.ports
+            .file_system
             .add_file(&absolute_path(path), contents, at_second(modified_second));
     }
 
@@ -203,7 +166,8 @@ impl Fixture {
         modified_second: i64,
     ) {
         let path = self.snapshot_file(destination, plan_id, snapshot, source_path);
-        self.file_system
+        self.ports
+            .file_system
             .add_file(&path, contents, at_second(modified_second));
     }
 
@@ -228,12 +192,13 @@ impl Fixture {
         record
             .finish(outcome, Default::default(), at_second(id as i64 + 1))
             .unwrap();
-        self.history.save(&record).await.unwrap();
+        self.ports.history.save(&record).await.unwrap();
         record.id()
     }
 
     async fn snapshot_names(&self, destination: &str, plan_id: BackupPlanId) -> Vec<String> {
-        self.file_system
+        self.ports
+            .file_system
             .list_directory_names(&self.plan_folder(destination, plan_id))
             .await
             .unwrap_or_default()
@@ -255,21 +220,27 @@ async fn should_copy_source_files_into_a_new_snapshot_that_mirrors_their_paths()
         "one finished snapshot and no unfinished folder left"
     );
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            FIRST_SNAPSHOT,
-            "/home/anna/photos/beach.jpg"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/photos/beach.jpg"
+            )),
         Some(b"sand".to_vec())
     );
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            FIRST_SNAPSHOT,
-            "/home/anna/notes.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/notes.txt"
+            )),
         Some(b"todo".to_vec())
     );
 }
@@ -291,7 +262,13 @@ async fn should_record_a_successful_run_with_its_statistics() {
     assert_eq!(statistics.change_counts.files_added, 2);
     assert_eq!(statistics.bytes_copied, 5);
     assert_eq!(
-        fixture.history.find(record.id()).await.unwrap().as_ref(),
+        fixture
+            .ports
+            .history
+            .find(record.id())
+            .await
+            .unwrap()
+            .as_ref(),
         Some(record),
         "the finished record is stored"
     );
@@ -303,12 +280,12 @@ async fn should_hard_link_unchanged_files_from_the_previous_snapshot() {
     fixture.add_source_file("/home/anna/a.txt", b"aaa", 10);
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
     fixture.run(plan).await;
-    fixture.clock.advance(SignedDuration::from_hours(24));
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
 
     let (records, _) = fixture.run(plan).await;
 
     let second_snapshot = "2026-05-13T10-00-00+0200";
-    assert!(fixture.file_system.are_hard_linked(
+    assert!(fixture.ports.file_system.are_hard_linked(
         &fixture.snapshot_file("/mnt/nas", plan, FIRST_SNAPSHOT, "/home/anna/a.txt"),
         &fixture.snapshot_file("/mnt/nas", plan, second_snapshot, "/home/anna/a.txt"),
     ));
@@ -326,31 +303,38 @@ async fn should_copy_changed_files_and_leave_out_deleted_ones() {
     fixture.run(plan).await;
     fixture.add_source_file("/home/anna/changed.txt", b"new!", 500);
     fixture
+        .ports
         .file_system
         .remove_file(&absolute_path("/home/anna/deleted.txt"))
         .await
         .unwrap();
-    fixture.clock.advance(SignedDuration::from_hours(24));
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
 
     let (records, _) = fixture.run(plan).await;
 
     let second_snapshot = "2026-05-13T10-00-00+0200";
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            second_snapshot,
-            "/home/anna/changed.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                second_snapshot,
+                "/home/anna/changed.txt"
+            )),
         Some(b"new!".to_vec())
     );
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            second_snapshot,
-            "/home/anna/deleted.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                second_snapshot,
+                "/home/anna/deleted.txt"
+            )),
         None
     );
     let counts = records[0].statistics().unwrap().change_counts;
@@ -365,7 +349,7 @@ async fn should_prune_snapshots_beyond_the_versions_to_keep() {
 
     for _ in 0..3 {
         fixture.run(plan).await;
-        fixture.clock.advance(SignedDuration::from_hours(24));
+        fixture.ports.clock.advance(SignedDuration::from_hours(24));
     }
 
     assert_eq!(
@@ -381,7 +365,7 @@ async fn should_prune_snapshots_beyond_the_versions_to_keep() {
 async fn should_not_write_anything_when_the_destination_lacks_space() {
     let fixture = Fixture::new();
     fixture.add_source_file("/home/anna/movie.mkv", &[0; 100], 10);
-    fixture.file_system.set_free_space_in_bytes(50);
+    fixture.ports.file_system.set_free_space_in_bytes(50);
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
 
     let (records, _) = fixture.run(plan).await;
@@ -393,6 +377,7 @@ async fn should_not_write_anything_when_the_destination_lacks_space() {
     ));
     assert_eq!(
         fixture
+            .ports
             .file_system
             .list_directory_names(&absolute_path("/mnt/nas"))
             .await
@@ -408,6 +393,7 @@ async fn should_back_up_the_rest_and_report_unreadable_files() {
     fixture.add_source_file("/home/anna/ok.txt", b"ok", 10);
     fixture.add_source_file("/home/anna/mail.pst", b"locked", 10);
     fixture
+        .ports
         .file_system
         .make_unreadable(&absolute_path("/home/anna/mail.pst"));
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
@@ -424,12 +410,15 @@ async fn should_back_up_the_rest_and_report_unreadable_files() {
         })
     );
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            FIRST_SNAPSHOT,
-            "/home/anna/ok.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                FIRST_SNAPSHOT,
+                "/home/anna/ok.txt"
+            )),
         Some(b"ok".to_vec())
     );
 }
@@ -544,12 +533,10 @@ async fn should_resume_an_unfinished_snapshot_under_its_original_name() {
         ("/home/anna/missing.txt", b"todo".as_slice()),
     ] {
         assert_eq!(
-            fixture.file_system.file_contents(&fixture.snapshot_file(
-                "/mnt/nas",
-                plan,
-                UNFINISHED_NAME,
-                file
-            )),
+            fixture
+                .ports
+                .file_system
+                .file_contents(&fixture.snapshot_file("/mnt/nas", plan, UNFINISHED_NAME, file)),
             Some(contents.to_vec())
         );
     }
@@ -583,8 +570,8 @@ async fn should_link_a_resumed_run_to_the_attempt_that_started_the_snapshot() {
     second_attempt
         .finish(RunOutcome::Interrupted, Default::default(), at_second(61))
         .unwrap();
-    fixture.history.save(&second_attempt).await.unwrap();
-    fixture.file_system.add_directory(
+    fixture.ports.history.save(&second_attempt).await.unwrap();
+    fixture.ports.file_system.add_directory(
         &fixture
             .plan_folder("/mnt/nas", plan)
             .join(&relative_path(&unfinished(UNFINISHED_NAME))),
@@ -629,6 +616,7 @@ async fn should_remove_entries_that_changed_or_vanished_on_the_source_while_stop
     fixture.run(plan).await;
 
     let walked = fixture
+        .ports
         .file_system
         .walk(
             &fixture
@@ -644,12 +632,15 @@ async fn should_remove_entries_that_changed_or_vanished_on_the_source_while_stop
         .collect();
     assert_eq!(paths, vec![mirrored("/home/anna/changed.txt")]);
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            UNFINISHED_NAME,
-            "/home/anna/changed.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                UNFINISHED_NAME,
+                "/home/anna/changed.txt"
+            )),
         Some(b"new version".to_vec())
     );
 }
@@ -724,7 +715,10 @@ async fn should_need_space_only_for_the_rest_when_resuming() {
         &[1; 1000],
         10,
     );
-    fixture.file_system.set_free_space_in_bytes(margin + 100);
+    fixture
+        .ports
+        .file_system
+        .set_free_space_in_bytes(margin + 100);
 
     let (records, _) = fixture.run(plan).await;
 
@@ -745,7 +739,7 @@ async fn should_keep_the_unfinished_snapshot_when_even_the_rest_does_not_fit() {
         b"done",
         10,
     );
-    fixture.file_system.set_free_space_in_bytes(50);
+    fixture.ports.file_system.set_free_space_in_bytes(50);
 
     let (records, _) = fixture.run(plan).await;
 
@@ -758,12 +752,15 @@ async fn should_keep_the_unfinished_snapshot_when_even_the_rest_does_not_fit() {
         vec![unfinished(UNFINISHED_NAME)]
     );
     assert_eq!(
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            &unfinished(UNFINISHED_NAME),
-            "/home/anna/done.txt"
-        )),
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file(
+                "/mnt/nas",
+                plan,
+                &unfinished(UNFINISHED_NAME),
+                "/home/anna/done.txt"
+            )),
         Some(b"done".to_vec())
     );
 }
@@ -800,7 +797,7 @@ fn stop_when_copying(fixture: &Fixture, source_path: &str) -> CancellationToken 
     let stop = CancellationToken::new();
     let trigger = stop.clone();
     let watched = absolute_path(source_path);
-    fixture.file_system.run_before_copy(move |source| {
+    fixture.ports.file_system.run_before_copy(move |source| {
         if *source == watched {
             trigger.cancel();
         }
@@ -828,12 +825,10 @@ async fn should_keep_the_unfinished_snapshot_and_record_stopped_when_stopped() {
     );
     let unfinished_snapshot = unfinished(FIRST_SNAPSHOT);
     let in_unfinished = |file| {
-        fixture.file_system.file_contents(&fixture.snapshot_file(
-            "/mnt/nas",
-            plan,
-            &unfinished_snapshot,
-            file,
-        ))
+        fixture
+            .ports
+            .file_system
+            .file_contents(&fixture.snapshot_file("/mnt/nas", plan, &unfinished_snapshot, file))
     };
     assert_eq!(in_unfinished("/home/anna/a.txt"), Some(b"aa".to_vec()));
     assert_eq!(in_unfinished("/home/anna/b.txt"), Some(b"bbb".to_vec()));
@@ -849,8 +844,8 @@ async fn should_continue_where_a_stopped_run_left_off() {
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
     let stop = stop_when_copying(&fixture, "/home/anna/b.txt");
     let (stopped, _) = fixture.run_with_stop(plan, stop).await;
-    fixture.file_system.run_before_copy(|_| {});
-    fixture.clock.advance(SignedDuration::from_mins(5));
+    fixture.ports.file_system.run_before_copy(|_| {});
+    fixture.ports.clock.advance(SignedDuration::from_mins(5));
 
     let (records, _) = fixture.run(plan).await;
 

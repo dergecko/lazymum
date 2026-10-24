@@ -1,23 +1,17 @@
 //! Use cases for destination groups.
 
-use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
+use domain::configuration::backup_plan::check_destinations_outside_sources;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::source_group::SourceGroup;
 use domain::ids::DestinationGroupId;
 use domain::name::Name;
 
 use super::{Configuration, ConfigurationError, names_match};
+use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
 use crate::use_cases::EntityKind;
 
-impl<S, D, P, I> Configuration<S, D, P, I>
-where
-    S: Repository<SourceGroup>,
-    D: Repository<DestinationGroup>,
-    P: Repository<BackupPlan>,
-    I: IdGenerator,
-{
+impl<P: Ports> Configuration<P> {
     /// Creates a destination group with a name no other destination group has.
     pub async fn create_destination_group(
         &self,
@@ -26,9 +20,9 @@ where
     ) -> Result<DestinationGroupId, ConfigurationError> {
         self.ensure_destination_group_name_is_free(&name, None)
             .await?;
-        let id = DestinationGroupId::from_uuid(self.id_generator.new_uuid());
+        let id = DestinationGroupId::from_uuid(self.ports.id_generator().new_uuid());
         let group = DestinationGroup::new(id, name, destinations)?;
-        self.destination_groups.save(&group).await?;
+        self.ports.destination_groups().save(&group).await?;
         Ok(id)
     }
 
@@ -40,7 +34,8 @@ where
         destinations: Vec<Destination>,
     ) -> Result<(), ConfigurationError> {
         let mut group = self
-            .destination_groups
+            .ports
+            .destination_groups()
             .find(id)
             .await?
             .ok_or(ConfigurationError::NotFound(EntityKind::DestinationGroup))?;
@@ -52,11 +47,16 @@ where
             .plans_matching(|plan| plan.destination_group_id() == id)
             .await?
         {
-            if let Some(source_group) = self.source_groups.find(plan.source_group_id()).await? {
+            if let Some(source_group) = self
+                .ports
+                .source_groups()
+                .find(plan.source_group_id())
+                .await?
+            {
                 check_destinations_outside_sources(&source_group, &group)?;
             }
         }
-        self.destination_groups.save(&group).await?;
+        self.ports.destination_groups().save(&group).await?;
         Ok(())
     }
 
@@ -71,7 +71,7 @@ where
         if !using_plans.is_empty() {
             return Err(ConfigurationError::in_use_by(&using_plans));
         }
-        self.destination_groups.delete(id).await?;
+        self.ports.destination_groups().delete(id).await?;
         Ok(())
     }
 
@@ -81,7 +81,8 @@ where
         except: Option<DestinationGroupId>,
     ) -> Result<(), ConfigurationError> {
         let is_taken = self
-            .destination_groups
+            .ports
+            .destination_groups()
             .list()
             .await?
             .iter()
@@ -121,7 +122,13 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.destination_groups.find(id).await.unwrap().unwrap();
+        let stored = fixture
+            .ports
+            .destination_groups
+            .find(id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(id, DestinationGroupId::from_uuid(Uuid::from_u128(1)));
         assert_eq!(stored.name(), &name("NAS"));
         assert_eq!(stored.destinations(), local_folders(&["/mnt/nas"]));
@@ -172,7 +179,13 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.destination_groups.find(id).await.unwrap().unwrap();
+        let stored = fixture
+            .ports
+            .destination_groups
+            .find(id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(stored.name(), &name("Server"));
         assert_eq!(stored.destinations(), local_folders(&["/mnt/server"]));
     }
@@ -228,6 +241,7 @@ mod tests {
             ))
         );
         let stored = fixture
+            .ports
             .destination_groups
             .find(destination_group)
             .await
@@ -249,7 +263,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(fixture.destination_groups.find(id).await.unwrap(), None);
+        assert_eq!(
+            fixture.ports.destination_groups.find(id).await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]

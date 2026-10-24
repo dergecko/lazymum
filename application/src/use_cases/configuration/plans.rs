@@ -1,14 +1,13 @@
 //! Use cases for backup plans.
 
 use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
-use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
-use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use domain::name::Name;
 
 use super::{Configuration, ConfigurationError, names_match};
+use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
 use crate::use_cases::EntityKind;
@@ -28,13 +27,7 @@ pub struct PlanSettings {
     pub retention_policy: RetentionPolicy,
 }
 
-impl<S, D, P, I> Configuration<S, D, P, I>
-where
-    S: Repository<SourceGroup>,
-    D: Repository<DestinationGroup>,
-    P: Repository<BackupPlan>,
-    I: IdGenerator,
-{
+impl<P: Ports> Configuration<P> {
     /// Creates an enabled plan after checking its groups exist and fit together.
     pub async fn create_plan(
         &self,
@@ -42,7 +35,7 @@ where
     ) -> Result<BackupPlanId, ConfigurationError> {
         self.ensure_plan_name_is_free(&settings.name, None).await?;
         self.check_groups_fit_together(&settings).await?;
-        let id = BackupPlanId::from_uuid(self.id_generator.new_uuid());
+        let id = BackupPlanId::from_uuid(self.ports.id_generator().new_uuid());
         let plan = BackupPlan::new(
             id,
             settings.name,
@@ -51,7 +44,7 @@ where
             settings.schedule,
             settings.retention_policy,
         );
-        self.plans.save(&plan).await?;
+        self.ports.plans().save(&plan).await?;
         Ok(id)
     }
 
@@ -70,13 +63,13 @@ where
         plan.change_destination_group(settings.destination_group_id);
         plan.change_schedule(settings.schedule);
         plan.change_retention_policy(settings.retention_policy);
-        self.plans.save(&plan).await?;
+        self.ports.plans().save(&plan).await?;
         Ok(())
     }
 
     /// Deletes a plan. Its history is kept.
     pub async fn delete_plan(&self, id: BackupPlanId) -> Result<(), ConfigurationError> {
-        self.plans.delete(id).await?;
+        self.ports.plans().delete(id).await?;
         Ok(())
     }
 
@@ -92,12 +85,13 @@ where
         } else {
             plan.disable();
         }
-        self.plans.save(&plan).await?;
+        self.ports.plans().save(&plan).await?;
         Ok(())
     }
 
     async fn find_plan(&self, id: BackupPlanId) -> Result<BackupPlan, ConfigurationError> {
-        self.plans
+        self.ports
+            .plans()
             .find(id)
             .await?
             .ok_or(ConfigurationError::NotFound(EntityKind::Plan))
@@ -108,12 +102,14 @@ where
         settings: &PlanSettings,
     ) -> Result<(), ConfigurationError> {
         let source_group = self
-            .source_groups
+            .ports
+            .source_groups()
             .find(settings.source_group_id)
             .await?
             .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
         let destination_group = self
-            .destination_groups
+            .ports
+            .destination_groups()
             .find(settings.destination_group_id)
             .await?
             .ok_or(ConfigurationError::NotFound(EntityKind::DestinationGroup))?;
@@ -191,7 +187,7 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.plans.find(id).await.unwrap().unwrap();
+        let stored = fixture.ports.plans.find(id).await.unwrap().unwrap();
         assert_eq!(id, plan_id(1));
         assert_eq!(stored.name(), &name("Daily"));
         assert_eq!(stored.source_group_id(), source_group);
@@ -267,7 +263,7 @@ mod tests {
                 }
             ))
         );
-        assert!(fixture.plans.list().await.unwrap().is_empty());
+        assert!(fixture.ports.plans.list().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -286,7 +282,7 @@ mod tests {
             .await
             .unwrap();
 
-        let stored = fixture.plans.find(id).await.unwrap().unwrap();
+        let stored = fixture.ports.plans.find(id).await.unwrap().unwrap();
         assert_eq!(stored.name(), &name("Nightly"));
         assert_eq!(stored.destination_group_id(), other_destination);
         assert_eq!(stored.retention_policy().versions_to_keep().get(), 5);
@@ -317,7 +313,7 @@ mod tests {
 
         fixture.configuration.delete_plan(id).await.unwrap();
 
-        assert_eq!(fixture.plans.find(id).await.unwrap(), None);
+        assert_eq!(fixture.ports.plans.find(id).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -332,13 +328,13 @@ mod tests {
             .set_plan_enabled(id, false)
             .await
             .unwrap();
-        let disabled = fixture.plans.find(id).await.unwrap().unwrap();
+        let disabled = fixture.ports.plans.find(id).await.unwrap().unwrap();
         fixture
             .configuration
             .set_plan_enabled(id, true)
             .await
             .unwrap();
-        let enabled = fixture.plans.find(id).await.unwrap().unwrap();
+        let enabled = fixture.ports.plans.find(id).await.unwrap().unwrap();
 
         assert!(!disabled.is_enabled());
         assert!(enabled.is_enabled());

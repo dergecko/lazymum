@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
+use domain::configuration::destination_group::Destination;
 use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
@@ -23,6 +23,7 @@ use domain::snapshot::space_requirement::{InsufficientSpace, SpaceRequirement};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
+use crate::ports::Ports;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
 use crate::ports::history_repository::HistoryRepository;
@@ -58,45 +59,14 @@ pub enum BackupRunError {
 }
 
 /// Runs backup plans on top of the ports.
-pub struct BackupRun<S, D, P, H, F, C, I> {
-    source_groups: Arc<S>,
-    destination_groups: Arc<D>,
-    plans: Arc<P>,
-    history: Arc<H>,
-    file_system: Arc<F>,
-    clock: Arc<C>,
-    id_generator: Arc<I>,
+pub struct BackupRun<P: Ports> {
+    ports: Arc<P>,
 }
 
-impl<S, D, P, H, F, C, I> BackupRun<S, D, P, H, F, C, I>
-where
-    S: Repository<SourceGroup>,
-    D: Repository<DestinationGroup>,
-    P: Repository<BackupPlan>,
-    H: HistoryRepository,
-    F: FileSystem,
-    C: Clock,
-    I: IdGenerator,
-{
+impl<P: Ports> BackupRun<P> {
     /// Creates the use case on top of the given ports.
-    pub fn new(
-        source_groups: Arc<S>,
-        destination_groups: Arc<D>,
-        plans: Arc<P>,
-        history: Arc<H>,
-        file_system: Arc<F>,
-        clock: Arc<C>,
-        id_generator: Arc<I>,
-    ) -> Self {
-        Self {
-            source_groups,
-            destination_groups,
-            plans,
-            history,
-            file_system,
-            clock,
-            id_generator,
-        }
+    pub fn new(ports: Arc<P>) -> Self {
+        Self { ports }
     }
 
     /// Writes a snapshot to every destination and returns a history record for each one that started.
@@ -110,17 +80,20 @@ where
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let plan = self
-            .plans
+            .ports
+            .plans()
             .find(plan_id)
             .await?
             .ok_or(BackupRunError::NotFound(EntityKind::Plan))?;
         let source_group = self
-            .source_groups
+            .ports
+            .source_groups()
             .find(plan.source_group_id())
             .await?
             .ok_or(BackupRunError::NotFound(EntityKind::SourceGroup))?;
         let destination_group = self
-            .destination_groups
+            .ports
+            .destination_groups()
             .find(plan.destination_group_id())
             .await?
             .ok_or(BackupRunError::NotFound(EntityKind::DestinationGroup))?;
@@ -160,14 +133,14 @@ where
             _ => None,
         };
         let mut record = ExecutionRecord::start(
-            ExecutionRecordId::from_uuid(self.id_generator.new_uuid()),
+            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
             target.plan.id(),
             target.destination.clone(),
             trigger,
-            self.clock.now().timestamp(),
+            self.ports.clock().now().timestamp(),
             resumed_from,
         );
-        self.history.save(&record).await?;
+        self.ports.history().save(&record).await?;
 
         let (outcome, statistics) = match layout {
             Ok(layout) => self.write_snapshot(target, source_group, layout).await,
@@ -175,10 +148,15 @@ where
         };
 
         // A clock set back during the run must not make the record invalid.
-        let finished_at = self.clock.now().timestamp().max(record.started_at());
+        let finished_at = self
+            .ports
+            .clock()
+            .now()
+            .timestamp()
+            .max(record.started_at());
         // A freshly started record can always be finished once.
         let _ = record.finish(outcome, statistics, finished_at);
-        self.history.save(&record).await?;
+        self.ports.history().save(&record).await?;
         Ok(record)
     }
 
@@ -196,13 +174,15 @@ where
             .join(&folder_name(BACKUP_FOLDER_NAME))
             .join(&folder_name(&plan.id().to_string()));
         let capabilities = self
-            .file_system
+            .ports
+            .file_system()
             .destination_capabilities(&root)
             .await
             .map_err(FailureReason::from)?;
 
         let names = self
-            .file_system
+            .ports
+            .file_system()
             .list_directory_names(&plan_folder)
             .await
             .unwrap_or_default();
@@ -235,7 +215,8 @@ where
         for (_, snapshot_name) in stale_snapshots {
             // A stale folder that can't be deleted now is deleted by a later run.
             let _ = self
-                .file_system
+                .ports
+                .file_system()
                 .remove_directory_recursively(&unfinished_folder(&plan_folder, &snapshot_name))
                 .await;
         }
@@ -254,7 +235,8 @@ where
         target: &Target<'_>,
     ) -> Result<Option<ExecutionRecordId>, RepositoryError> {
         let latest = self
-            .history
+            .ports
+            .history()
             .latest_for_destination(target.plan.id(), target.destination)
             .await?;
         Ok(latest
@@ -289,7 +271,7 @@ where
             bytes_copied,
         };
 
-        let started = self.clock.now();
+        let started = self.ports.clock().now();
         let is_resuming = layout.unfinished_snapshot.is_some();
         let (snapshot_id, snapshot_name) =
             layout.unfinished_snapshot.clone().unwrap_or_else(|| {
@@ -305,7 +287,12 @@ where
         let resumption = plan_resumption(&change_plan, &already_written);
 
         let requirement = SpaceRequirement::for_planned_files(&resumption.remaining_actions);
-        let free_space = match self.file_system.free_space_in_bytes(&layout.root).await {
+        let free_space = match self
+            .ports
+            .file_system()
+            .free_space_in_bytes(&layout.root)
+            .await
+        {
             Ok(free_space) => free_space,
             Err(error) => return (RunOutcome::Failed(error.into()), statistics(0)),
         };
@@ -319,7 +306,8 @@ where
             return (RunOutcome::Stopped, statistics(0));
         }
         if let Err(error) = self
-            .file_system
+            .ports
+            .file_system()
             .create_directory_all(&unfinished_folder)
             .await
         {
@@ -329,7 +317,8 @@ where
         let mut failed_files = sources.failed_files;
         for entry in &resumption.entries_to_remove {
             if let Err(error) = self
-                .file_system
+                .ports
+                .file_system()
                 .remove_file(&unfinished_folder.join(entry))
                 .await
                 && error.kind != FileSystemErrorKind::NotFound
@@ -381,12 +370,13 @@ where
                 });
             }
             execution.files_completed += 1;
-            execution.report_progress(self.clock.now().timestamp());
+            execution.report_progress(self.ports.clock().now().timestamp());
         }
 
         let finished_folder = layout.plan_folder.join(&folder_name(&snapshot_name));
         if let Err(error) = self
-            .file_system
+            .ports
+            .file_system()
             .rename(&unfinished_folder, &finished_folder)
             .await
         {
@@ -417,7 +407,8 @@ where
             // Finding mounted USB drives comes with the USB triggers.
             Destination::UsbDrive { .. } => return None,
         };
-        self.file_system
+        self.ports
+            .file_system()
             .list_directory_names(&root)
             .await
             .ok()
@@ -426,7 +417,8 @@ where
 
     async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
         // An unreadable previous snapshot only costs a full copy.
-        self.file_system
+        self.ports
+            .file_system()
             .walk(snapshot_folder)
             .await
             .map(|walked| Manifest::new(walked.files))
@@ -441,7 +433,7 @@ where
                 Some(prefix) => prefix.join(relative_path),
                 None => relative_path.clone(),
             };
-            match self.file_system.walk(source_folder).await {
+            match self.ports.file_system().walk(source_folder).await {
                 Ok(walked) => {
                     for file in walked.files {
                         let snapshot_path = in_snapshot(&file.relative_path);
@@ -502,7 +494,8 @@ where
                     });
                 };
                 let existing_file = previous_snapshot_folder.join(&planned.file.relative_path);
-                self.file_system
+                self.ports
+                    .file_system()
                     .hard_link(&existing_file, &target_path)
                     .await
             }
@@ -510,7 +503,8 @@ where
                 FileKind::SymbolicLink {
                     target_path: link_target,
                 } => {
-                    self.file_system
+                    self.ports
+                        .file_system()
                         .create_symbolic_link(link_target, &target_path)
                         .await
                 }
@@ -536,12 +530,13 @@ where
         let stop = execution.target.stop;
         let (bytes_sender, mut bytes_receiver) = unbounded_channel();
         let copy = self
-            .file_system
+            .ports
+            .file_system()
             .copy_file(source_path, target_path, bytes_sender);
         let forward_progress = async {
             while let Some(bytes) = bytes_receiver.recv().await {
                 execution.bytes_copied += bytes;
-                execution.report_progress(self.clock.now().timestamp());
+                execution.report_progress(self.ports.clock().now().timestamp());
             }
         };
         tokio::select! {
@@ -561,11 +556,13 @@ where
     ) -> (RunOutcome, RunStatistics) {
         // A retry would fail the same way, so the space goes back to the user.
         let _ = self
-            .file_system
+            .ports
+            .file_system()
             .remove_directory_recursively(execution.unfinished_folder)
             .await;
         let available_bytes = self
-            .file_system
+            .ports
+            .file_system()
             .free_space_in_bytes(destination_root)
             .await
             .unwrap_or(0);
@@ -596,7 +593,8 @@ where
             if let Some(name) = names.get(&id) {
                 // A snapshot that can't be pruned now is pruned by a later run.
                 let _ = self
-                    .file_system
+                    .ports
+                    .file_system()
                     .remove_directory_recursively(&plan_folder.join(&folder_name(name)))
                     .await;
             }

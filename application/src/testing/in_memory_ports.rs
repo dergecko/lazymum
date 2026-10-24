@@ -1,0 +1,85 @@
+//! All ports as fakes, for testing use cases.
+
+use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::destination_group::DestinationGroup;
+use domain::configuration::source_group::SourceGroup;
+use domain::run::execution_record::ExecutionRecord;
+use jiff::Zoned;
+
+use crate::ports::Ports;
+use crate::testing::fixed_clock::FixedClock;
+use crate::testing::in_memory_file_system::InMemoryFileSystem;
+use crate::testing::in_memory_repository::InMemoryRepository;
+use crate::testing::sequential_id_generator::SequentialIdGenerator;
+
+/// [`Ports`] made of fakes that tests can set up and inspect directly.
+#[derive(Debug)]
+pub struct InMemoryPorts {
+    /// Stored source groups.
+    pub source_groups: InMemoryRepository<SourceGroup>,
+    /// Stored destination groups.
+    pub destination_groups: InMemoryRepository<DestinationGroup>,
+    /// Stored plans.
+    pub plans: InMemoryRepository<BackupPlan>,
+    /// Stored history.
+    pub history: InMemoryRepository<ExecutionRecord>,
+    /// Files and folders.
+    pub file_system: InMemoryFileSystem,
+    /// The time, moved by the test.
+    pub clock: FixedClock,
+    /// Ids 1, 2, 3 and so on.
+    pub id_generator: SequentialIdGenerator,
+}
+
+impl InMemoryPorts {
+    /// Empty fakes with the clock at `now`.
+    pub fn starting_at(now: Zoned) -> Self {
+        Self {
+            source_groups: InMemoryRepository::default(),
+            destination_groups: InMemoryRepository::default(),
+            plans: InMemoryRepository::default(),
+            history: InMemoryRepository::default(),
+            file_system: InMemoryFileSystem::default(),
+            clock: FixedClock::new(now),
+            id_generator: SequentialIdGenerator::default(),
+        }
+    }
+}
+
+impl Ports for InMemoryPorts {
+    type SourceGroups = InMemoryRepository<SourceGroup>;
+    type DestinationGroups = InMemoryRepository<DestinationGroup>;
+    type Plans = InMemoryRepository<BackupPlan>;
+    type History = InMemoryRepository<ExecutionRecord>;
+    type FileSystem = InMemoryFileSystem;
+    type Clock = FixedClock;
+    type IdGenerator = SequentialIdGenerator;
+
+    fn source_groups(&self) -> &Self::SourceGroups {
+        &self.source_groups
+    }
+
+    fn destination_groups(&self) -> &Self::DestinationGroups {
+        &self.destination_groups
+    }
+
+    fn plans(&self) -> &Self::Plans {
+        &self.plans
+    }
+
+    fn history(&self) -> &Self::History {
+        &self.history
+    }
+
+    fn file_system(&self) -> &Self::FileSystem {
+        &self.file_system
+    }
+
+    fn clock(&self) -> &Self::Clock {
+        &self.clock
+    }
+
+    fn id_generator(&self) -> &Self::IdGenerator {
+        &self.id_generator
+    }
+}

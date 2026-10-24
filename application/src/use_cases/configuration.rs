@@ -9,11 +9,11 @@ use std::sync::Arc;
 pub use plans::PlanSettings;
 
 use domain::configuration::backup_plan::{BackupPlan, DestinationInsideSource};
-use domain::configuration::destination_group::{DestinationGroup, DestinationGroupError};
-use domain::configuration::source_group::{SourceGroup, SourceGroupError};
+use domain::configuration::destination_group::DestinationGroupError;
+use domain::configuration::source_group::SourceGroupError;
 use domain::name::Name;
 
-use crate::ports::id_generator::IdGenerator;
+use crate::ports::Ports;
 use crate::ports::repository::{Repository, RepositoryError};
 use crate::use_cases::EntityKind;
 
@@ -46,34 +46,15 @@ pub enum ConfigurationError {
     Repository(#[from] RepositoryError),
 }
 
-/// Configuration use cases, sharing the repositories they work on.
-pub struct Configuration<S, D, P, I> {
-    source_groups: Arc<S>,
-    destination_groups: Arc<D>,
-    plans: Arc<P>,
-    id_generator: Arc<I>,
+/// Configuration use cases, sharing the ports they work on.
+pub struct Configuration<P: Ports> {
+    ports: Arc<P>,
 }
 
-impl<S, D, P, I> Configuration<S, D, P, I>
-where
-    S: Repository<SourceGroup>,
-    D: Repository<DestinationGroup>,
-    P: Repository<BackupPlan>,
-    I: IdGenerator,
-{
+impl<P: Ports> Configuration<P> {
     /// Creates the use cases on top of the given ports.
-    pub fn new(
-        source_groups: Arc<S>,
-        destination_groups: Arc<D>,
-        plans: Arc<P>,
-        id_generator: Arc<I>,
-    ) -> Self {
-        Self {
-            source_groups,
-            destination_groups,
-            plans,
-            id_generator,
-        }
+    pub fn new(ports: Arc<P>) -> Self {
+        Self { ports }
     }
 
     async fn plans_matching(
@@ -81,7 +62,8 @@ where
         predicate: impl Fn(&BackupPlan) -> bool,
     ) -> Result<Vec<BackupPlan>, RepositoryError> {
         Ok(self
-            .plans
+            .ports
+            .plans()
             .list()
             .await?
             .into_iter()
@@ -120,38 +102,23 @@ pub(crate) mod test_support {
 
     use super::Configuration;
     use crate::ports::repository::Repository;
-    use crate::testing::in_memory_repository::InMemoryRepository;
-    use crate::testing::sequential_id_generator::SequentialIdGenerator;
+    use crate::testing::in_memory_ports::InMemoryPorts;
 
     /// Configuration use cases on fakes, with access to the fakes.
     pub(crate) struct Fixture {
-        pub(crate) source_groups: Arc<InMemoryRepository<SourceGroup>>,
-        pub(crate) destination_groups: Arc<InMemoryRepository<DestinationGroup>>,
-        pub(crate) plans: Arc<InMemoryRepository<BackupPlan>>,
-        pub(crate) configuration: Configuration<
-            InMemoryRepository<SourceGroup>,
-            InMemoryRepository<DestinationGroup>,
-            InMemoryRepository<BackupPlan>,
-            SequentialIdGenerator,
-        >,
+        pub(crate) ports: Arc<InMemoryPorts>,
+        pub(crate) configuration: Configuration<InMemoryPorts>,
     }
 
     impl Fixture {
         pub(crate) fn new() -> Self {
-            let source_groups = Arc::new(InMemoryRepository::default());
-            let destination_groups = Arc::new(InMemoryRepository::default());
-            let plans = Arc::new(InMemoryRepository::default());
             // Ids from the generator start at 1, stored test data uses 100 and up.
-            let configuration = Configuration::new(
-                Arc::clone(&source_groups),
-                Arc::clone(&destination_groups),
-                Arc::clone(&plans),
-                Arc::new(SequentialIdGenerator::default()),
-            );
+            let ports = Arc::new(InMemoryPorts::starting_at(
+                "2026-05-12T10:00[Europe/Berlin]".parse().unwrap(),
+            ));
+            let configuration = Configuration::new(Arc::clone(&ports));
             Self {
-                source_groups,
-                destination_groups,
-                plans,
+                ports,
                 configuration,
             }
         }
@@ -168,7 +135,7 @@ pub(crate) mod test_support {
                 absolute_paths(folders),
             )
             .unwrap();
-            self.source_groups.save(&group).await.unwrap();
+            self.ports.source_groups.save(&group).await.unwrap();
             group.id()
         }
 
@@ -185,7 +152,7 @@ pub(crate) mod test_support {
             let group =
                 DestinationGroup::new(destination_group_id(id), self::name(name), destinations)
                     .unwrap();
-            self.destination_groups.save(&group).await.unwrap();
+            self.ports.destination_groups.save(&group).await.unwrap();
             group.id()
         }
 
@@ -204,7 +171,7 @@ pub(crate) mod test_support {
                 None,
                 RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
             );
-            self.plans.save(&plan).await.unwrap();
+            self.ports.plans.save(&plan).await.unwrap();
             plan.id()
         }
     }
