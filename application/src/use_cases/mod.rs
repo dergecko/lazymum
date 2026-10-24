@@ -2,6 +2,7 @@
 
 pub mod backup_run;
 pub mod configuration;
+pub mod interrupted_runs;
 
 /// The kinds of stored items a use case can look for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
