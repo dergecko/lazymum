@@ -1,0 +1,25 @@
+# The domain is pure business logic: all file system access goes through application ports.
+disallowed-types = [
+    { path = "std::fs::File", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::OpenOptions", reason = "domain has no I/O; use an application port" },
+]
+disallowed-methods = [
+    { path = "std::fs::read", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::read_to_string", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::read_dir", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::write", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::copy", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::rename", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::hard_link", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::metadata", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::symlink_metadata", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::create_dir", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::create_dir_all", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::remove_file", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::remove_dir", reason = "domain has no I/O; use an application port" },
+    { path = "std::fs::remove_dir_all", reason = "domain has no I/O; use an application port" },
+    { path = "std::time::SystemTime::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "chrono::Local::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "chrono::Utc::now", reason = "time is passed into the domain; use the Clock port" },
+    { path = "uuid::Uuid::new_v4", reason = "ids are passed into the domain; use the IdGenerator port" },
+]

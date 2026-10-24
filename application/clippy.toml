@@ -1,0 +1,25 @@
+# The application layer orchestrates through ports: file system access, time and ids come from adapters.
+disallowed-types = [
+    { path = "std::fs::File", reason = "use the FileSystem port" },
+    { path = "std::fs::OpenOptions", reason = "use the FileSystem port" },
+]
+disallowed-methods = [
+    { path = "std::fs::read", reason = "use the FileSystem port" },
+    { path = "std::fs::read_to_string", reason = "use the FileSystem port" },
+    { path = "std::fs::read_dir", reason = "use the FileSystem port" },
+    { path = "std::fs::write", reason = "use the FileSystem port" },
+    { path = "std::fs::copy", reason = "use the FileSystem port" },
+    { path = "std::fs::rename", reason = "use the FileSystem port" },
+    { path = "std::fs::hard_link", reason = "use the FileSystem port" },
+    { path = "std::fs::metadata", reason = "use the FileSystem port" },
+    { path = "std::fs::symlink_metadata", reason = "use the FileSystem port" },
+    { path = "std::fs::create_dir", reason = "use the FileSystem port" },
+    { path = "std::fs::create_dir_all", reason = "use the FileSystem port" },
+    { path = "std::fs::remove_file", reason = "use the FileSystem port" },
+    { path = "std::fs::remove_dir", reason = "use the FileSystem port" },
+    { path = "std::fs::remove_dir_all", reason = "use the FileSystem port" },
+    { path = "std::time::SystemTime::now", reason = "use the Clock port" },
+    { path = "chrono::Local::now", reason = "use the Clock port" },
+    { path = "chrono::Utc::now", reason = "use the Clock port" },
+    { path = "uuid::Uuid::new_v4", reason = "use the IdGenerator port" },
+]
