@@ -1,9 +1,9 @@
-//! How often and how long to wait when retrying an operation that may succeed later,
-//! such as reading a USB drive the operating system has not finished mounting.
+//! Retry timing for operations that may succeed later, e.g. reading a USB drive that is still mounting.
 
 use std::num::NonZeroU32;
 use std::time::Duration;
 
+/// Exponential backoff between retries, capped at a maximum delay.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RetryPolicy {
     maximum_attempts: NonZeroU32,
@@ -12,18 +12,24 @@ pub struct RetryPolicy {
     maximum_delay: Duration,
 }
 
+/// Reasons a [`RetryPolicy`] can't be created.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum RetryPolicyError {
+    /// The multiplier is below 1, NaN or infinite.
     #[error("backoff multiplier must be a finite number of at least 1, got {0}")]
     InvalidBackoffMultiplier(f64),
+    /// The first delay would already exceed the cap.
     #[error("initial delay {initial_delay:?} is longer than maximum delay {maximum_delay:?}")]
     InitialDelayExceedsMaximumDelay {
+        /// Requested delay before the first retry.
         initial_delay: Duration,
+        /// Requested cap for all delays.
         maximum_delay: Duration,
     },
 }
 
 impl RetryPolicy {
+    /// Creates a policy; `maximum_attempts` includes the first attempt.
     pub fn new(
         maximum_attempts: NonZeroU32,
         initial_delay: Duration,
@@ -49,8 +55,7 @@ impl RetryPolicy {
         })
     }
 
-    /// Delays to wait before each retry, in order. The first attempt happens immediately,
-    /// so this yields `maximum_attempts - 1` delays.
+    /// Delays before each retry; the first attempt is immediate, so this yields `maximum_attempts - 1` items.
     pub fn retry_delays(&self) -> impl Iterator<Item = Duration> {
         let retry_count = self.maximum_attempts.get() as usize - 1;
         std::iter::successors(Some(self.initial_delay), |previous_delay| {
