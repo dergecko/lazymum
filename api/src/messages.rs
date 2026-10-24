@@ -96,6 +96,19 @@ pub enum Command {
     },
 }
 
+/// A command the engine carried out, with the id of anything it created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CommandAccepted {
+    /// The command was carried out and created nothing.
+    Done,
+    /// A source group was created.
+    SourceGroupCreated(SourceGroupId),
+    /// A destination group was created.
+    DestinationGroupCreated(DestinationGroupId),
+    /// A plan was created.
+    PlanCreated(BackupPlanId),
+}
+
 /// A command the engine refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandRejected {
@@ -209,6 +222,10 @@ pub enum RejectionReason {
         /// The storage's message.
         message: String,
     },
+    /// A history page was asked for with zero entries per page.
+    ZeroPageSize,
+    /// The engine is no longer running.
+    EngineStopped,
 }
 
 /// A question to the engine.
@@ -412,6 +429,8 @@ mod tests {
                 kind: EntityKind::Plan,
             },
         });
+        assert_round_trips(CommandAccepted::PlanCreated(plan_id()));
+        assert_round_trips(CommandAccepted::Done);
     }
 
     #[test]
