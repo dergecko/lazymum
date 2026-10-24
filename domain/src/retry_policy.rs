@@ -29,7 +29,7 @@ pub enum RetryPolicyError {
 }
 
 impl RetryPolicy {
-    /// Creates a policy; `maximum_attempts` includes the first attempt.
+    /// Creates a policy. `maximum_attempts` includes the first attempt.
     pub fn new(
         maximum_attempts: NonZeroU32,
         initial_delay: Duration,
@@ -55,7 +55,7 @@ impl RetryPolicy {
         })
     }
 
-    /// Delays before each retry; the first attempt is immediate, so this yields `maximum_attempts - 1` items.
+    /// Delays before each retry. The first attempt is immediate, so this yields `maximum_attempts - 1` items.
     pub fn retry_delays(&self) -> impl Iterator<Item = Duration> {
         let retry_count = self.maximum_attempts.get() as usize - 1;
         std::iter::successors(Some(self.initial_delay), |previous_delay| {

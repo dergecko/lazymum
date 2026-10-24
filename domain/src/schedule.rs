@@ -42,7 +42,7 @@ pub enum ScheduleError {
 }
 
 impl Weekdays {
-    /// Creates the set; fails when no weekday is given.
+    /// Creates the set, failing when no weekday is given.
     pub fn new(weekdays: impl IntoIterator<Item = Weekday>) -> Result<Self, ScheduleError> {
         let bits = weekdays
             .into_iter()
@@ -64,7 +64,7 @@ impl Weekdays {
 }
 
 impl Schedule {
-    /// First run strictly after `reference`, in its time zone; `None` beyond the supported date range.
+    /// First run strictly after `reference`, in its time zone. `None` beyond the supported date range.
     pub fn next_occurrence_after(&self, reference: &Zoned) -> Option<Zoned> {
         match self {
             Schedule::Daily { time_of_day } => {
