@@ -1,4 +1,7 @@
 //! Traits the application needs from the outside world, implemented by infrastructure adapters.
+//!
+//! Infrastructure may only use this module and `testing`.
+//! If the compiler should enforce that boundary, these ports can move into their own `ports` crate.
 
 pub mod clock;
 pub mod file_system;
