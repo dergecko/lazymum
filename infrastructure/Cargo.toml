@@ -1,0 +1,11 @@
+[package]
+name = "infrastructure"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+domain.workspace = true
+application.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "lazymum"
+path = "src/main.rs"
+
+[dependencies]
+domain.workspace = true
+application.workspace = true
+api.workspace = true
+infrastructure.workspace = true
+ui.workspace = true
+
+[lints]
+workspace = true

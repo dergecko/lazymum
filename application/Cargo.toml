@@ -1,0 +1,11 @@
+[package]
+name = "application"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+domain.workspace = true
+api.workspace = true
+
+[lints]
+workspace = true
