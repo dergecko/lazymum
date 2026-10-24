@@ -105,11 +105,11 @@ impl<P: Ports> Engine<P> {
                         source_folders.try_into_domain()?,
                     )
                     .await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::DeleteSourceGroup { id } => {
                 let result = configuration.delete_source_group(id.into_domain()).await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::CreateDestinationGroup { name, destinations } => {
                 let result = configuration
@@ -134,13 +134,13 @@ impl<P: Ports> Engine<P> {
                         destinations.try_into_domain()?,
                     )
                     .await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::DeleteDestinationGroup { id } => {
                 let result = configuration
                     .delete_destination_group(id.into_domain())
                     .await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::CreatePlan { settings } => {
                 let result = configuration.create_plan(settings.try_into_domain()?).await;
@@ -150,17 +150,17 @@ impl<P: Ports> Engine<P> {
                 let result = configuration
                     .update_plan(id.into_domain(), settings.try_into_domain()?)
                     .await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::DeletePlan { id } => {
                 let result = configuration.delete_plan(id.into_domain()).await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::SetPlanEnabled { id, is_enabled } => {
                 let result = configuration
                     .set_plan_enabled(id.into_domain(), is_enabled)
                     .await;
-                self.accept_change(result, |()| CommandAccepted::Done)
+                self.accept_done(result)
             }
             Command::RunPlanNow { plan_id } => {
                 self.start_run(plan_id.into_domain(), RunTrigger::Manual)
@@ -183,6 +183,14 @@ impl<P: Ports> Engine<P> {
         let value = result.map_err(IntoRejection::into_rejection)?;
         self.publish(Event::ConfigurationChanged);
         Ok(accepted(value))
+    }
+
+    /// Like [`Engine::accept_change`] for changes that create nothing.
+    fn accept_done(
+        &self,
+        result: Result<(), ConfigurationError>,
+    ) -> Result<CommandAccepted, RejectionReason> {
+        self.accept_change(result, |()| CommandAccepted::Done)
     }
 
     pub(super) fn publish(&self, event: Event) {
