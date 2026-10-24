@@ -1,12 +1,14 @@
 //! One entry of a plan's backup history.
 
+use std::path::PathBuf;
+
 use jiff::Timestamp;
 
 use crate::configuration::backup_plan::DestinationInsideSource;
 use crate::configuration::destination_group::Destination;
 use crate::ids::{BackupPlanId, ExecutionRecordId};
 use crate::relative_path::RelativePath;
-use crate::snapshot::change_plan::ChangeCounts;
+use crate::snapshot::change_plan::{CannotStoreReason, ChangeCounts};
 use crate::snapshot::space_requirement::InsufficientSpace;
 
 /// What started a run.
@@ -20,13 +22,30 @@ pub enum RunTrigger {
     UsbDrive,
 }
 
+/// What went wrong with a single file. The user interface turns it into text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileProblem {
+    /// The operating system refused access, e.g. because the file is locked.
+    PermissionDenied,
+    /// The file disappeared while the run was working on it.
+    NotFound,
+    /// The destination ran out of space.
+    NoSpaceLeft,
+    /// Something unexpected already existed at the path.
+    AlreadyExists,
+    /// The destination can't store the file.
+    CannotStore(CannotStoreReason),
+    /// An operating system error without a better category, with its message.
+    Other(String),
+}
+
 /// A file that could not be backed up while the rest of the run continued.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedFile {
-    /// The file inside its source folder.
+    /// The file inside the snapshot.
     pub relative_path: RelativePath,
-    /// Why it failed, shown to the user.
-    pub reason: String,
+    /// What went wrong.
+    pub problem: FileProblem,
 }
 
 /// Why a whole run on a destination failed.
@@ -40,8 +59,13 @@ pub enum FailureReason {
     DeviceRemoved,
     /// The destination lies inside a source folder.
     DestinationInsideSource(DestinationInsideSource),
-    /// Anything else, with a message for the user.
-    Unexpected(String),
+    /// A file system operation on the destination failed.
+    FileSystem {
+        /// The path the operation failed on.
+        path: PathBuf,
+        /// What went wrong.
+        problem: FileProblem,
+    },
 }
 
 /// Why a run did not start.
@@ -267,7 +291,7 @@ mod tests {
     fn failed_file(path: &str) -> FailedFile {
         FailedFile {
             relative_path: relative_path(path),
-            reason: "file is locked".to_string(),
+            problem: FileProblem::PermissionDenied,
         }
     }
 

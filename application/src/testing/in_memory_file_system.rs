@@ -221,7 +221,7 @@ impl State {
             if self.unreadable_paths.contains(path) {
                 walked.unreadable_entries.push(UnreadableEntry {
                     relative_path,
-                    reason: FileSystemErrorKind::PermissionDenied.to_string(),
+                    kind: FileSystemErrorKind::PermissionDenied,
                 });
                 continue;
             }

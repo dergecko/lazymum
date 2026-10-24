@@ -11,6 +11,7 @@ use domain::name::Name;
 use super::{Configuration, ConfigurationError, names_match};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
+use crate::use_cases::EntityKind;
 
 /// Everything the user chooses for a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +100,7 @@ where
         self.plans
             .find(id)
             .await?
-            .ok_or(ConfigurationError::NotFound("plan"))
+            .ok_or(ConfigurationError::NotFound(EntityKind::Plan))
     }
 
     async fn check_groups_fit_together(
@@ -110,12 +111,12 @@ where
             .source_groups
             .find(settings.source_group_id)
             .await?
-            .ok_or(ConfigurationError::NotFound("source group"))?;
+            .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
         let destination_group = self
             .destination_groups
             .find(settings.destination_group_id)
             .await?
-            .ok_or(ConfigurationError::NotFound("destination group"))?;
+            .ok_or(ConfigurationError::NotFound(EntityKind::DestinationGroup))?;
         check_destinations_outside_sources(&source_group, &destination_group)?;
         Ok(())
     }
@@ -224,7 +225,10 @@ mod tests {
             .create_plan(settings("Daily", source_group_id(999), destination_group))
             .await;
 
-        assert_eq!(result, Err(ConfigurationError::NotFound("source group")));
+        assert_eq!(
+            result,
+            Err(ConfigurationError::NotFound(EntityKind::SourceGroup))
+        );
     }
 
     #[tokio::test]
@@ -238,7 +242,7 @@ mod tests {
 
         assert_eq!(
             result,
-            Err(ConfigurationError::NotFound("destination group"))
+            Err(ConfigurationError::NotFound(EntityKind::DestinationGroup))
         );
     }
 
@@ -301,7 +305,7 @@ mod tests {
             )
             .await;
 
-        assert_eq!(result, Err(ConfigurationError::NotFound("plan")));
+        assert_eq!(result, Err(ConfigurationError::NotFound(EntityKind::Plan)));
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
 use domain::relative_path::RelativePath;
+use domain::run::execution_record::{FailureReason, FileProblem};
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::FileMetadata;
 use tokio::sync::mpsc::UnboundedSender;
@@ -44,8 +45,8 @@ pub struct FileSystemError {
 pub struct UnreadableEntry {
     /// The entry inside the walked folder.
     pub relative_path: RelativePath,
-    /// Why it could not be read, shown to the user.
-    pub reason: String,
+    /// Why it could not be read.
+    pub kind: FileSystemErrorKind,
 }
 
 /// Everything found below a folder.
@@ -55,6 +56,27 @@ pub struct WalkedTree {
     pub files: Vec<FileMetadata>,
     /// Entries that could not be read, sorted by relative path.
     pub unreadable_entries: Vec<UnreadableEntry>,
+}
+
+impl From<FileSystemErrorKind> for FileProblem {
+    fn from(kind: FileSystemErrorKind) -> Self {
+        match kind {
+            FileSystemErrorKind::NotFound => Self::NotFound,
+            FileSystemErrorKind::PermissionDenied => Self::PermissionDenied,
+            FileSystemErrorKind::NoSpaceLeft => Self::NoSpaceLeft,
+            FileSystemErrorKind::AlreadyExists => Self::AlreadyExists,
+            FileSystemErrorKind::Other(message) => Self::Other(message),
+        }
+    }
+}
+
+impl From<FileSystemError> for FailureReason {
+    fn from(error: FileSystemError) -> Self {
+        Self::FileSystem {
+            path: error.path,
+            problem: error.kind.into(),
+        }
+    }
 }
 
 /// File system operations a backup run needs.

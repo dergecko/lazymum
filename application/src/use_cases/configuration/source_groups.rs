@@ -10,6 +10,7 @@ use domain::name::Name;
 use super::{Configuration, ConfigurationError, names_match};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
+use crate::use_cases::EntityKind;
 
 impl<S, D, P, I> Configuration<S, D, P, I>
 where
@@ -42,7 +43,7 @@ where
             .source_groups
             .find(id)
             .await?
-            .ok_or(ConfigurationError::NotFound("source group"))?;
+            .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
         self.ensure_source_group_name_is_free(&name, Some(id))
             .await?;
         group.rename(name);
@@ -209,7 +210,10 @@ mod tests {
             )
             .await;
 
-        assert_eq!(result, Err(ConfigurationError::NotFound("source group")));
+        assert_eq!(
+            result,
+            Err(ConfigurationError::NotFound(EntityKind::SourceGroup))
+        );
     }
 
     #[tokio::test]

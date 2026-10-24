@@ -10,12 +10,11 @@ use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
-    ExecutionRecord, FailedFile, FailureReason, RunOutcome, RunStatistics, RunTrigger,
+    ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger,
 };
 use domain::run::progress::{Progress, ProgressTracker};
 use domain::snapshot::change_plan::{
-    CannotStoreReason, ChangeCounts, DestinationCapabilities, FileAction, PlannedFile,
-    bytes_to_copy, plan_changes,
+    ChangeCounts, DestinationCapabilities, FileAction, PlannedFile, bytes_to_copy, plan_changes,
 };
 use domain::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
 use domain::snapshot::resumption::plan_resumption;
@@ -29,6 +28,7 @@ use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::EntityKind;
 
 /// Folder on each destination that holds the snapshots of all plans.
 const BACKUP_FOLDER_NAME: &str = "lazymum";
@@ -50,8 +50,8 @@ pub struct RunProgress {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BackupRunError {
     /// The plan or one of its groups doesn't exist.
-    #[error("{0} not found")]
-    NotFound(&'static str),
+    #[error("{0:?} not found")]
+    NotFound(EntityKind),
     /// The storage failed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
@@ -113,17 +113,17 @@ where
             .plans
             .find(plan_id)
             .await?
-            .ok_or(BackupRunError::NotFound("plan"))?;
+            .ok_or(BackupRunError::NotFound(EntityKind::Plan))?;
         let source_group = self
             .source_groups
             .find(plan.source_group_id())
             .await?
-            .ok_or(BackupRunError::NotFound("source group"))?;
+            .ok_or(BackupRunError::NotFound(EntityKind::SourceGroup))?;
         let destination_group = self
             .destination_groups
             .find(plan.destination_group_id())
             .await?
-            .ok_or(BackupRunError::NotFound("destination group"))?;
+            .ok_or(BackupRunError::NotFound(EntityKind::DestinationGroup))?;
 
         let mut records = Vec::new();
         for destination in destination_group.destinations() {
@@ -199,7 +199,7 @@ where
             .file_system
             .destination_capabilities(&root)
             .await
-            .map_err(|error| unexpected(&error))?;
+            .map_err(FailureReason::from)?;
 
         let names = self
             .file_system
@@ -307,7 +307,7 @@ where
         let requirement = SpaceRequirement::for_planned_files(&resumption.remaining_actions);
         let free_space = match self.file_system.free_space_in_bytes(&layout.root).await {
             Ok(free_space) => free_space,
-            Err(error) => return (RunOutcome::Failed(unexpected(&error)), statistics(0)),
+            Err(error) => return (RunOutcome::Failed(error.into()), statistics(0)),
         };
         if let Err(insufficient) = requirement.check(free_space) {
             return (
@@ -323,7 +323,7 @@ where
             .create_directory_all(&unfinished_folder)
             .await
         {
-            return (RunOutcome::Failed(unexpected(&error)), statistics(0));
+            return (RunOutcome::Failed(error.into()), statistics(0));
         }
 
         let mut failed_files = sources.failed_files;
@@ -336,7 +336,7 @@ where
             {
                 failed_files.push(FailedFile {
                     relative_path: entry.clone(),
-                    reason: error.kind.to_string(),
+                    problem: error.kind.into(),
                 });
             }
         }
@@ -377,7 +377,7 @@ where
                 }
                 execution.failed_files.push(FailedFile {
                     relative_path: planned.file.relative_path.clone(),
-                    reason: error.kind.to_string(),
+                    problem: error.kind.into(),
                 });
             }
             execution.files_completed += 1;
@@ -391,7 +391,7 @@ where
             .await
         {
             return (
-                RunOutcome::Failed(unexpected(&error)),
+                RunOutcome::Failed(error.into()),
                 statistics(execution.bytes_copied),
             );
         }
@@ -462,14 +462,14 @@ where
                                 .into_iter()
                                 .map(|entry| FailedFile {
                                     relative_path: in_snapshot(&entry.relative_path),
-                                    reason: entry.reason,
+                                    problem: entry.kind.into(),
                                 }),
                         );
                 }
                 Err(error) => sources.failed_files.push(FailedFile {
                     // Only a root folder as source has no path of its own.
                     relative_path: prefix.unwrap_or_else(|| folder_name("root")),
-                    reason: error.kind.to_string(),
+                    problem: error.kind.into(),
                 }),
             }
         }
@@ -519,7 +519,7 @@ where
             FileAction::CannotStore(reason) => {
                 execution.failed_files.push(FailedFile {
                     relative_path: planned.file.relative_path.clone(),
-                    reason: describe(reason),
+                    problem: FileProblem::CannotStore(reason),
                 });
                 Ok(())
             }
@@ -669,21 +669,6 @@ fn unfinished_folder(plan_folder: &AbsolutePath, snapshot_name: &str) -> Absolut
 /// A single folder name as a relative path.
 fn folder_name(name: &str) -> RelativePath {
     RelativePath::new(name).expect("folder names used by the run are single, non-empty components")
-}
-
-fn unexpected(error: &FileSystemError) -> FailureReason {
-    FailureReason::Unexpected(error.to_string())
-}
-
-fn describe(reason: CannotStoreReason) -> String {
-    match reason {
-        CannotStoreReason::ExceedsMaximumFileSize {
-            maximum_file_size_in_bytes,
-        } => format!("larger than the destination allows ({maximum_file_size_in_bytes} bytes)"),
-        CannotStoreReason::SymbolicLinksNotSupported => {
-            "the destination can't store symbolic links".to_string()
-        }
-    }
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use domain::ids::{BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGro
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
-    ExecutionRecord, FailedFile, FailureReason, RunOutcome, RunTrigger,
+    ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::mpsc;
@@ -24,6 +24,7 @@ use crate::testing::fixed_clock::FixedClock;
 use crate::testing::in_memory_file_system::InMemoryFileSystem;
 use crate::testing::in_memory_repository::InMemoryRepository;
 use crate::testing::sequential_id_generator::SequentialIdGenerator;
+use crate::use_cases::EntityKind;
 
 /// Name of the first snapshot, taken at the fixture's start time.
 const FIRST_SNAPSHOT: &str = "2026-05-12T10-00-00+0200";
@@ -418,7 +419,7 @@ async fn should_back_up_the_rest_and_report_unreadable_files() {
         Some(&RunOutcome::PartialFailure {
             failed_files: vec![FailedFile {
                 relative_path: mirrored("/home/anna/mail.pst"),
-                reason: "permission denied".to_string(),
+                problem: FileProblem::PermissionDenied,
             }]
         })
     );
@@ -504,7 +505,7 @@ async fn should_refuse_to_run_an_unknown_plan() {
         )
         .await;
 
-    assert_eq!(result, Err(BackupRunError::NotFound("plan")));
+    assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
 }
 
 /// An unfinished snapshot started an hour before the fixture's start time.

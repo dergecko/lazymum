@@ -15,13 +15,14 @@ use domain::name::Name;
 
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::EntityKind;
 
 /// Reasons a configuration change was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigurationError {
     /// No source group, destination group or plan with the given id exists.
-    #[error("{0} not found")]
-    NotFound(&'static str),
+    #[error("{0:?} not found")]
+    NotFound(EntityKind),
     /// Another item of the same kind already has this name.
     #[error("the name `{0}` is already taken")]
     NameTaken(Name),
