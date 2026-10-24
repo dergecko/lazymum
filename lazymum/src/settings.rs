@@ -7,8 +7,24 @@ use figment::Figment;
 use figment::providers::{Env, Serialized};
 use serde::{Deserialize, Serialize};
 
-/// Prefix of the environment variables lazymum reads, e.g. `LAZYMUM_DATABASE`.
-const ENVIRONMENT_PREFIX: &str = "LAZYMUM_";
+/// Prefix of the environment variables lazymum reads, e.g. `LAZYMUM__DATABASE`.
+const ENVIRONMENT_PREFIX: &str = "LAZYMUM";
+/// Separates the prefix and the levels of nested settings in environment variable names.
+const SEPARATOR: &str = "__";
+
+/// Reasons the settings can't be loaded.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// A setting has the wrong type, e.g. a number where text is expected.
+    #[error("failed to load the settings: {0}")]
+    FailedToLoad(#[source] Box<figment::Error>),
+}
+
+impl From<figment::Error> for SettingsError {
+    fn from(error: figment::Error) -> Self {
+        Self::FailedToLoad(Box::new(error))
+    }
+}
 
 /// What the user can set when starting lazymum.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Parser, Serialize)]
@@ -32,16 +48,13 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The command line wins over `LAZYMUM_*` environment variables, which win over `defaults`.
-    pub fn load(
-        command_line: &CommandLine,
-        defaults: Settings,
-    ) -> Result<Self, Box<figment::Error>> {
-        Figment::from(Serialized::defaults(defaults))
-            .merge(Env::prefixed(ENVIRONMENT_PREFIX))
+    /// The command line wins over `LAZYMUM__*` environment variables, which win over `defaults`.
+    pub fn load(command_line: &CommandLine, defaults: Settings) -> Result<Self, SettingsError> {
+        let environment_prefix = format!("{ENVIRONMENT_PREFIX}{SEPARATOR}");
+        Ok(Figment::from(Serialized::defaults(defaults))
+            .merge(Env::prefixed(&environment_prefix).split(SEPARATOR))
             .merge(Serialized::defaults(command_line))
-            .extract()
-            .map_err(Box::new)
+            .extract()?)
     }
 
     /// The default database below the computer's local application data folder.
@@ -58,7 +71,7 @@ impl Settings {
 #[cfg(test)]
 #[allow(
     clippy::result_large_err,
-    reason = "figment's Jail closures must return figment's own error type"
+    reason = "figment::Error is 208 bytes, Jail::expect_with fixes the closure's signature"
 )]
 mod tests {
     use figment::Jail;
@@ -79,8 +92,7 @@ mod tests {
     #[test]
     fn should_use_the_default_database_when_nothing_is_set() {
         Jail::expect_with(|_| {
-            let settings =
-                Settings::load(&command_line(&[]), defaults()).map_err(|error| *error)?;
+            let settings = Settings::load(&command_line(&[]), defaults()).unwrap();
 
             assert_eq!(settings, defaults());
             Ok(())
@@ -90,10 +102,9 @@ mod tests {
     #[test]
     fn should_prefer_the_environment_over_the_default() {
         Jail::expect_with(|jail| {
-            jail.set_env("LAZYMUM_DATABASE", "/from/environment.db");
+            jail.set_env("LAZYMUM__DATABASE", "/from/environment.db");
 
-            let settings =
-                Settings::load(&command_line(&[]), defaults()).map_err(|error| *error)?;
+            let settings = Settings::load(&command_line(&[]), defaults()).unwrap();
 
             assert_eq!(settings.database, PathBuf::from("/from/environment.db"));
             Ok(())
@@ -103,15 +114,27 @@ mod tests {
     #[test]
     fn should_prefer_the_command_line_over_the_environment() {
         Jail::expect_with(|jail| {
-            jail.set_env("LAZYMUM_DATABASE", "/from/environment.db");
+            jail.set_env("LAZYMUM__DATABASE", "/from/environment.db");
 
             let settings = Settings::load(
                 &command_line(&["--database", "/from/command/line.db"]),
                 defaults(),
             )
-            .map_err(|error| *error)?;
+            .unwrap();
 
             assert_eq!(settings.database, PathBuf::from("/from/command/line.db"));
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn should_ignore_variables_without_the_double_underscore_after_the_prefix() {
+        Jail::expect_with(|jail| {
+            jail.set_env("LAZYMUM_DATABASE", "/single/underscore.db");
+
+            let settings = Settings::load(&command_line(&[]), defaults()).unwrap();
+
+            assert_eq!(settings, defaults());
             Ok(())
         });
     }
