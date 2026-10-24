@@ -19,6 +19,7 @@ application = { path = "application" }
 api = { path = "api" }
 infrastructure = { path = "infrastructure" }
 ui = { path = "ui" }
+thiserror = "2.0.21"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
