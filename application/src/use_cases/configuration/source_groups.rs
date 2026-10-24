@@ -6,7 +6,7 @@ use domain::configuration::source_group::SourceGroup;
 use domain::ids::SourceGroupId;
 use domain::name::Name;
 
-use super::{Configuration, ConfigurationError, names_match};
+use super::{Configuration, ConfigurationError, ensure_name_is_free, find_existing};
 use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
@@ -19,7 +19,7 @@ impl<P: Ports> Configuration<P> {
         name: Name,
         source_folders: Vec<AbsolutePath>,
     ) -> Result<SourceGroupId, ConfigurationError> {
-        self.ensure_source_group_name_is_free(&name, None).await?;
+        ensure_name_is_free(self.ports.source_groups(), &name, None).await?;
         let id = SourceGroupId::from_uuid(self.ports.id_generator().new_uuid());
         let group = SourceGroup::new(id, name, source_folders)?;
         self.ports.source_groups().save(&group).await?;
@@ -33,28 +33,22 @@ impl<P: Ports> Configuration<P> {
         name: Name,
         source_folders: Vec<AbsolutePath>,
     ) -> Result<(), ConfigurationError> {
-        let mut group = self
-            .ports
-            .source_groups()
-            .find(id)
-            .await?
-            .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
-        self.ensure_source_group_name_is_free(&name, Some(id))
-            .await?;
+        let mut group =
+            find_existing(self.ports.source_groups(), id, EntityKind::SourceGroup).await?;
+        ensure_name_is_free(self.ports.source_groups(), &name, Some(id)).await?;
         group.rename(name);
         group.replace_source_folders(source_folders)?;
         for plan in self
             .plans_matching(|plan| plan.source_group_id() == id)
             .await?
         {
-            if let Some(destination_group) = self
-                .ports
-                .destination_groups()
-                .find(plan.destination_group_id())
-                .await?
-            {
-                check_destinations_outside_sources(&group, &destination_group)?;
-            }
+            let destination_group = find_existing(
+                self.ports.destination_groups(),
+                plan.destination_group_id(),
+                EntityKind::DestinationGroup,
+            )
+            .await?;
+            check_destinations_outside_sources(&group, &destination_group)?;
         }
         self.ports.source_groups().save(&group).await?;
         Ok(())
@@ -69,24 +63,6 @@ impl<P: Ports> Configuration<P> {
             return Err(ConfigurationError::in_use_by(&using_plans));
         }
         self.ports.source_groups().delete(id).await?;
-        Ok(())
-    }
-
-    async fn ensure_source_group_name_is_free(
-        &self,
-        name: &Name,
-        except: Option<SourceGroupId>,
-    ) -> Result<(), ConfigurationError> {
-        let is_taken = self
-            .ports
-            .source_groups()
-            .list()
-            .await?
-            .iter()
-            .any(|group| Some(group.id()) != except && names_match(group.name(), name));
-        if is_taken {
-            return Err(ConfigurationError::NameTaken(name.clone()));
-        }
         Ok(())
     }
 }

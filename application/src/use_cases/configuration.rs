@@ -9,12 +9,12 @@ use std::sync::Arc;
 pub use plans::PlanSettings;
 
 use domain::configuration::backup_plan::{BackupPlan, DestinationInsideSource};
-use domain::configuration::destination_group::DestinationGroupError;
-use domain::configuration::source_group::SourceGroupError;
+use domain::configuration::destination_group::{DestinationGroup, DestinationGroupError};
+use domain::configuration::source_group::{SourceGroup, SourceGroupError};
 use domain::name::Name;
 
 use crate::ports::Ports;
-use crate::ports::repository::{Repository, RepositoryError};
+use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 use crate::use_cases::EntityKind;
 
 /// Reasons a configuration change was refused.
@@ -70,6 +70,58 @@ impl<P: Ports> Configuration<P> {
             .filter(|plan| predicate(plan))
             .collect())
     }
+}
+
+/// Aggregates the user names. Names are unique per kind.
+trait Named {
+    fn name(&self) -> &Name;
+}
+
+impl Named for SourceGroup {
+    fn name(&self) -> &Name {
+        SourceGroup::name(self)
+    }
+}
+
+impl Named for DestinationGroup {
+    fn name(&self) -> &Name {
+        DestinationGroup::name(self)
+    }
+}
+
+impl Named for BackupPlan {
+    fn name(&self) -> &Name {
+        BackupPlan::name(self)
+    }
+}
+
+/// The stored aggregate with the id, or `NotFound`.
+async fn find_existing<T: Aggregate>(
+    repository: &impl Repository<T>,
+    id: T::Id,
+    kind: EntityKind,
+) -> Result<T, ConfigurationError> {
+    repository
+        .find(id)
+        .await?
+        .ok_or(ConfigurationError::NotFound(kind))
+}
+
+/// Fails when another aggregate of the same kind has the name, ignoring case.
+async fn ensure_name_is_free<T: Aggregate + Named>(
+    repository: &impl Repository<T>,
+    name: &Name,
+    except: Option<T::Id>,
+) -> Result<(), ConfigurationError> {
+    let is_taken = repository
+        .list()
+        .await?
+        .iter()
+        .any(|aggregate| Some(aggregate.id()) != except && names_match(aggregate.name(), name));
+    if is_taken {
+        return Err(ConfigurationError::NameTaken(name.clone()));
+    }
+    Ok(())
 }
 
 impl ConfigurationError {

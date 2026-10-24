@@ -6,7 +6,7 @@ use domain::configuration::schedule::Schedule;
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use domain::name::Name;
 
-use super::{Configuration, ConfigurationError, names_match};
+use super::{Configuration, ConfigurationError, ensure_name_is_free, find_existing};
 use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::Repository;
@@ -33,7 +33,7 @@ impl<P: Ports> Configuration<P> {
         &self,
         settings: PlanSettings,
     ) -> Result<BackupPlanId, ConfigurationError> {
-        self.ensure_plan_name_is_free(&settings.name, None).await?;
+        ensure_name_is_free(self.ports.plans(), &settings.name, None).await?;
         self.check_groups_fit_together(&settings).await?;
         let id = BackupPlanId::from_uuid(self.ports.id_generator().new_uuid());
         let plan = BackupPlan::new(
@@ -54,9 +54,8 @@ impl<P: Ports> Configuration<P> {
         id: BackupPlanId,
         settings: PlanSettings,
     ) -> Result<(), ConfigurationError> {
-        let mut plan = self.find_plan(id).await?;
-        self.ensure_plan_name_is_free(&settings.name, Some(id))
-            .await?;
+        let mut plan = find_existing(self.ports.plans(), id, EntityKind::Plan).await?;
+        ensure_name_is_free(self.ports.plans(), &settings.name, Some(id)).await?;
         self.check_groups_fit_together(&settings).await?;
         plan.rename(settings.name);
         plan.change_source_group(settings.source_group_id);
@@ -79,7 +78,7 @@ impl<P: Ports> Configuration<P> {
         id: BackupPlanId,
         is_enabled: bool,
     ) -> Result<(), ConfigurationError> {
-        let mut plan = self.find_plan(id).await?;
+        let mut plan = find_existing(self.ports.plans(), id, EntityKind::Plan).await?;
         if is_enabled {
             plan.enable();
         } else {
@@ -89,46 +88,23 @@ impl<P: Ports> Configuration<P> {
         Ok(())
     }
 
-    async fn find_plan(&self, id: BackupPlanId) -> Result<BackupPlan, ConfigurationError> {
-        self.ports
-            .plans()
-            .find(id)
-            .await?
-            .ok_or(ConfigurationError::NotFound(EntityKind::Plan))
-    }
-
     async fn check_groups_fit_together(
         &self,
         settings: &PlanSettings,
     ) -> Result<(), ConfigurationError> {
-        let source_group = self
-            .ports
-            .source_groups()
-            .find(settings.source_group_id)
-            .await?
-            .ok_or(ConfigurationError::NotFound(EntityKind::SourceGroup))?;
-        let destination_group = self
-            .ports
-            .destination_groups()
-            .find(settings.destination_group_id)
-            .await?
-            .ok_or(ConfigurationError::NotFound(EntityKind::DestinationGroup))?;
+        let source_group = find_existing(
+            self.ports.source_groups(),
+            settings.source_group_id,
+            EntityKind::SourceGroup,
+        )
+        .await?;
+        let destination_group = find_existing(
+            self.ports.destination_groups(),
+            settings.destination_group_id,
+            EntityKind::DestinationGroup,
+        )
+        .await?;
         check_destinations_outside_sources(&source_group, &destination_group)?;
-        Ok(())
-    }
-
-    async fn ensure_plan_name_is_free(
-        &self,
-        name: &Name,
-        except: Option<BackupPlanId>,
-    ) -> Result<(), ConfigurationError> {
-        let is_taken = !self
-            .plans_matching(|plan| Some(plan.id()) != except && names_match(plan.name(), name))
-            .await?
-            .is_empty();
-        if is_taken {
-            return Err(ConfigurationError::NameTaken(name.clone()));
-        }
         Ok(())
     }
 }
