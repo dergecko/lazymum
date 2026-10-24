@@ -1,0 +1,356 @@
+use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
+use api::views::{DestinationView, OutcomeView, PlanSettingsView, TriggerView};
+use uuid::Uuid;
+
+use super::*;
+
+fn plan_id(number: u128) -> BackupPlanId {
+    BackupPlanId(Uuid::from_u128(number))
+}
+
+fn plan(number: u128, name: &str) -> PlanView {
+    PlanView {
+        id: plan_id(number),
+        settings: PlanSettingsView {
+            name: name.to_string(),
+            source_group_id: SourceGroupId(Uuid::from_u128(100)),
+            destination_group_id: DestinationGroupId(Uuid::from_u128(200)),
+            schedule: None,
+            versions_to_keep: 3,
+        },
+        is_enabled: true,
+    }
+}
+
+fn entry(
+    plan_number: u128,
+    outcome: OutcomeView,
+    leaves_resumable_snapshot: bool,
+) -> HistoryEntryView {
+    HistoryEntryView {
+        id: ExecutionRecordId(Uuid::from_u128(500)),
+        plan_id: plan_id(plan_number),
+        destination: Some(DestinationView::LocalFolder {
+            path: "/mnt/nas".into(),
+        }),
+        trigger: TriggerView::Manual,
+        started_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+        finished_at: Some("2026-05-12T08:01:00Z".parse().unwrap()),
+        resumed_from: None,
+        outcome: Some(outcome),
+        statistics: None,
+        leaves_resumable_snapshot,
+    }
+}
+
+fn progress(files_completed: u64) -> ProgressView {
+    ProgressView {
+        files_completed,
+        total_files: 10,
+        bytes_copied: files_completed * 100,
+        total_bytes: 1000,
+        percent_complete: files_completed as f64 * 10.0,
+        estimated_time_remaining_in_seconds: Some(42),
+    }
+}
+
+/// The request id of the only outgoing query or command, panicking otherwise.
+fn single_request(outgoing: &[Outgoing]) -> RequestId {
+    match outgoing {
+        [Outgoing::Query { request_id, .. } | Outgoing::Command { request_id, .. }] => *request_id,
+        other => panic!("expected exactly one request, got {other:?}"),
+    }
+}
+
+fn queries(outgoing: &[Outgoing]) -> Vec<Query> {
+    outgoing
+        .iter()
+        .filter_map(|message| match message {
+            Outgoing::Query { query, .. } => Some(query.clone()),
+            Outgoing::Command { .. } => None,
+        })
+        .collect()
+}
+
+/// A view model showing the given plans, each with the given latest entry.
+fn showing(plans: Vec<(PlanView, Option<HistoryEntryView>)>) -> ViewModel {
+    let (mut view_model, outgoing) = ViewModel::start();
+    let follow_ups = view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::Plans(plans.iter().map(|(plan, _)| plan.clone()).collect()),
+    });
+    for (message, (_, latest_entry)) in follow_ups.iter().zip(&plans) {
+        view_model.receive(Incoming::QueryAnswered {
+            request_id: single_request(std::slice::from_ref(message)),
+            result: QueryResult::History(latest_entry.iter().cloned().collect()),
+        });
+    }
+    view_model
+}
+
+fn button(view_model: &ViewModel, number: u128) -> PlanButton {
+    view_model
+        .plans()
+        .iter()
+        .find(|card| card.plan.id == plan_id(number))
+        .unwrap()
+        .button()
+}
+
+fn event(view_model: &mut ViewModel, event: Event) {
+    view_model.receive(Incoming::Event(event));
+}
+
+#[test]
+fn should_ask_for_the_plans_when_starting() {
+    let (_, outgoing) = ViewModel::start();
+
+    assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
+}
+
+#[test]
+fn should_show_the_plans_and_ask_for_each_latest_history_entry() {
+    let (mut view_model, outgoing) = ViewModel::start();
+
+    let follow_ups = view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::Plans(vec![plan(1, "Daily"), plan(2, "Weekly")]),
+    });
+
+    let names: Vec<_> = view_model
+        .plans()
+        .iter()
+        .map(|card| card.plan.settings.name.as_str())
+        .collect();
+    assert_eq!(names, vec!["Daily", "Weekly"]);
+    assert_eq!(
+        queries(&follow_ups),
+        vec![
+            Query::GetHistory {
+                plan_id: plan_id(1),
+                page_number: 0,
+                page_size: 1
+            },
+            Query::GetHistory {
+                plan_id: plan_id(2),
+                page_number: 0,
+                page_size: 1
+            },
+        ]
+    );
+}
+
+#[test]
+fn should_offer_backup_now_for_an_idle_plan() {
+    let view_model = showing(vec![(
+        plan(1, "Daily"),
+        Some(entry(1, OutcomeView::Success, false)),
+    )]);
+
+    assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
+}
+
+#[test]
+fn should_offer_resume_when_the_latest_run_left_an_unfinished_backup() {
+    let view_model = showing(vec![(
+        plan(1, "Daily"),
+        Some(entry(1, OutcomeView::Stopped, true)),
+    )]);
+
+    assert_eq!(button(&view_model, 1), PlanButton::Resume);
+}
+
+#[test]
+fn should_show_starting_as_soon_as_backup_now_is_pressed() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+
+    let outgoing = view_model.press_plan_button(plan_id(1));
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::RunPlanNow { plan_id: pressed }, .. }] if *pressed == plan_id(1)
+    ));
+    assert_eq!(button(&view_model, 1), PlanButton::Starting);
+    assert!(!button(&view_model, 1).is_enabled());
+}
+
+#[test]
+fn should_send_nothing_when_a_disabled_button_is_pressed_again() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    view_model.press_plan_button(plan_id(1));
+
+    let second_press = view_model.press_plan_button(plan_id(1));
+
+    assert_eq!(second_press, Vec::new());
+}
+
+#[test]
+fn should_offer_stop_once_the_run_started_and_send_stop_when_pressed() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    view_model.press_plan_button(plan_id(1));
+    event(
+        &mut view_model,
+        Event::RunStarted {
+            plan_id: plan_id(1),
+            destination: DestinationView::LocalFolder {
+                path: "/mnt/nas".into(),
+            },
+            is_resumed: false,
+        },
+    );
+
+    let outgoing = view_model.press_plan_button(plan_id(1));
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command {
+            command: Command::StopRun { .. },
+            ..
+        }]
+    ));
+    assert_eq!(button(&view_model, 1), PlanButton::Stopping);
+}
+
+#[test]
+fn should_show_a_run_started_by_a_schedule_or_drive_as_running() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+
+    event(
+        &mut view_model,
+        Event::RunStarted {
+            plan_id: plan_id(1),
+            destination: DestinationView::LocalFolder {
+                path: "/mnt/nas".into(),
+            },
+            is_resumed: false,
+        },
+    );
+
+    assert_eq!(button(&view_model, 1), PlanButton::Stop);
+}
+
+#[test]
+fn should_show_progress_while_running_and_clear_it_afterwards() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    event(
+        &mut view_model,
+        Event::BackupProgress {
+            plan_id: plan_id(1),
+            destination: DestinationView::LocalFolder {
+                path: "/mnt/nas".into(),
+            },
+            progress: progress(4),
+        },
+    );
+    assert_eq!(view_model.plans()[0].progress, Some(progress(4)));
+
+    event(
+        &mut view_model,
+        Event::RunFinished {
+            plan_id: plan_id(1),
+        },
+    );
+
+    assert_eq!(view_model.plans()[0].progress, None);
+    assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
+}
+
+#[test]
+fn should_offer_resume_after_the_run_was_stopped() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: entry(1, OutcomeView::Stopped, true),
+        },
+    );
+
+    event(
+        &mut view_model,
+        Event::RunFinished {
+            plan_id: plan_id(1),
+        },
+    );
+
+    assert_eq!(button(&view_model, 1), PlanButton::Resume);
+}
+
+#[test]
+fn should_return_to_idle_and_show_why_when_starting_is_refused() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    let outgoing = view_model.press_plan_button(plan_id(1));
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::StorageUnavailable {
+                message: "locked".to_string(),
+            },
+        }),
+    });
+
+    assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
+    assert_eq!(
+        view_model.rejection,
+        Some(RejectionReason::StorageUnavailable {
+            message: "locked".to_string()
+        })
+    );
+}
+
+#[test]
+fn should_offer_backup_now_after_starting_over() {
+    let mut view_model = showing(vec![(
+        plan(1, "Daily"),
+        Some(entry(1, OutcomeView::Stopped, true)),
+    )]);
+    let outgoing = view_model.start_over(plan_id(1));
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::Done),
+    });
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command {
+            command: Command::DiscardUnfinishedBackup { .. },
+            ..
+        }]
+    ));
+    assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
+}
+
+#[test]
+fn should_reload_the_plans_when_the_configuration_changes() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+
+    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+
+    assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
+}
+
+#[test]
+fn should_keep_a_running_plan_running_when_the_plans_are_reloaded() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+    event(
+        &mut view_model,
+        Event::RunStarted {
+            plan_id: plan_id(1),
+            destination: DestinationView::LocalFolder {
+                path: "/mnt/nas".into(),
+            },
+            is_resumed: false,
+        },
+    );
+    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::Plans(vec![plan(1, "Daily renamed")]),
+    });
+
+    assert_eq!(view_model.plans()[0].plan.settings.name, "Daily renamed");
+    assert_eq!(button(&view_model, 1), PlanButton::Stop);
+}

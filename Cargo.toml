@@ -12,7 +12,9 @@ application = { path = "application" }
 api = { path = "api" }
 infrastructure = { path = "infrastructure" }
 ui = { path = "ui" }
+dirs = "7.0.0"
 dunce = "1.0.5"
+eframe = "0.36.2"
 jiff = "0.2.38"
 filetime = "0.2.29"
 serde = { version = "1.0.229", features = ["derive"] }

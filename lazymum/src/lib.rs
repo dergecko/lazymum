@@ -1,5 +1,7 @@
 //! Composition root: wires the real adapters to the engine, for the binary and the end-to-end tests.
 
+pub mod bridge;
+
 use application::ports::Ports;
 use infrastructure::file_system::LocalFileSystem;
 use infrastructure::sqlite::SqliteDatabase;

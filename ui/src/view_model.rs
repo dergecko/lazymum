@@ -1,0 +1,324 @@
+//! What the screens show, kept up to date from the engine's answers and events.
+
+use std::collections::HashMap;
+
+use api::ids::BackupPlanId;
+use api::messages::{
+    Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
+};
+use api::views::{HistoryEntryView, PlanView, ProgressView};
+
+use crate::connection::{Incoming, Outgoing, RequestId};
+
+/// Whether a plan is running, as far as the user interface knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunState {
+    /// Not running.
+    Idle,
+    /// The user pressed "Backup Now" and the engine hasn't confirmed yet.
+    Starting,
+    /// Running, whatever started it.
+    Running,
+    /// The user pressed "Stop" and the run hasn't ended yet.
+    Stopping,
+}
+
+/// What the plan's main button offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanButton {
+    /// Start a new backup.
+    BackupNow,
+    /// Continue an unfinished backup.
+    Resume,
+    /// Waiting for the run to start, disabled.
+    Starting,
+    /// Stop the running backup, keeping what it wrote.
+    Stop,
+    /// Waiting for the run to stop, disabled.
+    Stopping,
+}
+
+impl PlanButton {
+    /// Whether pressing the button does something.
+    pub fn is_enabled(self) -> bool {
+        matches!(self, Self::BackupNow | Self::Resume | Self::Stop)
+    }
+}
+
+/// One plan as the plan list shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanCard {
+    /// The plan's settings.
+    pub plan: PlanView,
+    /// Whether it runs.
+    pub run_state: RunState,
+    /// Progress of the destination being written, while running.
+    pub progress: Option<ProgressView>,
+    /// The most recent history entry, for "last backup" and "Resume".
+    pub latest_entry: Option<HistoryEntryView>,
+    /// The user discarded the unfinished backup since the latest entry.
+    unfinished_backup_discarded: bool,
+}
+
+impl PlanCard {
+    /// What the main button offers right now.
+    pub fn button(&self) -> PlanButton {
+        match self.run_state {
+            RunState::Starting => PlanButton::Starting,
+            RunState::Running => PlanButton::Stop,
+            RunState::Stopping => PlanButton::Stopping,
+            RunState::Idle if self.has_unfinished_backup() => PlanButton::Resume,
+            RunState::Idle => PlanButton::BackupNow,
+        }
+    }
+
+    /// Whether an unfinished backup waits to be continued.
+    pub fn has_unfinished_backup(&self) -> bool {
+        !self.unfinished_backup_discarded
+            && self
+                .latest_entry
+                .as_ref()
+                .is_some_and(|entry| entry.leaves_resumable_snapshot)
+    }
+
+    fn new(plan: PlanView) -> Self {
+        Self {
+            plan,
+            run_state: RunState::Idle,
+            progress: None,
+            latest_entry: None,
+            unfinished_backup_discarded: false,
+        }
+    }
+}
+
+/// A request the view model waits for an answer to.
+#[derive(Debug, Clone, Copy)]
+enum Pending {
+    ListPlans,
+    LatestEntry(BackupPlanId),
+    RunPlan(BackupPlanId),
+    StopRun(BackupPlanId),
+    DiscardUnfinishedBackup(BackupPlanId),
+}
+
+/// The state behind every screen.
+#[derive(Debug, Default)]
+pub struct ViewModel {
+    plans: Vec<PlanCard>,
+    pending: HashMap<RequestId, Pending>,
+    next_request_id: u64,
+    /// The engine's latest refusal, shown until the user dismisses it.
+    pub rejection: Option<RejectionReason>,
+}
+
+impl ViewModel {
+    /// An empty view model and the requests that fill it.
+    pub fn start() -> (Self, Vec<Outgoing>) {
+        let mut view_model = Self::default();
+        let outgoing = vec![view_model.ask(Query::ListPlans, Pending::ListPlans)];
+        (view_model, outgoing)
+    }
+
+    /// The plans in the engine's order.
+    pub fn plans(&self) -> &[PlanCard] {
+        &self.plans
+    }
+
+    /// Takes in a message from the engine and returns the follow-up requests it calls for.
+    pub fn receive(&mut self, incoming: Incoming) -> Vec<Outgoing> {
+        match incoming {
+            Incoming::QueryAnswered { request_id, result } => {
+                let pending = self.pending.remove(&request_id);
+                self.answer_query(pending, result)
+            }
+            Incoming::CommandAnswered { request_id, result } => {
+                let pending = self.pending.remove(&request_id);
+                self.answer_command(pending, result);
+                Vec::new()
+            }
+            Incoming::Event(event) => self.apply(event),
+        }
+    }
+
+    /// Presses the plan's main button and returns the command it sends, if it is enabled.
+    pub fn press_plan_button(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.card_mut(plan_id) else {
+            return Vec::new();
+        };
+        match card.button() {
+            PlanButton::BackupNow | PlanButton::Resume => {
+                card.run_state = RunState::Starting;
+                vec![self.command(Command::RunPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+            }
+            PlanButton::Stop => {
+                card.run_state = RunState::Stopping;
+                vec![self.command(Command::StopRun { plan_id }, Pending::StopRun(plan_id))]
+            }
+            PlanButton::Starting | PlanButton::Stopping => Vec::new(),
+        }
+    }
+
+    /// Throws away the plan's unfinished backup, so the next run starts over.
+    pub fn start_over(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        vec![self.command(
+            Command::DiscardUnfinishedBackup { plan_id },
+            Pending::DiscardUnfinishedBackup(plan_id),
+        )]
+    }
+
+    fn answer_query(&mut self, pending: Option<Pending>, result: QueryResult) -> Vec<Outgoing> {
+        match (pending, result) {
+            (Some(Pending::ListPlans), QueryResult::Plans(plans)) => self.show_plans(plans),
+            (Some(Pending::LatestEntry(plan_id)), QueryResult::History(entries)) => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.latest_entry = entries.into_iter().next();
+                    card.unfinished_backup_discarded = false;
+                }
+                Vec::new()
+            }
+            (_, QueryResult::Failed { reason }) => {
+                self.rejection = Some(reason);
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn answer_command(
+        &mut self,
+        pending: Option<Pending>,
+        result: Result<CommandAccepted, CommandRejected>,
+    ) {
+        match (pending, result) {
+            (Some(Pending::RunPlan(plan_id)), Err(rejected)) => {
+                let is_running_anyway = rejected.reason == RejectionReason::AlreadyRunning;
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.run_state = if is_running_anyway {
+                        RunState::Running
+                    } else {
+                        RunState::Idle
+                    };
+                }
+                if !is_running_anyway {
+                    self.rejection = Some(rejected.reason);
+                }
+            }
+            (Some(Pending::StopRun(plan_id)), Err(rejected)) => {
+                // Not running anymore means the run ended on its own meanwhile.
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.run_state = RunState::Idle;
+                }
+                if rejected.reason != RejectionReason::NotRunning {
+                    self.rejection = Some(rejected.reason);
+                }
+            }
+            (Some(Pending::DiscardUnfinishedBackup(plan_id)), Ok(_)) => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.unfinished_backup_discarded = true;
+                }
+            }
+            (_, Err(rejected)) => self.rejection = Some(rejected.reason),
+            _ => {}
+        }
+    }
+
+    fn apply(&mut self, event: Event) -> Vec<Outgoing> {
+        match event {
+            Event::ConfigurationChanged => {
+                return vec![self.ask(Query::ListPlans, Pending::ListPlans)];
+            }
+            Event::RunStarted { plan_id, .. } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    if card.run_state != RunState::Stopping {
+                        card.run_state = RunState::Running;
+                    }
+                    card.progress = None;
+                }
+            }
+            Event::BackupProgress {
+                plan_id, progress, ..
+            } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    if matches!(card.run_state, RunState::Idle | RunState::Starting) {
+                        card.run_state = RunState::Running;
+                    }
+                    card.progress = Some(progress);
+                }
+            }
+            Event::DestinationFinished { plan_id, entry } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.latest_entry = Some(entry);
+                    card.unfinished_backup_discarded = false;
+                }
+            }
+            Event::RunFinished { plan_id } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.run_state = RunState::Idle;
+                    card.progress = None;
+                }
+            }
+            // The answer to the refused command already carries the reason.
+            Event::RunRejected { .. } => {}
+        }
+        Vec::new()
+    }
+
+    /// Shows the plans, keeping what is known about plans that were shown before.
+    fn show_plans(&mut self, plans: Vec<PlanView>) -> Vec<Outgoing> {
+        let previous = std::mem::take(&mut self.plans);
+        self.plans = plans
+            .into_iter()
+            .map(
+                |plan| match previous.iter().find(|card| card.plan.id == plan.id) {
+                    Some(known) => PlanCard {
+                        plan,
+                        ..known.clone()
+                    },
+                    None => PlanCard::new(plan),
+                },
+            )
+            .collect();
+        let plan_ids: Vec<BackupPlanId> = self.plans.iter().map(|card| card.plan.id).collect();
+        plan_ids
+            .into_iter()
+            .map(|plan_id| {
+                self.ask(
+                    Query::GetHistory {
+                        plan_id,
+                        page_number: 0,
+                        page_size: 1,
+                    },
+                    Pending::LatestEntry(plan_id),
+                )
+            })
+            .collect()
+    }
+
+    fn card_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut PlanCard> {
+        self.plans.iter_mut().find(|card| card.plan.id == plan_id)
+    }
+
+    fn ask(&mut self, query: Query, pending: Pending) -> Outgoing {
+        let request_id = self.next_request_id(pending);
+        Outgoing::Query { request_id, query }
+    }
+
+    fn command(&mut self, command: Command, pending: Pending) -> Outgoing {
+        let request_id = self.next_request_id(pending);
+        Outgoing::Command {
+            request_id,
+            command,
+        }
+    }
+
+    fn next_request_id(&mut self, pending: Pending) -> RequestId {
+        self.next_request_id += 1;
+        let request_id = RequestId(self.next_request_id);
+        self.pending.insert(request_id, pending);
+        request_id
+    }
+}
+
+#[cfg(test)]
+mod tests;

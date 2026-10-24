@@ -9,6 +9,8 @@ application.workspace = true
 api.workspace = true
 infrastructure.workspace = true
 ui.workspace = true
+dirs.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 
 [dev-dependencies]
 dunce.workspace = true

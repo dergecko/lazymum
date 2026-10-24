@@ -5,6 +5,12 @@ edition.workspace = true
 
 [dependencies]
 api.workspace = true
+eframe.workspace = true
+jiff.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+uuid.workspace = true
 
 [lints]
 workspace = true
