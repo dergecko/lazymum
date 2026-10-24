@@ -30,7 +30,7 @@ struct App {
 impl App {
     async fn start() -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = dunce::canonicalize(folder.path()).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
         std::fs::create_dir_all(root.join("nas")).unwrap();
         let (engine, events) = start_on(&root).await;

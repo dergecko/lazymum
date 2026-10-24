@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 domain.workspace = true
 application.workspace = true
+dunce.workspace = true
 filetime.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 serde.workspace = true

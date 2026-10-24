@@ -65,7 +65,7 @@ impl FileSystemFixture for LocalFixture {
     }
 
     fn root(&self) -> AbsolutePath {
-        AbsolutePath::new(self.folder.path().canonicalize().unwrap()).unwrap()
+        AbsolutePath::new(dunce::canonicalize(self.folder.path()).unwrap()).unwrap()
     }
 
     fn add_file(&self, path: &AbsolutePath, contents: &[u8], last_modified_at: Timestamp) {

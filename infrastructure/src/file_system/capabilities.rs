@@ -61,7 +61,8 @@ pub(super) fn free_space_in_bytes(path: &Path) -> Result<u64, FileSystemError> {
 
 /// The drive mounted closest to the path.
 fn disk_holding<'disks>(disks: &'disks Disks, path: &Path) -> Option<&'disks Disk> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    // Windows' `canonicalize` returns `\\?\C:\…`, but drives are mounted at `C:\…`.
+    let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     disks
         .list()
         .iter()
