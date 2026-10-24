@@ -1,0 +1,253 @@
+//! Data shown to and entered by the user.
+
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, ExecutionRecordId, SourceGroupId};
+
+/// A source group with its folders.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceGroupView {
+    /// The group's id.
+    pub id: SourceGroupId,
+    /// The group's name.
+    pub name: String,
+    /// The folders backed up together.
+    pub source_folders: Vec<PathBuf>,
+}
+
+/// A place backups are written to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DestinationView {
+    /// A folder on a local disk or a mounted network share.
+    LocalFolder {
+        /// The folder.
+        path: PathBuf,
+    },
+    /// A registered USB drive.
+    UsbDrive {
+        /// The drive.
+        device_id: DeviceId,
+        /// Folder on the drive, `/`-separated. `None` means the drive's root.
+        subfolder: Option<String>,
+    },
+}
+
+/// A destination group with its destinations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationGroupView {
+    /// The group's id.
+    pub id: DestinationGroupId,
+    /// The group's name.
+    pub name: String,
+    /// The places backups are written to.
+    pub destinations: Vec<DestinationView>,
+}
+
+/// A local time of day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeOfDayView {
+    /// Hour from 0 to 23.
+    pub hour: u8,
+    /// Minute from 0 to 59.
+    pub minute: u8,
+}
+
+/// A day of the week.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(missing_docs, reason = "the weekday names explain themselves")]
+pub enum WeekdayView {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+/// When a plan runs automatically.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScheduleView {
+    /// Every day at the given local time.
+    Daily {
+        /// Local time of day to run at.
+        time_of_day: TimeOfDayView,
+    },
+    /// On the selected weekdays at the given local time.
+    Weekly {
+        /// Days of the week to run on.
+        weekdays: Vec<WeekdayView>,
+        /// Local time of day to run at.
+        time_of_day: TimeOfDayView,
+    },
+    /// Every N hours of real elapsed time.
+    EveryNumberOfHours {
+        /// Hours between two runs.
+        hours: u8,
+    },
+}
+
+/// Everything the user chooses for a plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanSettingsView {
+    /// The plan's name.
+    pub name: String,
+    /// What is backed up.
+    pub source_group_id: SourceGroupId,
+    /// Where it is backed up to.
+    pub destination_group_id: DestinationGroupId,
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<ScheduleView>,
+    /// How many versions are kept, at least 1.
+    pub versions_to_keep: u8,
+}
+
+/// A backup plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanView {
+    /// The plan's id.
+    pub id: BackupPlanId,
+    /// The user's choices.
+    pub settings: PlanSettingsView,
+    /// Whether schedules and USB triggers start the plan.
+    pub is_enabled: bool,
+}
+
+/// What started a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TriggerView {
+    /// The user clicked "Backup Now".
+    Manual,
+    /// The plan's schedule was due.
+    Schedule,
+    /// A registered USB drive was plugged in.
+    UsbDrive,
+}
+
+/// A file that could not be backed up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedFileView {
+    /// The file inside the snapshot, `/`-separated.
+    pub relative_path: String,
+    /// Why it failed.
+    pub reason: String,
+}
+
+/// Why a run on a destination failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FailureView {
+    /// The backup doesn't fit.
+    InsufficientSpace {
+        /// Bytes needed.
+        required_bytes: u64,
+        /// Bytes free.
+        available_bytes: u64,
+    },
+    /// The destination was not available.
+    DestinationUnreachable,
+    /// The USB drive was unplugged during the run.
+    DeviceRemoved,
+    /// The destination lies inside a source folder.
+    DestinationInsideSource {
+        /// The destination folder.
+        destination: PathBuf,
+        /// The source folder containing it.
+        source_folder: PathBuf,
+    },
+    /// Anything else.
+    Unexpected {
+        /// Message for the user.
+        message: String,
+    },
+}
+
+/// Why a run did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SkipReasonView {
+    /// The plan was already running.
+    AlreadyRunning,
+}
+
+/// How a run ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OutcomeView {
+    /// Every file was backed up.
+    Success,
+    /// The snapshot was completed without some files.
+    PartialFailure {
+        /// The files missing from the snapshot.
+        failed_files: Vec<FailedFileView>,
+    },
+    /// No snapshot was completed.
+    Failed {
+        /// Why.
+        reason: FailureView,
+    },
+    /// The user stopped the run. The next run continues it.
+    Stopped,
+    /// The app was closed during the run. The next run continues it.
+    Interrupted,
+    /// The run never started.
+    Skipped {
+        /// Why.
+        reason: SkipReasonView,
+    },
+}
+
+/// File and byte counts of a run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatisticsView {
+    /// Files not in the previous snapshot.
+    pub files_added: u64,
+    /// Files that differ from the previous snapshot.
+    pub files_changed: u64,
+    /// Files of the previous snapshot that no longer exist.
+    pub files_deleted: u64,
+    /// Files identical to the previous snapshot.
+    pub files_unchanged: u64,
+    /// Bytes copied by this attempt.
+    pub bytes_copied: u64,
+}
+
+/// One entry of a plan's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntryView {
+    /// The entry's id.
+    pub id: ExecutionRecordId,
+    /// The plan that ran.
+    pub plan_id: BackupPlanId,
+    /// The destination written to. `None` for skipped runs.
+    pub destination: Option<DestinationView>,
+    /// What started the run.
+    pub trigger: TriggerView,
+    /// When the run started.
+    pub started_at: Timestamp,
+    /// When it ended. `None` while running.
+    pub finished_at: Option<Timestamp>,
+    /// The attempt whose unfinished snapshot this run continued.
+    pub resumed_from: Option<ExecutionRecordId>,
+    /// How it ended. `None` while running.
+    pub outcome: Option<OutcomeView>,
+    /// File and byte counts. `None` while running.
+    pub statistics: Option<StatisticsView>,
+}
+
+/// How far a run on one destination is.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ProgressView {
+    /// Files processed so far.
+    pub files_completed: u64,
+    /// Files in the snapshot.
+    pub total_files: u64,
+    /// Bytes copied so far.
+    pub bytes_copied: u64,
+    /// Bytes to copy in total.
+    pub total_bytes: u64,
+    /// Share of the work done, from 0 to 100.
+    pub percent_complete: f64,
+    /// Estimated seconds left. `None` until known.
+    pub estimated_time_remaining_in_seconds: Option<u64>,
+}
