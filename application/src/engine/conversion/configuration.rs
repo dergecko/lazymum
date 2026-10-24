@@ -1,0 +1,270 @@
+//! Conversions of names, paths, destinations, groups and plans.
+
+use std::num::NonZeroU8;
+use std::path::PathBuf;
+
+use api::messages::RejectionReason;
+use api::views::{
+    DestinationGroupView, DestinationView, PlanSettingsView, PlanView, SourceGroupView,
+};
+use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::destination_group::{Destination, DestinationGroup};
+use domain::configuration::retention_policy::RetentionPolicy;
+use domain::configuration::source_group::SourceGroup;
+use domain::name::Name;
+use domain::relative_path::RelativePath;
+
+use crate::use_cases::configuration::PlanSettings;
+
+use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
+
+impl TryIntoDomain for String {
+    type Domain = Name;
+
+    fn try_into_domain(self) -> Result<Name, RejectionReason> {
+        Name::new(&self).map_err(IntoRejection::into_rejection)
+    }
+}
+
+impl TryIntoDomain for PathBuf {
+    type Domain = AbsolutePath;
+
+    fn try_into_domain(self) -> Result<AbsolutePath, RejectionReason> {
+        AbsolutePath::new(self).map_err(IntoRejection::into_rejection)
+    }
+}
+
+impl ToView for AbsolutePath {
+    type View = PathBuf;
+
+    fn to_view(&self) -> PathBuf {
+        self.as_path().to_path_buf()
+    }
+}
+
+impl TryIntoDomain for DestinationView {
+    type Domain = Destination;
+
+    fn try_into_domain(self) -> Result<Destination, RejectionReason> {
+        Ok(match self {
+            DestinationView::LocalFolder { path } => Destination::LocalFolder {
+                path: path.try_into_domain()?,
+            },
+            DestinationView::UsbDrive {
+                device_id,
+                subfolder,
+            } => Destination::UsbDrive {
+                device_id: device_id.into_domain(),
+                subfolder: subfolder
+                    .map(|subfolder| match RelativePath::new(&subfolder) {
+                        Ok(relative_path) => Ok(relative_path),
+                        Err(_) => Err(RejectionReason::InvalidSubfolder { subfolder }),
+                    })
+                    .transpose()?,
+            },
+        })
+    }
+}
+
+impl ToView for Destination {
+    type View = DestinationView;
+
+    fn to_view(&self) -> DestinationView {
+        match self {
+            Destination::LocalFolder { path } => DestinationView::LocalFolder {
+                path: path.to_view(),
+            },
+            Destination::UsbDrive {
+                device_id,
+                subfolder,
+            } => DestinationView::UsbDrive {
+                device_id: device_id.to_view(),
+                subfolder: subfolder
+                    .as_ref()
+                    .map(|subfolder| subfolder.as_str().to_string()),
+            },
+        }
+    }
+}
+
+impl ToView for SourceGroup {
+    type View = SourceGroupView;
+
+    fn to_view(&self) -> SourceGroupView {
+        SourceGroupView {
+            id: self.id().to_view(),
+            name: self.name().as_str().to_string(),
+            source_folders: self.source_folders().to_view(),
+        }
+    }
+}
+
+impl ToView for DestinationGroup {
+    type View = DestinationGroupView;
+
+    fn to_view(&self) -> DestinationGroupView {
+        DestinationGroupView {
+            id: self.id().to_view(),
+            name: self.name().as_str().to_string(),
+            destinations: self.destinations().to_view(),
+        }
+    }
+}
+
+impl TryIntoDomain for PlanSettingsView {
+    type Domain = PlanSettings;
+
+    fn try_into_domain(self) -> Result<PlanSettings, RejectionReason> {
+        let versions_to_keep =
+            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+        Ok(PlanSettings {
+            name: self.name.try_into_domain()?,
+            source_group_id: self.source_group_id.into_domain(),
+            destination_group_id: self.destination_group_id.into_domain(),
+            schedule: self
+                .schedule
+                .map(TryIntoDomain::try_into_domain)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+        })
+    }
+}
+
+impl ToView for BackupPlan {
+    type View = PlanView;
+
+    fn to_view(&self) -> PlanView {
+        PlanView {
+            id: self.id().to_view(),
+            settings: PlanSettingsView {
+                name: self.name().as_str().to_string(),
+                source_group_id: self.source_group_id().to_view(),
+                destination_group_id: self.destination_group_id().to_view(),
+                schedule: self.schedule().map(ToView::to_view),
+                versions_to_keep: self.retention_policy().versions_to_keep().get(),
+            },
+            is_enabled: self.is_enabled(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use std::path::PathBuf;
+
+    use api::ids as api_ids;
+    use api::messages::RejectionReason;
+    use api::views::{DestinationView, PlanSettingsView, ScheduleView, TimeOfDayView, WeekdayView};
+
+    use domain::configuration::destination_group::Destination;
+    use domain::configuration::schedule::{Schedule, Weekdays};
+
+    use domain::name::Name;
+    use domain::relative_path::RelativePath;
+
+    use jiff::civil::{Weekday, time};
+
+    use test_case::test_case;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::engine::conversion::test_support::{absolute_path, path};
+
+    fn settings() -> PlanSettingsView {
+        PlanSettingsView {
+            name: "Daily photos".to_string(),
+            source_group_id: api_ids::SourceGroupId(Uuid::from_u128(1)),
+            destination_group_id: api_ids::DestinationGroupId(Uuid::from_u128(2)),
+            schedule: Some(ScheduleView::Weekly {
+                weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
+                time_of_day: TimeOfDayView {
+                    hour: 8,
+                    minute: 30,
+                },
+            }),
+            versions_to_keep: 3,
+        }
+    }
+
+    #[test]
+    fn should_convert_valid_plan_settings_into_domain_values() {
+        let converted = settings().try_into_domain().unwrap();
+
+        assert_eq!(converted.name, Name::new("Daily photos").unwrap());
+        assert_eq!(converted.source_group_id.as_uuid(), Uuid::from_u128(1));
+        assert_eq!(converted.destination_group_id.as_uuid(), Uuid::from_u128(2));
+        assert_eq!(
+            converted.schedule,
+            Some(Schedule::Weekly {
+                weekdays: Weekdays::new([Weekday::Monday, Weekday::Friday]).unwrap(),
+                time_of_day: time(8, 30, 0, 0),
+            })
+        );
+        assert_eq!(converted.retention_policy.versions_to_keep().get(), 3);
+    }
+
+    #[test_case(PlanSettingsView { name: "  ".to_string(), ..settings() }, RejectionReason::EmptyName ; "empty name")]
+    #[test_case(PlanSettingsView { name: "x".repeat(101), ..settings() }, RejectionReason::NameTooLong { maximum_length: 100 } ; "name too long")]
+    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 24, minute: 0 } }), ..settings() }, RejectionReason::InvalidTimeOfDay { hour: 24, minute: 0 } ; "hour out of range")]
+    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } }), ..settings() }, RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
+    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } }), ..settings() }, RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
+    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::EveryNumberOfHours { hours: 0 }), ..settings() }, RejectionReason::ZeroHourInterval ; "zero hour interval")]
+    #[test_case(PlanSettingsView { versions_to_keep: 0, ..settings() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    fn should_reject_invalid_plan_settings(settings: PlanSettingsView, expected: RejectionReason) {
+        assert_eq!(settings.try_into_domain().map(|_| ()), Err(expected));
+    }
+
+    #[test]
+    fn should_reject_relative_folder() {
+        assert_eq!(
+            vec![PathBuf::from("photos")].try_into_domain(),
+            Err(RejectionReason::PathNotAbsolute {
+                path: PathBuf::from("photos")
+            })
+        );
+    }
+
+    #[test]
+    fn should_reject_folder_with_parent_component() {
+        let folder = path("/home/anna/../bob");
+
+        assert_eq!(
+            folder.clone().try_into_domain(),
+            Err(RejectionReason::PathContainsParentComponent { path: folder })
+        );
+    }
+
+    #[test]
+    fn should_reject_usb_subfolder_leaving_the_drive() {
+        let destination = DestinationView::UsbDrive {
+            device_id: api_ids::DeviceId(Uuid::from_u128(4)),
+            subfolder: Some("../outside".to_string()),
+        };
+
+        assert_eq!(
+            destination.try_into_domain(),
+            Err(RejectionReason::InvalidSubfolder {
+                subfolder: "../outside".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn should_keep_a_destination_unchanged_through_its_view() {
+        let destinations = [
+            Destination::LocalFolder {
+                path: absolute_path("/mnt/nas"),
+            },
+            Destination::UsbDrive {
+                device_id: domain::ids::DeviceId::from_uuid(Uuid::from_u128(4)),
+                subfolder: Some(RelativePath::new("backups/anna").unwrap()),
+            },
+        ];
+
+        for destination in destinations {
+            assert_eq!(destination.to_view().try_into_domain(), Ok(destination));
+        }
+    }
+}
