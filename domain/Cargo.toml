@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 jiff.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 test-case.workspace = true

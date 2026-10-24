@@ -22,5 +22,5 @@ disallowed-methods = [
     { path = "jiff::Timestamp::now", reason = "time is passed into the domain; use the Clock port" },
     { path = "jiff::Zoned::now", reason = "time is passed into the domain; use the Clock port" },
     { path = "jiff::tz::TimeZone::system", reason = "time is passed into the domain; use the Clock port" },
-    { path = "uuid::Uuid::new_v4", reason = "ids are passed into the domain; use the IdGenerator port" },
+    { path = "uuid::Uuid::new_v4", reason = "ids are passed into the domain; use the IdGenerator port", allow-invalid = true },
 ]
