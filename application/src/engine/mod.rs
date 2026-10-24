@@ -42,35 +42,45 @@ pub struct EngineHandle {
 impl EngineHandle {
     /// Sends a command and waits until the engine carried it out or refused it.
     pub async fn command(&self, command: Command) -> Result<CommandAccepted, CommandRejected> {
-        let engine_stopped = || CommandRejected {
-            reason: RejectionReason::EngineStopped,
-        };
-        let (reply, answer) = oneshot::channel();
-        if self
-            .requests
-            .send(Request::Command { command, reply })
-            .is_err()
-        {
-            return Err(engine_stopped());
-        }
-        answer.await.unwrap_or_else(|_| Err(engine_stopped()))
+        self.request(
+            |reply| Request::Command { command, reply },
+            || {
+                Err(CommandRejected {
+                    reason: RejectionReason::EngineStopped,
+                })
+            },
+        )
+        .await
     }
 
     /// Asks a question and waits for the answer.
     pub async fn query(&self, query: Query) -> QueryResult {
-        let engine_stopped = || QueryResult::Failed {
-            reason: RejectionReason::EngineStopped,
-        };
-        let (reply, answer) = oneshot::channel();
-        if self.requests.send(Request::Query { query, reply }).is_err() {
-            return engine_stopped();
-        }
-        answer.await.unwrap_or_else(|_| engine_stopped())
+        self.request(
+            |reply| Request::Query { query, reply },
+            || QueryResult::Failed {
+                reason: RejectionReason::EngineStopped,
+            },
+        )
+        .await
     }
 
     /// Receives the events published from now on.
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
+    }
+
+    /// Sends a request and waits for its answer, or `engine_stopped` when the engine is gone.
+    async fn request<T>(
+        &self,
+        request: impl FnOnce(oneshot::Sender<T>) -> Request,
+        engine_stopped: impl FnOnce() -> T,
+    ) -> T {
+        let (reply, answer) = oneshot::channel();
+        let answer = match self.requests.send(request(reply)) {
+            Ok(()) => answer.await.ok(),
+            Err(_) => None,
+        };
+        answer.unwrap_or_else(engine_stopped)
     }
 }
 
