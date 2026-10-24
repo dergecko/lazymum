@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT document FROM destination_groups",
+  "describe": {
+    "columns": [
+      {
+        "name": "document",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "destination_groups",
+            "name": "document"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5328ed661dfd1fe9a05a026251b7d0406e58bb19ccd5bb661ea983eb43602bf2"
+}

@@ -3,9 +3,14 @@
 use std::future::Future;
 
 use application::ports::repository::{Aggregate, Repository, RepositoryError};
+use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::source_group::SourceGroup;
+use domain::configuration::usb_device::UsbDevice;
 
-use super::documents::{Document, SourceGroupDocument};
+use super::documents::{
+    DestinationGroupDocument, Document, PlanDocument, SourceGroupDocument, UsbDeviceDocument,
+};
 use super::{IntoRepositoryError, SqliteDatabase};
 
 /// Implements [`Repository`] for an aggregate stored as a document, given the table's statements.
@@ -102,12 +107,50 @@ document_repository!(
     delete: "DELETE FROM source_groups WHERE id = ?",
 );
 
+document_repository!(
+    DestinationGroup,
+    DestinationGroupDocument,
+    find: "SELECT document FROM destination_groups WHERE id = ?",
+    list: "SELECT document FROM destination_groups",
+    save: "INSERT INTO destination_groups (id, document) VALUES (?, ?)
+           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+    delete: "DELETE FROM destination_groups WHERE id = ?",
+);
+
+document_repository!(
+    BackupPlan,
+    PlanDocument,
+    find: "SELECT document FROM plans WHERE id = ?",
+    list: "SELECT document FROM plans",
+    save: "INSERT INTO plans (id, document) VALUES (?, ?)
+           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+    delete: "DELETE FROM plans WHERE id = ?",
+);
+
+document_repository!(
+    UsbDevice,
+    UsbDeviceDocument,
+    find: "SELECT document FROM usb_devices WHERE id = ?",
+    list: "SELECT document FROM usb_devices",
+    save: "INSERT INTO usb_devices (id, document) VALUES (?, ?)
+           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+    delete: "DELETE FROM usb_devices WHERE id = ?",
+);
+
 #[cfg(test)]
 mod tests {
     use application::testing::paths::absolute_path;
     use application::testing::repository_contract::check_repository_contract;
-    use domain::ids::SourceGroupId;
+    use std::num::NonZeroU8;
+
+    use domain::configuration::destination_group::Destination;
+    use domain::configuration::retention_policy::RetentionPolicy;
+    use domain::configuration::schedule::{Schedule, Weekdays};
+    use domain::configuration::usb_device::UsbTriggerMode;
+    use domain::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
     use domain::name::Name;
+    use domain::relative_path::RelativePath;
+    use jiff::civil::{Weekday, time};
     use uuid::Uuid;
 
     use super::*;
@@ -134,5 +177,124 @@ mod tests {
             source_group(1, "Documents renamed", "/home/anna/papers"),
         )
         .await;
+    }
+
+    fn destination_group(id: u128, name: &str, destinations: Vec<Destination>) -> DestinationGroup {
+        DestinationGroup::new(
+            DestinationGroupId::from_uuid(Uuid::from_u128(id)),
+            Name::new(name).unwrap(),
+            destinations,
+        )
+        .unwrap()
+    }
+
+    fn usb_drive(device: u128, subfolder: Option<&str>) -> Destination {
+        Destination::UsbDrive {
+            device_id: DeviceId::from_uuid(Uuid::from_u128(device)),
+            subfolder: subfolder.map(|subfolder| RelativePath::new(subfolder).unwrap()),
+        }
+    }
+
+    fn plan(id: u128, name: &str, schedule: Option<Schedule>, is_enabled: bool) -> BackupPlan {
+        let mut plan = BackupPlan::new(
+            BackupPlanId::from_uuid(Uuid::from_u128(id)),
+            Name::new(name).unwrap(),
+            SourceGroupId::from_uuid(Uuid::from_u128(10)),
+            DestinationGroupId::from_uuid(Uuid::from_u128(20)),
+            schedule,
+            RetentionPolicy::new(NonZeroU8::new(4).unwrap()),
+        );
+        if !is_enabled {
+            plan.disable();
+        }
+        plan
+    }
+
+    fn usb_device(id: u128, label: &str, trigger_mode: UsbTriggerMode) -> UsbDevice {
+        UsbDevice::new(
+            DeviceId::from_uuid(Uuid::from_u128(id)),
+            Name::new(label).unwrap(),
+            trigger_mode,
+        )
+    }
+
+    #[tokio::test]
+    async fn should_satisfy_the_repository_contract_for_destination_groups() {
+        check_repository_contract(
+            database,
+            destination_group(
+                1,
+                "NAS",
+                vec![Destination::LocalFolder {
+                    path: absolute_path("/mnt/nas"),
+                }],
+            ),
+            destination_group(
+                2,
+                "USB",
+                vec![usb_drive(7, Some("backups/anna")), usb_drive(8, None)],
+            ),
+            destination_group(1, "NAS renamed", vec![usb_drive(7, None)]),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn should_satisfy_the_repository_contract_for_plans() {
+        let weekly = Schedule::Weekly {
+            weekdays: Weekdays::new([Weekday::Monday, Weekday::Saturday]).unwrap(),
+            time_of_day: time(7, 45, 0, 0),
+        };
+        let every_six_hours = Schedule::EveryNumberOfHours {
+            hours: NonZeroU8::new(6).unwrap(),
+        };
+        let daily = Schedule::Daily {
+            time_of_day: time(22, 0, 0, 0),
+        };
+        check_repository_contract(
+            database,
+            plan(1, "Weekly", Some(weekly), true),
+            plan(2, "Every six hours", Some(every_six_hours), false),
+            plan(1, "Daily", Some(daily), false),
+        )
+        .await;
+        check_repository_contract(
+            database,
+            plan(1, "Manual only", None, true),
+            plan(2, "Other", None, true),
+            plan(1, "Manual only renamed", None, true),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn should_satisfy_the_repository_contract_for_usb_devices() {
+        check_repository_contract(
+            database,
+            usb_device(1, "Blue stick", UsbTriggerMode::AutoStart),
+            usb_device(2, "Red drive", UsbTriggerMode::AwaitConfirmation),
+            usb_device(1, "Blue stick", UsbTriggerMode::AwaitConfirmation),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn should_report_stored_data_that_breaks_domain_rules_as_corrupt() {
+        let database = database().await;
+        let id = Uuid::from_u128(1);
+        let document = format!(r#"{{"id":"{id}","name":"  ","source_folders":["/home/anna"]}}"#);
+        sqlx::query("INSERT INTO source_groups (id, document) VALUES (?, ?)")
+            .bind(id.to_string())
+            .bind(document)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+
+        let result = Repository::<SourceGroup>::find(&database, SourceGroupId::from_uuid(id)).await;
+
+        assert!(
+            matches!(result, Err(RepositoryError::Corrupt(_))),
+            "{result:?}"
+        );
     }
 }
