@@ -1,5 +1,6 @@
 //! Core business logic: aggregates, value objects and domain rules. No I/O.
 
+pub mod change_plan;
 pub mod file_metadata;
 pub mod relative_path;
 pub mod retention_policy;
