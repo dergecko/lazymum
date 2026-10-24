@@ -22,6 +22,7 @@ use domain::snapshot::resumption::plan_resumption;
 use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::space_requirement::{InsufficientSpace, SpaceRequirement};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio_util::sync::CancellationToken;
 
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
@@ -98,12 +99,15 @@ where
         }
     }
 
-    /// Writes a snapshot to every destination of the plan and returns one history record per destination.
+    /// Writes a snapshot to every destination and returns a history record for each one that started.
+    ///
+    /// Cancelling `stop` keeps the unfinished snapshot for the next run and starts no further destinations.
     pub async fn run(
         &self,
         plan_id: BackupPlanId,
         trigger: RunTrigger,
         progress: UnboundedSender<RunProgress>,
+        stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let plan = self
             .plans
@@ -123,10 +127,14 @@ where
 
         let mut records = Vec::new();
         for destination in destination_group.destinations() {
+            if stop.is_cancelled() {
+                break;
+            }
             let target = Target {
                 plan: &plan,
                 destination,
                 progress: &progress,
+                stop: &stop,
             };
             records.push(
                 self.run_on_destination(&target, &source_group, trigger)
@@ -307,6 +315,9 @@ where
                 statistics(0),
             );
         }
+        if target.stop.is_cancelled() {
+            return (RunOutcome::Stopped, statistics(0));
+        }
         if let Err(error) = self
             .file_system
             .create_directory_all(&unfinished_folder)
@@ -350,7 +361,15 @@ where
             failed_files,
         };
         for planned in &resumption.remaining_actions {
-            if let Err(error) = self.execute(&mut execution, planned).await {
+            if target.stop.is_cancelled() {
+                return (RunOutcome::Stopped, statistics(execution.bytes_copied));
+            }
+            let result = self.execute(&mut execution, planned).await;
+            // The unfinished snapshot stays as it is, the next run continues it.
+            if target.stop.is_cancelled() {
+                return (RunOutcome::Stopped, statistics(execution.bytes_copied));
+            }
+            if let Err(error) = result {
                 if error.kind == FileSystemErrorKind::NoSpaceLeft {
                     return self
                         .give_up_on_full_destination(&execution, &requirement, &layout.root)
@@ -514,6 +533,7 @@ where
         source_path: &AbsolutePath,
         target_path: &AbsolutePath,
     ) -> Result<(), FileSystemError> {
+        let stop = execution.target.stop;
         let (bytes_sender, mut bytes_receiver) = unbounded_channel();
         let copy = self
             .file_system
@@ -524,8 +544,13 @@ where
                 execution.report_progress(self.clock.now().timestamp());
             }
         };
-        let (result, ()) = tokio::join!(copy, forward_progress);
-        result
+        tokio::select! {
+            // A copy that is already complete counts, so the snapshot and the statistics agree.
+            biased;
+            (result, ()) = async { tokio::join!(copy, forward_progress) } => result,
+            // The temporary file of the cut-off copy is removed when the run resumes.
+            () = stop.cancelled() => Ok(()),
+        }
     }
 
     async fn give_up_on_full_destination(
@@ -584,6 +609,7 @@ struct Target<'run> {
     plan: &'run BackupPlan,
     destination: &'run Destination,
     progress: &'run UnboundedSender<RunProgress>,
+    stop: &'run CancellationToken,
 }
 
 /// What a destination holds for the plan, found before the run starts writing.

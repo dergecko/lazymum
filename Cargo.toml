@@ -16,6 +16,7 @@ jiff = "0.2.38"
 test-case = "3.4.0"
 thiserror = "2.0.21"
 tokio = "1.53.2"
+tokio-util = "0.7.20"
 uuid = "1.28.0"
 
 [workspace.lints.rust]

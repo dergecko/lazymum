@@ -25,6 +25,16 @@ const COPY_CHUNK_SIZE_IN_BYTES: usize = 4096;
 #[derive(Debug)]
 pub struct InMemoryFileSystem {
     state: Mutex<State>,
+    before_copy: Mutex<Option<BeforeCopyHook>>,
+}
+
+/// Code a test runs before each copy, e.g. to stop a run at a precise moment.
+struct BeforeCopyHook(Box<dyn Fn(&AbsolutePath) + Send + Sync>);
+
+impl std::fmt::Debug for BeforeCopyHook {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("BeforeCopyHook")
+    }
 }
 
 #[derive(Debug)]
@@ -61,6 +71,7 @@ impl Default for InMemoryFileSystem {
                 free_space_in_bytes: DEFAULT_FREE_SPACE_IN_BYTES,
                 capabilities_by_mount_path: Vec::new(),
             }),
+            before_copy: Mutex::new(None),
         }
     }
 }
@@ -155,6 +166,11 @@ impl InMemoryFileSystem {
         self.state()
             .capabilities_by_mount_path
             .push((mount_path.clone(), capabilities));
+    }
+
+    /// Runs `hook` with the source path before every copy.
+    pub fn run_before_copy(&self, hook: impl Fn(&AbsolutePath) + Send + Sync + 'static) {
+        *self.before_copy.lock().unwrap() = Some(BeforeCopyHook(Box::new(hook)));
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -419,6 +435,9 @@ impl FileSystem for InMemoryFileSystem {
         destination: &AbsolutePath,
         progress: UnboundedSender<u64>,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        if let Some(hook) = self.before_copy.lock().unwrap().as_ref() {
+            (hook.0)(source);
+        }
         ready(self.state().copy_file(source, destination, &progress))
     }
 
@@ -657,6 +676,24 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.kind, FileSystemErrorKind::PermissionDenied);
+    }
+
+    #[tokio::test]
+    async fn should_run_the_hook_before_each_copy() {
+        let file_system = InMemoryFileSystem::default();
+        file_system.add_file(&absolute_path("/source/a.txt"), b"a", at_second(0));
+        let copied_sources = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let recorder = std::sync::Arc::clone(&copied_sources);
+        file_system.run_before_copy(move |source| recorder.lock().unwrap().push(source.clone()));
+
+        copy(&file_system, "/source/a.txt", "/backup/a.txt")
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *copied_sources.lock().unwrap(),
+            vec![absolute_path("/source/a.txt")]
+        );
     }
 
     #[tokio::test]
