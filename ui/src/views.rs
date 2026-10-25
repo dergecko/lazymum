@@ -20,4 +20,15 @@ pub(crate) enum UserAction {
     CloseWizard,
     /// Finished the wizard.
     CreatePlan,
+    /// Asked for the folder dialog to add a folder to the wizard.
+    PickFolder(FolderKind),
+}
+
+/// Which wizard list a picked folder goes into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FolderKind {
+    /// A folder to back up.
+    SourceFolder,
+    /// A folder the backups go to.
+    Destination,
 }

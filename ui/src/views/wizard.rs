@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use api::views::WeekdayView;
 use eframe::egui::{self, DragValue, RichText};
 
-use super::UserAction;
+use super::{FolderKind, UserAction};
 use crate::text::Describe;
 use crate::wizard::{MAXIMUM_VERSIONS_TO_KEEP, ScheduleChoice, Wizard, WizardStep};
 
@@ -36,18 +36,14 @@ pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
     match wizard.step {
         WizardStep::SourceFolders => {
             folder_list(ui, &mut wizard.source_folders);
-            if ui.button("+ Add folder…").clicked()
-                && let Some(folder) = rfd::FileDialog::new().pick_folder()
-            {
-                wizard.add_source_folder(folder);
+            if ui.button("+ Add folder…").clicked() {
+                actions.push(UserAction::PickFolder(FolderKind::SourceFolder));
             }
         }
         WizardStep::Destinations => {
             folder_list(ui, &mut wizard.destinations);
-            if ui.button("+ Add folder…").clicked()
-                && let Some(folder) = rfd::FileDialog::new().pick_folder()
-            {
-                wizard.add_destination(folder);
+            if ui.button("+ Add folder…").clicked() {
+                actions.push(UserAction::PickFolder(FolderKind::Destination));
             }
             ui.label("A folder, a mounted network share or a drive.");
             ui.weak("USB drives that start backups when plugged in come in a later version.");
@@ -74,7 +70,7 @@ pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
 
     ui.add_space(16.0);
     ui.horizontal(|ui| {
-        if wizard.step != WizardStep::SourceFolders && ui.button("← Back").clicked() {
+        if wizard.step != WizardStep::SourceFolders && ui.button("Back").clicked() {
             wizard.back();
         }
         if ui.button("Cancel").clicked() {
@@ -94,7 +90,7 @@ pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
                 actions.push(UserAction::CreatePlan);
             }
         } else if ui
-            .add_enabled(can_go_next, egui::Button::new("Next →"))
+            .add_enabled(can_go_next, egui::Button::new("Next"))
             .clicked()
         {
             wizard.next();

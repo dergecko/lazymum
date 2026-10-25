@@ -1,14 +1,19 @@
 //! The window: hands engine messages to the view model and draws the screens.
 
+use std::path::PathBuf;
+use std::sync::mpsc;
+
 use eframe::egui;
 
 use crate::connection::{Connection, Repainter};
 use crate::view_model::ViewModel;
-use crate::views::{self, UserAction};
+use crate::views::{self, FolderKind, UserAction};
 
 pub(crate) struct LazymumApp {
     connection: Connection,
     view_model: ViewModel,
+    /// The open folder dialog, which runs on its own thread because it blocks until closed.
+    folder_dialog: Option<(FolderKind, mpsc::Receiver<Option<PathBuf>>)>,
 }
 
 impl LazymumApp {
@@ -23,10 +28,43 @@ impl LazymumApp {
         Self {
             connection,
             view_model,
+            folder_dialog: None,
         }
     }
 
-    fn apply(&mut self, action: UserAction) {
+    fn open_folder_dialog(&mut self, kind: FolderKind, context: &egui::Context) {
+        if self.folder_dialog.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let context = context.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(rfd::FileDialog::new().pick_folder());
+            context.request_repaint();
+        });
+        self.folder_dialog = Some((kind, receiver));
+    }
+
+    fn receive_picked_folder(&mut self) {
+        let Some((kind, receiver)) = &self.folder_dialog else {
+            return;
+        };
+        let picked = match receiver.try_recv() {
+            Ok(picked) => picked,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let kind = *kind;
+        self.folder_dialog = None;
+        if let (Some(folder), Some(wizard)) = (picked, self.view_model.wizard.as_mut()) {
+            match kind {
+                FolderKind::SourceFolder => wizard.add_source_folder(folder),
+                FolderKind::Destination => wizard.add_destination(folder),
+            }
+        }
+    }
+
+    fn apply(&mut self, action: UserAction, context: &egui::Context) {
         let outgoing = match action {
             UserAction::PressPlanButton(plan_id) => self.view_model.press_plan_button(plan_id),
             UserAction::StartOver(plan_id) => self.view_model.start_over(plan_id),
@@ -43,6 +81,10 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::CreatePlan => self.view_model.create_plan(),
+            UserAction::PickFolder(kind) => {
+                self.open_folder_dialog(kind, context);
+                Vec::new()
+            }
         };
         self.connection.send(outgoing);
     }
@@ -55,6 +97,7 @@ impl eframe::App for LazymumApp {
             let follow_ups = self.view_model.receive(message);
             self.connection.send(follow_ups);
         }
+        self.receive_picked_folder();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -65,8 +108,9 @@ impl eframe::App for LazymumApp {
                 None => views::home::show(ui, view_model),
             })
             .inner;
+        let context = ui.ctx().clone();
         for action in actions {
-            self.apply(action);
+            self.apply(action, &context);
         }
     }
 }
