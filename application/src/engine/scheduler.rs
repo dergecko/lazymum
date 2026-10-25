@@ -1,6 +1,7 @@
 //! Starting plans when their schedule is due, including runs missed while the app was closed.
 
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use api::messages::Event;
@@ -46,10 +47,10 @@ impl<P: Ports> Scheduler<P> {
     /// Starts due plans until the engine stops. The first pass catches up missed runs.
     pub(super) async fn run(mut self) {
         loop {
-            let Some(wake_time) = self.start_due_plans().await else {
+            let ControlFlow::Continue(wake_time) = self.start_due_plans().await else {
                 return;
             };
-            if !self.wait_for_change(wake_time).await {
+            if self.wait_for_change(wake_time).await.is_break() {
                 return;
             }
         }
@@ -57,11 +58,11 @@ impl<P: Ports> Scheduler<P> {
 
     /// Asks the engine to start every plan that is due and returns when the next one is due.
     ///
-    /// `None` once the engine is gone.
-    async fn start_due_plans(&mut self) -> Option<Option<Timestamp>> {
+    /// Breaks once the engine is gone.
+    async fn start_due_plans(&mut self) -> ControlFlow<(), Option<Timestamp>> {
         let now = self.ports.clock().now();
         let Ok(due_plans) = self.scheduled_runs.due_plans().await else {
-            return Some(now.timestamp().checked_add(RETRY_AFTER).ok());
+            return ControlFlow::Continue(now.timestamp().checked_add(RETRY_AFTER).ok());
         };
         let mut wake_time = None;
         for due_plan in due_plans {
@@ -74,22 +75,26 @@ impl<P: Ports> Scheduler<P> {
                 continue;
             }
             if due_at <= now.timestamp() {
-                let requests = self.requests.upgrade()?;
-                requests
-                    .send(Request::ScheduledRunDue {
-                        plan_id: due_plan.plan_id,
-                    })
-                    .ok()?;
+                let request = Request::ScheduledRunDue {
+                    plan_id: due_plan.plan_id,
+                };
+                let is_sent = self
+                    .requests
+                    .upgrade()
+                    .is_some_and(|requests| requests.send(request).is_ok());
+                if !is_sent {
+                    return ControlFlow::Break(());
+                }
                 self.started_slots.insert(due_plan.plan_id, due_at);
             } else if wake_time.is_none_or(|earliest| due_at < earliest) {
                 wake_time = Some(due_at);
             }
         }
-        Some(wake_time)
+        ControlFlow::Continue(wake_time)
     }
 
-    /// Waits until `wake_time`, a changed configuration or a finished run. `false` once the engine is gone.
-    async fn wait_for_change(&mut self, wake_time: Option<Timestamp>) -> bool {
+    /// Waits until `wake_time`, a changed configuration or a finished run. Breaks once the engine is gone.
+    async fn wait_for_change(&mut self, wake_time: Option<Timestamp>) -> ControlFlow<()> {
         let clock = self.ports.clock();
         let sleep = async {
             match wake_time {
@@ -100,12 +105,12 @@ impl<P: Ports> Scheduler<P> {
         tokio::pin!(sleep);
         loop {
             tokio::select! {
-                () = &mut sleep => return true,
+                () = &mut sleep => return ControlFlow::Continue(()),
                 event = self.events.recv() => match event {
                     Ok(Event::ConfigurationChanged | Event::RunFinished { .. })
-                    | Err(RecvError::Lagged(_)) => return true,
+                    | Err(RecvError::Lagged(_)) => return ControlFlow::Continue(()),
                     Ok(_) => {}
-                    Err(RecvError::Closed) => return false,
+                    Err(RecvError::Closed) => return ControlFlow::Break(()),
                 },
             }
         }
