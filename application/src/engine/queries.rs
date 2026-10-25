@@ -1,0 +1,93 @@
+//! Answers to the user's questions about configuration, history and snapshots.
+
+use std::num::NonZeroU32;
+
+use api::messages::{Query, QueryResult, RejectionReason};
+use domain::name::Name;
+
+use super::Engine;
+use super::conversion::{IntoDomain, IntoRejection, ToView};
+use crate::ports::Ports;
+use crate::ports::history_repository::{HistoryRepository, Page};
+use crate::ports::repository::Repository;
+
+impl<P: Ports> Engine<P> {
+    pub(super) async fn answer(&self, query: Query) -> QueryResult {
+        self.try_answer(query)
+            .await
+            .unwrap_or_else(|reason| QueryResult::Failed { reason })
+    }
+
+    async fn try_answer(&self, query: Query) -> Result<QueryResult, RejectionReason> {
+        let by_name = Name::case_insensitive_key;
+        Ok(match query {
+            Query::ListSourceGroups => {
+                let mut groups = self
+                    .ports
+                    .source_groups()
+                    .list()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                groups.sort_by_key(|group| by_name(group.name()));
+                QueryResult::SourceGroups(groups.to_view())
+            }
+            Query::ListDestinationGroups => {
+                let mut groups = self
+                    .ports
+                    .destination_groups()
+                    .list()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                groups.sort_by_key(|group| by_name(group.name()));
+                QueryResult::DestinationGroups(groups.to_view())
+            }
+            Query::ListPlans => {
+                let mut plans = self
+                    .ports
+                    .plans()
+                    .list()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                plans.sort_by_key(|plan| by_name(plan.name()));
+                let due_plans = self
+                    .scheduled_runs
+                    .due_plans()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                let mut views = plans.to_view();
+                for view in &mut views {
+                    view.next_scheduled_run_at = due_plans
+                        .iter()
+                        .find(|due_plan| due_plan.plan_id.to_view() == view.id)
+                        .map(|due_plan| due_plan.due_at.timestamp());
+                }
+                QueryResult::Plans(views)
+            }
+            Query::GetHistory {
+                plan_id,
+                page_number,
+                page_size,
+            } => {
+                let page = Page {
+                    number: page_number,
+                    size: NonZeroU32::new(page_size).ok_or(RejectionReason::ZeroPageSize)?,
+                };
+                let records = self
+                    .ports
+                    .history()
+                    .list_for_plan(plan_id.into_domain(), page)
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::History(records.to_view())
+            }
+            Query::ListNewestSnapshots { plan_id } => {
+                let folders = self
+                    .backup_run
+                    .newest_snapshots(plan_id.into_domain())
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::NewestSnapshots(folders.to_view())
+            }
+        })
+    }
+}

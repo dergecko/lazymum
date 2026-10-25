@@ -10,8 +10,8 @@ use tokio::sync::broadcast;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio_util::sync::CancellationToken;
 
+use super::Engine;
 use super::Request;
-use super::actor::Engine;
 use super::conversion::{IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
