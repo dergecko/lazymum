@@ -2,6 +2,7 @@
 
 mod commands;
 mod conversion;
+mod drive_watcher;
 mod queries;
 mod runs;
 mod scheduler;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
-use domain::ids::BackupPlanId;
+use domain::ids::{BackupPlanId, DeviceId};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -22,6 +23,7 @@ use crate::use_cases::configuration::Configuration;
 use crate::use_cases::drives::Drives;
 use crate::use_cases::interrupted_runs::InterruptedRuns;
 use crate::use_cases::scheduled_runs::ScheduledRuns;
+use drive_watcher::DriveWatcher;
 use scheduler::Scheduler;
 
 /// How many events a slow subscriber may fall behind before it misses some.
@@ -41,6 +43,11 @@ enum Request {
     RunEnded { plan_id: BackupPlanId },
     /// The plan's schedule is due.
     ScheduledRunDue { plan_id: BackupPlanId },
+    /// Drives were plugged in or unplugged.
+    DrivesChanged {
+        plugged_in: Vec<DeviceId>,
+        unplugged: Vec<DeviceId>,
+    },
 }
 
 /// The user interface's connection to the engine. Cheap to clone.
@@ -151,6 +158,8 @@ impl<P: Ports> Engine<P> {
             self.events.subscribe(),
         );
         tokio::spawn(scheduler.run());
+        // Also after the interrupted runs, so a drive plugged in before the start resumes its snapshot.
+        tokio::spawn(DriveWatcher::new(Arc::clone(&self.ports), self.requests.clone()).run());
         while let Some(request) = requests.recv().await {
             match request {
                 Request::Command { command, reply } => {
@@ -169,6 +178,12 @@ impl<P: Ports> Engine<P> {
                 }
                 Request::ScheduledRunDue { plan_id } => {
                     self.start_scheduled_run(plan_id).await;
+                }
+                Request::DrivesChanged {
+                    plugged_in,
+                    unplugged,
+                } => {
+                    self.react_to_changed_drives(plugged_in, unplugged).await;
                 }
             }
         }

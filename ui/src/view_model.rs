@@ -413,6 +413,8 @@ impl ViewModel {
             }
             // The answer to the refused command already carries the reason.
             Event::RunRejected { .. } => {}
+            // Drives and ready plans aren't shown yet.
+            Event::PlanReady { .. } | Event::DriveDisconnected { .. } | Event::DrivesChanged => {}
         }
         Vec::new()
     }

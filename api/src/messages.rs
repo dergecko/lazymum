@@ -350,6 +350,20 @@ pub enum Event {
         /// Why.
         reason: RejectionReason,
     },
+    /// A drive was plugged in that a plan asking first backs up to.
+    PlanReady {
+        /// The plan waiting for "Backup Now".
+        plan_id: BackupPlanId,
+        /// The drive.
+        device_id: DeviceId,
+    },
+    /// A registered drive was unplugged.
+    DriveDisconnected {
+        /// The drive.
+        device_id: DeviceId,
+    },
+    /// Drives were plugged in or unplugged, registered or not.
+    DrivesChanged,
 }
 
 #[cfg(test)]
@@ -536,6 +550,14 @@ mod tests {
 
     #[test]
     fn should_round_trip_events() {
+        assert_round_trips(Event::PlanReady {
+            plan_id: plan_id(),
+            device_id: DeviceId(Uuid::from_u128(7)),
+        });
+        assert_round_trips(Event::DriveDisconnected {
+            device_id: DeviceId(Uuid::from_u128(7)),
+        });
+        assert_round_trips(Event::DrivesChanged);
         assert_round_trips(Event::BackupProgress {
             plan_id: plan_id(),
             destination: DestinationView::LocalFolder {

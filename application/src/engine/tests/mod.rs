@@ -159,6 +159,7 @@ impl Fixture {
 }
 
 mod configuration;
+mod drive_watcher;
 mod drives;
 mod runs;
 mod schedules;
