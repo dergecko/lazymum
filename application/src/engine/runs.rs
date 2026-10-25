@@ -61,7 +61,12 @@ impl<P: Ports> Engine<P> {
             return;
         }
         // Without the record the slot only looks missed, and the next slot comes anyway.
-        let _ = self.scheduled_runs.record_skipped_run(plan_id).await;
+        if let Ok(skipped) = self.scheduled_runs.record_skipped_run(plan_id).await {
+            self.publish(Event::RunSkipped {
+                plan_id: plan_id.to_view(),
+                entry: skipped.to_view(),
+            });
+        }
     }
 
     /// Stops a running plan. What it wrote so far stays for the next run.

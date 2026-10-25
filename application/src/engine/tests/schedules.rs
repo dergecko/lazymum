@@ -148,15 +148,15 @@ async fn should_record_a_skipped_run_when_the_schedule_is_due_during_a_run() {
     fixture.published_events();
 
     fixture.ports.clock.advance(UNTIL_TOMORROW_AT_EIGHT);
-    loop {
+    let skipped = loop {
         let event = tokio::time::timeout(PATIENCE, fixture.events.recv())
             .await
-            .expect("the scheduled run is refused")
+            .expect("the scheduled run is skipped")
             .unwrap();
-        if matches!(event, Event::RunRejected { .. }) {
-            break;
+        if let Event::RunSkipped { entry, .. } = event {
+            break entry;
         }
-    }
+    };
     release.send(()).unwrap();
     fixture.events_until_run_finished(plan_id).await;
 
@@ -170,6 +170,10 @@ async fn should_record_a_skipped_run_when_the_schedule_is_due_during_a_run() {
                         reason: SkipReasonView::AlreadyRunning
                     })),
         "{history:?}"
+    );
+    assert!(
+        history.contains(&skipped),
+        "the announced entry is the stored one"
     );
 }
 

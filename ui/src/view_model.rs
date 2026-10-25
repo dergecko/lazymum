@@ -583,6 +583,12 @@ impl ViewModel {
             }
             Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
             Event::PreferencesChanged { preferences } => self.follow_preferences(preferences),
+            // The plan still runs, so only an open history shows the skipped run.
+            Event::RunSkipped { plan_id, entry } => {
+                if let Some(history) = self.history_mut(plan_id) {
+                    history.add_finished_run(entry);
+                }
+            }
         }
         Vec::new()
     }

@@ -1112,3 +1112,31 @@ fn should_put_the_settings_back_when_the_system_refuses() {
         })
     );
 }
+
+#[test]
+fn should_put_a_skipped_run_at_the_top_of_the_open_history() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+    answer_history(&mut view_model, &outgoing, runs(10..11, 1));
+    let skipped = HistoryEntryView {
+        outcome: Some(OutcomeView::Skipped {
+            reason: api::views::SkipReasonView::AlreadyRunning,
+        }),
+        ..run(9, 1)
+    };
+
+    event(
+        &mut view_model,
+        Event::RunSkipped {
+            plan_id: plan_id(1),
+            entry: skipped,
+        },
+    );
+
+    assert_eq!(shown_run_ids(&view_model), vec![9, 10]);
+    assert_eq!(
+        view_model.plans()[0].latest_entry,
+        None,
+        "the card keeps showing the run"
+    );
+}

@@ -380,6 +380,13 @@ pub enum Event {
     },
     /// Drives were plugged in or unplugged, registered or not.
     DrivesChanged,
+    /// A scheduled run was skipped because the plan was already running, with its history entry.
+    RunSkipped {
+        /// The plan.
+        plan_id: BackupPlanId,
+        /// The skipped run's history entry.
+        entry: HistoryEntryView,
+    },
     /// The user's preferences changed.
     PreferencesChanged {
         /// The new preferences.
