@@ -10,7 +10,7 @@ use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::plan_folder::{backups_folder, marker_file, plan_folder_name};
 use domain::snapshot::snapshot_folder::{
-    SnapshotFolder, classify_snapshot_folders, folders_to_prune,
+    SnapshotFolder, SnapshotFolders, classify_snapshot_folders, folders_to_prune,
 };
 
 use super::{BackupFolder, BackupRun, Target};
@@ -55,13 +55,7 @@ impl<P: Ports> BackupRun<P> {
             .map_err(FailureReason::from)?;
         let plan_folder = self.prepare_plan_folder(&root, target.plan).await?;
 
-        let names = self
-            .ports
-            .file_system()
-            .list_directory_names(&plan_folder)
-            .await
-            .unwrap_or_default();
-        let folders = classify_snapshot_folders(names);
+        let folders = self.snapshot_folders_in(&plan_folder).await;
         for stale in &folders.stale {
             // A stale folder that can't be deleted now is deleted by a later run.
             let _ = self
@@ -138,13 +132,7 @@ impl<P: Ports> BackupRun<P> {
         let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder else {
             return;
         };
-        let names = self
-            .ports
-            .file_system()
-            .list_directory_names(&plan_folder)
-            .await
-            .unwrap_or_default();
-        let folders = classify_snapshot_folders(names);
+        let folders = self.snapshot_folders_in(&plan_folder).await;
         for folder in folders.resumable.iter().chain(&folders.stale) {
             self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name()))
                 .await;
@@ -166,13 +154,9 @@ impl<P: Ports> BackupRun<P> {
         };
         let mut latest_snapshot = None;
         if let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder {
-            let names = self
-                .ports
-                .file_system()
-                .list_directory_names(&plan_folder)
+            latest_snapshot = self
+                .snapshot_folders_in(&plan_folder)
                 .await
-                .unwrap_or_default();
-            latest_snapshot = classify_snapshot_folders(names)
                 .finished
                 .last()
                 .map(|snapshot| plan_folder.join(&snapshot.finished_name()));
@@ -182,6 +166,17 @@ impl<P: Ports> BackupRun<P> {
             is_reachable: true,
             latest_snapshot,
         }
+    }
+
+    /// The snapshot folders in a plan folder. A missing or unreadable folder holds none.
+    async fn snapshot_folders_in(&self, plan_folder: &AbsolutePath) -> SnapshotFolders {
+        let names = self
+            .ports
+            .file_system()
+            .list_directory_names(plan_folder)
+            .await
+            .unwrap_or_default();
+        classify_snapshot_folders(names)
     }
 
     /// The plan's folder named after the plan, created with its marker or renamed if needed.
