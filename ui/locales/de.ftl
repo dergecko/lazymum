@@ -1,0 +1,222 @@
+## Ergebnisse eines Laufs
+
+outcome-success = Gesichert
+outcome-partial-failure = { $count ->
+    [one] Gesichert, aber 1 Datei konnte nicht kopiert werden
+   *[other] Gesichert, aber { $count } Dateien konnten nicht kopiert werden
+}
+outcome-failed = Fehlgeschlagen: { $reason }
+outcome-stopped = Angehalten, macht beim nächsten Mal dort weiter
+outcome-interrupted = Unterbrochen, weil lazymum geschlossen wurde, macht beim nächsten Mal dort weiter
+outcome-skipped-already-running = Übersprungen, lief bereits
+
+## Warum ein Lauf fehlschlug
+
+failure-insufficient-space = nicht genug Platz. Benötigt werden { $required }, frei sind nur { $available }. Platz schaffen oder ein größeres Laufwerk verwenden
+failure-destination-unreachable = das Sicherungsziel ist nicht erreichbar. Prüfen, ob das Laufwerk angesteckt oder der Netzwerkordner verbunden ist
+failure-device-removed = das Laufwerk wurde abgezogen. Wieder anstecken, um die Sicherung fortzusetzen
+failure-destination-inside-source = { $destination } liegt in einem Ordner, der gesichert wird. Einen Ort außerhalb der gesicherten Ordner wählen
+failure-file-system = { $path } konnte nicht geschrieben werden, { $problem }
+
+## Warum eine Datei nicht gesichert wurde
+
+problem-permission-denied = lazymum darf sie nicht lesen oder schreiben, oder ein anderes Programm hat sie geöffnet
+problem-not-found = sie existiert nicht mehr
+problem-no-space-left = das Laufwerk ist voll
+problem-already-exists = etwas mit demselben Namen ist im Weg
+problem-too-large = sie ist zu groß für dieses Laufwerk, es speichert höchstens { $maximum } pro Datei
+problem-symbolic-links-not-supported = sie ist eine Verknüpfung, und dieses Laufwerk kann keine Verknüpfungen speichern
+problem-other = das System meldete: { $message }
+
+## Warum eine Anfrage abgelehnt wurde
+
+rejection-empty-name = Bitte einen Namen eingeben.
+rejection-name-too-long = Der Name darf höchstens { $maximum } Zeichen haben.
+rejection-invalid-folder = { $path } ist kein gültiger Ordner.
+rejection-invalid-subfolder = { $subfolder } ist kein gültiger Ordner auf dem Laufwerk.
+rejection-no-source-folders = Bitte mindestens einen Ordner zum Sichern wählen.
+rejection-duplicate-source-folder = { $path } ist doppelt gewählt.
+rejection-nested-source-folder = { $inner } wird schon als Teil von { $outer } gesichert.
+rejection-no-destinations = Bitte wählen, wohin gesichert werden soll.
+rejection-duplicate-destination = Ein Sicherungsziel ist doppelt gewählt.
+rejection-no-weekdays = Bitte mindestens einen Wochentag wählen.
+rejection-invalid-time = Bitte eine gültige Uhrzeit eingeben.
+rejection-zero-hours = Bitte mindestens eine Stunde zwischen den Sicherungen wählen.
+rejection-zero-versions = Bitte mindestens eine Version behalten.
+rejection-not-found = { $kind } existiert nicht mehr.
+rejection-name-taken = Der Name { $name } wird schon verwendet.
+rejection-in-use = Wird noch verwendet von { $plans }.
+rejection-destination-inside-source = { $destination } liegt in einem Ordner, der gesichert wird.
+rejection-already-running = Diese Sicherung läuft bereits.
+rejection-not-running = Diese Sicherung läuft nicht.
+rejection-storage-unavailable = lazymum kann seine Einstellungen gerade nicht öffnen. Andere lazymum-Fenster schließen und erneut versuchen. (Details: { $message })
+rejection-storage-corrupt = Die Einstellungsdatei von lazymum ist beschädigt und kann nicht gelesen werden. (Details: { $message })
+rejection-drive-not-mounted = Unter { $path } ist kein Laufwerk mehr angesteckt.
+rejection-drive-cannot-be-marked = Das Laufwerk unter { $path } kann nicht für Sicherungen verwendet werden: { $problem }.
+rejection-zero-page-size = Nichts anzuzeigen.
+rejection-engine-stopped = lazymum funktioniert nicht mehr. Bitte neu starten.
+
+entity-source-group = Die Liste der zu sichernden Ordner
+entity-destination-group = Die Liste der Sicherungsziele
+entity-plan = Der Sicherungsplan
+
+## Details im Verlauf
+
+trigger-manual = Von Hand
+trigger-schedule = Zeitplan
+trigger-usb-drive = USB-Laufwerk
+destination-usb-drive = USB-Laufwerk
+destination-usb-drive-subfolder = USB-Laufwerk, { $subfolder }
+statistics-no-changes = keine Änderungen
+statistics-new = { $count } neu
+statistics-changed = { $count } geändert
+statistics-deleted = { $count } gelöscht
+failed-files-more = { $count ->
+    [one] und 1 weitere Datei
+   *[other] und { $count } weitere Dateien
+}
+
+## Größen, Dauern und Zeiten
+
+size-bytes = { $count } Bytes
+# Separates the whole from the fractional part in sizes like 1,5 GB.
+decimal-separator = ,
+remaining-under-a-minute = weniger als eine Minute
+remaining-minutes = { $count ->
+    [one] etwa 1 Minute
+   *[other] etwa { $count } Minuten
+}
+remaining-hours = { $count ->
+    [one] etwa 1 Stunde
+   *[other] etwa { $count } Stunden
+}
+duration-seconds = { $seconds } s
+duration-minutes = { $minutes } min
+duration-hours = { $hours } h { $minutes } min
+day-today = Heute { $time }
+day-yesterday = Gestern { $time }
+day-tomorrow = Morgen { $time }
+# A strftime pattern for a date with time.
+date-and-time-format = %d.%m.%Y %H:%M
+
+## Namen, die der Assistent vorschlägt
+
+group-suffix-source = {" "}(Ordner)
+group-suffix-destination = {" "}(Ziele)
+plan-name-list = { $others } und { $last }
+
+## Gemeinsame Schaltflächen
+
+button-close = Schließen
+button-dismiss = Ausblenden
+button-cancel = Abbrechen
+button-open = Öffnen
+
+## Liste der Pläne
+
+home-heading = Sicherungen
+home-new-plan = + Neuer Sicherungsplan
+home-drives = Laufwerke
+home-no-plans = Noch keine Sicherungspläne.
+home-unopened-folder = Der Dateimanager konnte { $folder } nicht öffnen.
+plan-running = Läuft
+plan-latest = { $outcome }, { $moment }
+plan-not-backed-up-yet = Noch nicht gesichert
+plan-drive-ready = { $drive } angesteckt, bereit
+plan-next-backup = Nächste Sicherung: { $moment }
+plan-progress = { $percent } %
+plan-progress-with-estimate = { $percent } %, noch { $remaining }
+plan-backup-now = Jetzt sichern
+plan-resume = Fortsetzen
+plan-starting = Startet…
+plan-stop = Anhalten
+plan-stopping = Hält an…
+plan-start-over = Neu beginnen
+plan-history = Verlauf
+plan-open-backup-folder = Sicherungsordner öffnen
+snapshot-not-available = gerade nicht erreichbar
+snapshot-none-yet = noch keine fertige Sicherung
+
+## Verlauf
+
+history-heading = Verlauf von { $plan }
+history-loading = Wird geladen…
+history-empty = Noch nicht gesichert.
+history-column-when = Wann
+history-column-trigger = Auslöser
+history-column-destination = Ziel
+history-column-result = Ergebnis
+history-column-files = Dateien
+history-column-copied = Kopiert
+history-column-took = Dauer
+history-load-older = Ältere Läufe laden
+history-running = Läuft
+
+## Laufwerke
+
+drives-heading = Laufwerke
+drives-explanation = Gerade angesteckte Laufwerke. Ein Laufwerk für Sicherungen wird überall erkannt, wo es angesteckt wird.
+drives-looking = Suche nach Laufwerken…
+drives-none = Keine Laufwerke angesteckt.
+drives-name = Name:
+drives-saving = Wird gespeichert…
+drives-save = Speichern
+drives-used-for-backups = Wird für Sicherungen verwendet
+drives-rename = Umbenennen…
+drives-use-for-backups = Für Sicherungen verwenden…
+drives-not-writable = lazymum kann auf dieses Laufwerk nicht schreiben.
+drives-full-copies = Jede Version ist eine vollständige Kopie, deshalb füllt sich dieses Laufwerk schneller.
+drives-file-size-limit = Dateien über { $maximum } können nicht gespeichert werden.
+
+## Assistent für neue Pläne
+
+wizard-heading = Neuer Sicherungsplan
+wizard-step = Schritt { $number } von 5 · { $title }
+wizard-title-source-folders = Was soll gesichert werden?
+wizard-title-destinations = Wohin soll die Sicherung?
+wizard-title-schedule = Wann soll sie laufen?
+wizard-title-versions = Wie viele Versionen sollen bleiben?
+wizard-title-summary = Name und Überblick
+wizard-add-folder = + Ordner hinzufügen…
+wizard-add-drive = + Laufwerk hinzufügen
+wizard-destinations-explanation = Ein Ordner, eine verbundene Netzwerkfreigabe oder ein unter „Laufwerke“ eingerichtetes USB-Laufwerk.
+wizard-drive = { $drive } (USB-Laufwerk)
+wizard-keep-the-last = Die letzten
+wizard-backups = Sicherungen behalten
+wizard-versions-explanation = Ältere werden automatisch gelöscht. Unveränderte Dateien brauchen keinen zusätzlichen Platz.
+wizard-back = Zurück
+wizard-next = Weiter
+wizard-creating = Wird erstellt…
+wizard-create = Plan erstellen
+wizard-when-plugged-in = Wenn das Laufwerk angesteckt wird:
+wizard-start-at-once = Sicherung starten
+wizard-ask-first = Erst fragen
+wizard-manual = Nur wenn ich auf „Jetzt sichern“ klicke
+wizard-daily = Jeden Tag um
+wizard-weekly = An diesen Tagen:
+wizard-at = um
+wizard-every = Alle
+wizard-hours = Stunden
+wizard-schedule-explanation = Läuft, solange lazymum geöffnet ist. Eine verpasste Sicherung läuft beim nächsten Start.
+wizard-name = Name:
+wizard-summary-backs-up = Sichert
+wizard-summary-to = Nach
+wizard-summary-when = Wann
+wizard-summary-keeps = Behält
+wizard-summary-daily = Jeden Tag um { $time }
+wizard-summary-weekly = { $days } um { $time }
+wizard-summary-hours = { $hours ->
+    [one] Jede Stunde
+   *[other] Alle { $hours } Stunden
+}
+wizard-summary-versions = { $count ->
+    [one] die letzte Sicherung
+   *[other] die letzten { $count } Sicherungen
+}
+weekday-monday = Mo
+weekday-tuesday = Di
+weekday-wednesday = Mi
+weekday-thursday = Do
+weekday-friday = Fr
+weekday-saturday = Sa
+weekday-sunday = So

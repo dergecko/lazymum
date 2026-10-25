@@ -1017,3 +1017,16 @@ fn should_offer_the_registered_drives_in_the_wizard() {
         vec![blue_stick]
     );
 }
+
+#[test]
+fn should_show_the_texts_in_the_chosen_language() {
+    let mut view_model = showing(Vec::new());
+
+    view_model.choose_language(Some(LanguageView::German));
+
+    assert_eq!(view_model.localization.language(), LanguageView::German);
+    assert_eq!(
+        view_model.localization.text("plan-backup-now"),
+        "Jetzt sichern"
+    );
+}

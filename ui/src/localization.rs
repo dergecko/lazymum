@@ -5,6 +5,7 @@ use fluent_bundle::{FluentArgs, FluentBundle, FluentResource, FluentValue};
 use unic_langid::LanguageIdentifier;
 
 const ENGLISH: &str = include_str!("../locales/en.ftl");
+const GERMAN: &str = include_str!("../locales/de.ftl");
 
 /// The texts of one language.
 pub struct Localization {
@@ -31,7 +32,8 @@ impl Localization {
     /// Loads the texts of `language`.
     pub fn new(language: LanguageView) -> Self {
         let (code, source) = match language {
-            LanguageView::English | LanguageView::German => ("en", ENGLISH),
+            LanguageView::English => ("en", ENGLISH),
+            LanguageView::German => ("de", GERMAN),
         };
         let identifier: LanguageIdentifier = code.parse().expect("the language codes are valid");
         let mut bundle = FluentBundle::new(vec![identifier]);
@@ -114,6 +116,60 @@ mod tests {
             && text
                 .chars()
                 .all(|character| character.is_ascii_lowercase() || character == '-')
+    }
+
+    /// The arguments each message uses, by key, read from a translation file.
+    fn messages(source: &str) -> std::collections::BTreeMap<String, BTreeSet<String>> {
+        let mut messages = std::collections::BTreeMap::new();
+        let mut current: Option<String> = None;
+        for line in source.lines() {
+            if let Some((key, _)) = line.split_once(" =")
+                && looks_like_a_key(key)
+            {
+                current = Some(key.to_string());
+                messages.insert(key.to_string(), BTreeSet::new());
+            } else if line.is_empty() || line.starts_with('#') {
+                current = None;
+            }
+            if let Some(key) = &current {
+                let arguments = line.split('$').skip(1).map(|rest| {
+                    rest.chars()
+                        .take_while(|character| {
+                            character.is_ascii_alphanumeric() || *character == '_'
+                        })
+                        .collect::<String>()
+                });
+                messages.get_mut(key).unwrap().extend(arguments);
+            }
+        }
+        messages
+    }
+
+    #[test]
+    fn should_translate_every_message_with_the_same_arguments() {
+        let english = messages(ENGLISH);
+        let german = messages(GERMAN);
+
+        assert_eq!(
+            english.keys().collect::<Vec<_>>(),
+            german.keys().collect::<Vec<_>>(),
+            "both languages have the same keys"
+        );
+        for (key, arguments) in &english {
+            assert_eq!(&german[key], arguments, "arguments of {key}");
+        }
+    }
+
+    #[test]
+    fn should_show_texts_in_the_chosen_language() {
+        let german = Localization::new(LanguageView::German);
+
+        assert_eq!(german.language(), LanguageView::German);
+        assert_eq!(german.text("plan-backup-now"), "Jetzt sichern");
+        assert_eq!(
+            german.text_with("failed-files-more", &[("count", 1.into())]),
+            "und 1 weitere Datei"
+        );
     }
 
     #[test]

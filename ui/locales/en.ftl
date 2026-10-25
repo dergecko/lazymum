@@ -79,6 +79,8 @@ failed-files-more = { $count ->
 ## Sizes, durations and times
 
 size-bytes = { $count } bytes
+# Separates the whole from the fractional part in sizes like 1.5 GB.
+decimal-separator = .
 remaining-under-a-minute = less than a minute
 remaining-minutes = { $count ->
     [one] about 1 minute

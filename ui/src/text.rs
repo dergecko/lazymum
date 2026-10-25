@@ -270,7 +270,8 @@ pub fn size(bytes: u64, localization: &Localization) -> String {
         value /= 1000.0;
         unit += 1;
     }
-    format!("{value:.1} {}", UNITS[unit])
+    let number = format!("{value:.1}").replace('.', &localization.text("decimal-separator"));
+    format!("{number} {}", UNITS[unit])
 }
 
 /// A rough duration like `about 3 minutes`, for estimated times.
@@ -392,6 +393,18 @@ mod tests {
     #[test_case(statistics(0, 0, 0), "no changes" ; "nothing changed")]
     fn should_list_only_the_files_that_changed(statistics: StatisticsView, expected: &str) {
         assert_eq!(statistics.describe(&english()), expected);
+    }
+
+    #[test]
+    fn should_write_sizes_and_dates_the_way_the_language_does() {
+        let german = Localization::new(api::views::LanguageView::German);
+        let moment: Timestamp = "2026-05-10T09:30:00Z".parse().unwrap();
+
+        assert_eq!(size(1_500_000_000, &german), "1,5 GB");
+        assert_eq!(
+            moment_in(moment, &TimeZone::UTC, &german),
+            "10.05.2026 09:30"
+        );
     }
 
     #[test]
