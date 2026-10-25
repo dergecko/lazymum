@@ -105,6 +105,11 @@ impl RunOutcome {
         }
     }
 
+    /// Whether the run completed a snapshot, even with some files missing.
+    pub fn completes_snapshot(&self) -> bool {
+        matches!(self, Self::Success | Self::PartialFailure { .. })
+    }
+
     /// Whether the run left an unfinished snapshot that the next run resumes.
     pub fn leaves_resumable_snapshot(&self) -> bool {
         matches!(
@@ -195,6 +200,15 @@ impl ExecutionRecord {
                 statistics: RunStatistics::default(),
             }),
         }
+    }
+
+    /// Whether the plan's schedule counts from this run.
+    ///
+    /// Any completed backup counts, so a manual one restarts an interval. Any scheduled attempt counts,
+    /// so a failing destination is retried at the next slot instead of right away.
+    pub fn counts_for_schedule(&self) -> bool {
+        self.trigger == RunTrigger::Schedule
+            || self.outcome().is_some_and(RunOutcome::completes_snapshot)
     }
 
     /// Records how the run ended.
@@ -405,5 +419,56 @@ mod tests {
     #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
     fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
         assert_eq!(outcome.leaves_resumable_snapshot(), expected);
+    }
+
+    fn finished_record(trigger: RunTrigger, outcome: RunOutcome) -> ExecutionRecord {
+        let mut record = ExecutionRecord {
+            trigger,
+            ..running_record()
+        };
+        record
+            .finish(outcome, RunStatistics::default(), at_second(1))
+            .unwrap();
+        record
+    }
+
+    #[test_case(RunTrigger::Manual, RunOutcome::Success, true ; "a manual backup that succeeded")]
+    #[test_case(RunTrigger::UsbDrive, RunOutcome::PartialFailure { failed_files: vec![failed_file("mail.pst")] }, true ; "a backup with some files missing")]
+    #[test_case(RunTrigger::Schedule, RunOutcome::Failed(FailureReason::DestinationUnreachable), true ; "a scheduled attempt that failed")]
+    #[test_case(RunTrigger::Schedule, RunOutcome::Stopped, true ; "a scheduled attempt that was stopped")]
+    #[test_case(RunTrigger::Manual, RunOutcome::Failed(FailureReason::DestinationUnreachable), false ; "a manual attempt that failed")]
+    #[test_case(RunTrigger::Manual, RunOutcome::Stopped, false ; "a manual attempt that was stopped")]
+    fn should_tell_whether_the_schedule_counts_from_a_run(
+        trigger: RunTrigger,
+        outcome: RunOutcome,
+        expected: bool,
+    ) {
+        assert_eq!(
+            finished_record(trigger, outcome).counts_for_schedule(),
+            expected
+        );
+    }
+
+    #[test]
+    fn should_count_a_skipped_scheduled_run_for_the_schedule() {
+        let skipped = ExecutionRecord::skipped(
+            ExecutionRecordId::from_uuid(Uuid::nil()),
+            BackupPlanId::from_uuid(Uuid::nil()),
+            RunTrigger::Schedule,
+            at_second(0),
+            SkipReason::AlreadyRunning,
+        );
+
+        assert!(skipped.counts_for_schedule());
+    }
+
+    #[test]
+    fn should_count_a_scheduled_run_while_it_is_still_running() {
+        let running = ExecutionRecord {
+            trigger: RunTrigger::Schedule,
+            ..running_record()
+        };
+
+        assert!(running.counts_for_schedule());
     }
 }
