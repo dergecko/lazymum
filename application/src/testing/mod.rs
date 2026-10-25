@@ -9,3 +9,4 @@ pub mod in_memory_repository;
 pub mod paths;
 pub mod repository_contract;
 pub mod sequential_id_generator;
+pub mod stored_plan;

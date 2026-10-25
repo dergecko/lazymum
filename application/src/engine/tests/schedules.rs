@@ -1,19 +1,11 @@
 //! Plans started by their schedule, missed runs caught up and slots skipped while running.
 
-use std::num::NonZeroU8;
 use std::sync::Mutex;
 
 use api::views::{OutcomeView, SkipReasonView, TimeOfDayView, TriggerView};
-use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::retention_policy::RetentionPolicy;
+use domain::configuration::destination_group::Destination;
 use domain::configuration::schedule::Schedule;
-use domain::configuration::source_group::SourceGroup;
-use domain::ids::{
-    BackupPlanId as DomainBackupPlanId, DestinationGroupId as DomainDestinationGroupId,
-    ExecutionRecordId, SourceGroupId as DomainSourceGroupId,
-};
-use domain::name::Name;
+use domain::ids::{BackupPlanId as DomainBackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{ExecutionRecord, RunOutcome, RunStatistics, RunTrigger};
 use jiff::SignedDuration;
 use jiff::civil::time;
@@ -21,6 +13,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::ports::repository::Repository;
+use crate::testing::stored_plan::StoredPlan;
 
 /// The fixture starts at 10:00, so the next 08:00 is 22 hours away.
 const UNTIL_TOMORROW_AT_EIGHT: SignedDuration = SignedDuration::from_hours(22);
@@ -56,37 +49,12 @@ async fn store_scheduled_run(ports: &InMemoryPorts, plan_id: BackupPlanId, start
 
 /// Stores a plan running daily at 08:00 directly, as an earlier session left it.
 async fn store_daily_plan(ports: &InMemoryPorts) -> BackupPlanId {
-    let source_group = SourceGroup::new(
-        DomainSourceGroupId::from_uuid(Uuid::from_u128(100)),
-        Name::new("Home").unwrap(),
-        vec![absolute_path("/home/anna")],
-    )
-    .unwrap();
-    let destination_group = DestinationGroup::new(
-        DomainDestinationGroupId::from_uuid(Uuid::from_u128(200)),
-        Name::new("NAS").unwrap(),
-        vec![Destination::LocalFolder {
-            path: absolute_path("/mnt/nas"),
-        }],
-    )
-    .unwrap();
-    let plan = BackupPlan::new(
-        DomainBackupPlanId::from_uuid(Uuid::from_u128(300)),
-        Name::new("Daily").unwrap(),
-        source_group.id(),
-        destination_group.id(),
-        Some(Schedule::Daily {
+    let plan = StoredPlan::default()
+        .scheduled(Some(Schedule::Daily {
             time_of_day: time(8, 0, 0, 0),
-        }),
-        RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
-    );
-    ports.source_groups.save(&source_group).await.unwrap();
-    ports
-        .destination_groups
-        .save(&destination_group)
-        .await
-        .unwrap();
-    ports.plans.save(&plan).await.unwrap();
+        }))
+        .store(ports)
+        .await;
     BackupPlanId(plan.id().as_uuid())
 }
 

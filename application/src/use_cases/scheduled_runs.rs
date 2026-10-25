@@ -123,10 +123,8 @@ mod tests {
 
     use domain::configuration::backup_plan::BackupPlan;
     use domain::configuration::destination_group::Destination;
-    use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::Schedule;
-    use domain::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
-    use domain::name::Name;
+    use domain::ids::ExecutionRecordId;
     use domain::run::execution_record::{
         ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger, SkipReason,
     };
@@ -137,6 +135,7 @@ mod tests {
     use super::*;
     use crate::testing::in_memory_ports::InMemoryPorts;
     use crate::testing::paths::absolute_path;
+    use crate::testing::stored_plan::StoredPlan;
 
     const NOW: &str = "2026-05-12T10:00[Europe/Berlin]";
 
@@ -178,16 +177,11 @@ mod tests {
         }
 
         async fn store_plan(&self, number: u128, schedule: Option<Schedule>) -> BackupPlan {
-            let plan = BackupPlan::new(
-                plan_id(number),
-                Name::new(&format!("Plan {number}")).unwrap(),
-                SourceGroupId::from_uuid(Uuid::from_u128(100)),
-                DestinationGroupId::from_uuid(Uuid::from_u128(200)),
-                schedule,
-                RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
-            );
-            self.ports.plans.save(&plan).await.unwrap();
-            plan
+            StoredPlan::default()
+                .numbered(number)
+                .scheduled(schedule)
+                .store(&self.ports)
+                .await
         }
 
         async fn store_run(&self, trigger: RunTrigger, started_at: &str, outcome: RunOutcome) {

@@ -1,13 +1,8 @@
-use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::retention_policy::RetentionPolicy;
-use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId};
-use domain::name::Name;
+use domain::configuration::destination_group::Destination;
+use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
@@ -23,6 +18,7 @@ use crate::ports::file_system::FileSystem;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second};
+use crate::testing::stored_plan::StoredPlan;
 use crate::use_cases::EntityKind;
 
 /// Name of the first snapshot, taken at the fixture's start time.
@@ -60,42 +56,13 @@ impl Fixture {
         destination_folders: &[&str],
         versions_to_keep: u8,
     ) -> BackupPlanId {
-        let source_group = SourceGroup::new(
-            SourceGroupId::from_uuid(Uuid::from_u128(100)),
-            Name::new("Home").unwrap(),
-            source_folders
-                .iter()
-                .map(|path| absolute_path(path))
-                .collect(),
-        )
-        .unwrap();
-        let destination_group = DestinationGroup::new(
-            DestinationGroupId::from_uuid(Uuid::from_u128(200)),
-            Name::new("Backups").unwrap(),
-            destination_folders
-                .iter()
-                .map(|path| Destination::LocalFolder {
-                    path: absolute_path(path),
-                })
-                .collect(),
-        )
-        .unwrap();
-        let plan = BackupPlan::new(
-            BackupPlanId::from_uuid(Uuid::from_u128(300)),
-            Name::new("Daily").unwrap(),
-            source_group.id(),
-            destination_group.id(),
-            None,
-            RetentionPolicy::new(NonZeroU8::new(versions_to_keep).unwrap()),
-        );
-        self.ports.source_groups.save(&source_group).await.unwrap();
-        self.ports
-            .destination_groups
-            .save(&destination_group)
+        StoredPlan::default()
+            .backing_up(source_folders)
+            .to(destination_folders)
+            .keeping(versions_to_keep)
+            .store(&self.ports)
             .await
-            .unwrap();
-        self.ports.plans.save(&plan).await.unwrap();
-        plan.id()
+            .id()
     }
 
     fn add_source_file(&self, path: &str, contents: &[u8], modified_second: i64) {
