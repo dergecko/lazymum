@@ -11,7 +11,7 @@ use domain::snapshot::snapshot_folder::{
     SnapshotFolder, classify_snapshot_folders, folders_to_prune, plan_folder,
 };
 
-use super::{BackupRun, Target};
+use super::{BackupFolder, BackupRun, Target};
 use crate::ports::Ports;
 use crate::ports::file_system::FileSystem;
 
@@ -135,6 +135,37 @@ impl<P: Ports> BackupRun<P> {
         for folder in folders.resumable.iter().chain(&folders.stale) {
             self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name()))
                 .await;
+        }
+    }
+
+    /// The plan's newest finished snapshot on the destination.
+    pub(super) async fn backup_folder_on(
+        &self,
+        plan_id: BackupPlanId,
+        destination: &Destination,
+    ) -> BackupFolder {
+        let Some(root) = self.reachable_root(destination).await else {
+            return BackupFolder {
+                destination: destination.clone(),
+                is_reachable: false,
+                latest_snapshot: None,
+            };
+        };
+        let plan_folder = plan_folder(&root, plan_id);
+        let names = self
+            .ports
+            .file_system()
+            .list_directory_names(&plan_folder)
+            .await
+            .unwrap_or_default();
+        let latest_snapshot = classify_snapshot_folders(names)
+            .finished
+            .last()
+            .map(|snapshot| plan_folder.join(&snapshot.finished_name()));
+        BackupFolder {
+            destination: destination.clone(),
+            is_reachable: true,
+            latest_snapshot,
         }
     }
 

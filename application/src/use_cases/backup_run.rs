@@ -7,6 +7,7 @@ mod source_scan;
 
 use std::sync::Arc;
 
+use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
@@ -54,6 +55,17 @@ pub struct RunProgress {
     pub destination: Destination,
     /// How far the snapshot on this destination is.
     pub progress: Progress,
+}
+
+/// Where a destination keeps a plan's backups, for opening them in a file manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupFolder {
+    /// The destination.
+    pub destination: Destination,
+    /// Whether the destination is available right now.
+    pub is_reachable: bool,
+    /// The newest finished snapshot on the destination.
+    pub latest_snapshot: Option<AbsolutePath>,
 }
 
 /// Reasons a run could not even start.
@@ -129,6 +141,19 @@ impl<P: Ports> BackupRun<P> {
                 .await;
         }
         Ok(())
+    }
+
+    /// The newest finished snapshot of the plan on each destination. Unlike a run, it deletes nothing.
+    pub async fn backup_folders(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<Vec<BackupFolder>, BackupRunError> {
+        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let mut folders = Vec::new();
+        for destination in destination_group.destinations() {
+            folders.push(self.backup_folder_on(plan.id(), destination).await);
+        }
+        Ok(folders)
     }
 
     async fn load_plan(
