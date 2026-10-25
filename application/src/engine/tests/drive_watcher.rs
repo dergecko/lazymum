@@ -136,7 +136,8 @@ async fn should_report_a_plan_ready_instead_when_it_asks_first() {
 
     assert!(events.contains(&Event::PlanReady {
         plan_id,
-        device_id: device_id()
+        device_id: device_id(),
+        drive_label: "Blue stick".to_string(),
     }));
     assert_eq!(fixture.history(plan_id).await, Vec::new());
 }

@@ -356,6 +356,8 @@ pub enum Event {
         plan_id: BackupPlanId,
         /// The drive.
         device_id: DeviceId,
+        /// The drive's name, e.g. "Blue stick".
+        drive_label: String,
     },
     /// A registered drive was unplugged.
     DriveDisconnected {
@@ -553,6 +555,7 @@ mod tests {
         assert_round_trips(Event::PlanReady {
             plan_id: plan_id(),
             device_id: DeviceId(Uuid::from_u128(7)),
+            drive_label: "Blue stick".to_string(),
         });
         assert_round_trips(Event::DriveDisconnected {
             device_id: DeviceId(Uuid::from_u128(7)),

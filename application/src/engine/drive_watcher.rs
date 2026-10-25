@@ -20,6 +20,7 @@ use super::{Engine, Request};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
 use crate::ports::mounted_volumes::MountedVolumes;
+use crate::ports::repository::Repository;
 use crate::use_cases::backup_run::RunScope;
 use crate::use_cases::drives::{Drives, Recognition};
 
@@ -206,11 +207,20 @@ impl<P: Ports> Engine<P> {
         unplugged: Vec<DeviceId>,
     ) {
         for device_id in plugged_in {
-            // Plans that can't be read now wait for the drive to be plugged in again.
+            // Plans or drives that can't be read now wait for the drive to be plugged in again.
             let plans = self
                 .drives
                 .plans_backing_up_to(device_id)
                 .await
+                .unwrap_or_default();
+            let drive_label = self
+                .ports
+                .usb_devices()
+                .find(device_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|device| device.label().as_str().to_string())
                 .unwrap_or_default();
             for plan in plans {
                 match plan.usb_trigger_mode {
@@ -227,6 +237,7 @@ impl<P: Ports> Engine<P> {
                     UsbTriggerMode::AskFirst => self.publish(Event::PlanReady {
                         plan_id: plan.plan_id.to_view(),
                         device_id: device_id.to_view(),
+                        drive_label: drive_label.clone(),
                     }),
                 }
             }
