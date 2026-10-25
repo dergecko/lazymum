@@ -199,3 +199,34 @@ async fn should_mark_runs_left_open_by_an_earlier_session_as_interrupted() {
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].outcome, Some(OutcomeView::Interrupted));
 }
+
+#[tokio::test]
+async fn should_store_preferences_and_announce_them() {
+    let mut fixture = Fixture::new();
+    let german = api::views::PreferencesView {
+        language: Some(api::views::LanguageView::German),
+    };
+    assert_eq!(
+        fixture.query(Query::GetPreferences).await,
+        QueryResult::Preferences(api::views::PreferencesView::default())
+    );
+
+    let result = fixture
+        .command(Command::SetPreferences {
+            preferences: german.clone(),
+        })
+        .await;
+
+    assert_eq!(result, Ok(CommandAccepted::Done));
+    assert_eq!(
+        fixture.query(Query::GetPreferences).await,
+        QueryResult::Preferences(german.clone())
+    );
+    assert!(
+        fixture
+            .published_events()
+            .contains(&Event::PreferencesChanged {
+                preferences: german
+            })
+    );
+}

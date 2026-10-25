@@ -4,6 +4,7 @@
 
 mod configuration;
 mod history;
+mod preferences;
 mod rejection;
 mod schedule;
 

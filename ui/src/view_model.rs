@@ -7,7 +7,9 @@ use api::ids::{BackupPlanId, DeviceId};
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
-use api::views::{HistoryEntryView, NewestSnapshotView, PlanView, ProgressView};
+use api::views::{
+    HistoryEntryView, LanguageView, NewestSnapshotView, PlanView, PreferencesView, ProgressView,
+};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::drives::DrivesScreen;
@@ -128,6 +130,8 @@ enum Pending {
     ConnectedDrives,
     RegisterDrive,
     RegisteredDrives,
+    Preferences,
+    SetPreferences,
 }
 
 /// The state behind every screen.
@@ -144,6 +148,8 @@ pub struct ViewModel {
     pub history: Option<History>,
     /// The drives screen, while it is open.
     pub drives: Option<DrivesScreen>,
+    /// What the user chose for lazymum itself.
+    pub preferences: PreferencesView,
     /// A folder to show in the system file manager, taken by the app.
     folder_to_open: Option<PathBuf>,
     /// A folder the system file manager couldn't show, until the user dismisses it.
@@ -154,7 +160,10 @@ impl ViewModel {
     /// An empty view model and the requests that fill it.
     pub fn start() -> (Self, Vec<Outgoing>) {
         let mut view_model = Self::default();
-        let outgoing = vec![view_model.ask(Query::ListPlans, Pending::ListPlans)];
+        let outgoing = vec![
+            view_model.ask(Query::ListPlans, Pending::ListPlans),
+            view_model.ask(Query::GetPreferences, Pending::Preferences),
+        ];
         (view_model, outgoing)
     }
 
@@ -263,6 +272,16 @@ impl ViewModel {
         self.history = None;
     }
 
+    /// Chooses the language the window is shown in, `None` to follow the system.
+    pub fn choose_language(&mut self, language: Option<LanguageView>) -> Vec<Outgoing> {
+        let preferences = PreferencesView { language };
+        self.preferences = preferences.clone();
+        vec![self.command(
+            Command::SetPreferences { preferences },
+            Pending::SetPreferences,
+        )]
+    }
+
     /// Opens the drives screen and asks for the drives plugged in right now.
     pub fn open_drives(&mut self) -> Vec<Outgoing> {
         self.drives = Some(DrivesScreen::default());
@@ -365,6 +384,10 @@ impl ViewModel {
                         }
                     }
                 }
+                Vec::new()
+            }
+            (Some(Pending::Preferences), QueryResult::Preferences(preferences)) => {
+                self.preferences = preferences;
                 Vec::new()
             }
             (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
@@ -513,6 +536,7 @@ impl ViewModel {
                 }
             }
             Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
+            Event::PreferencesChanged { preferences } => self.preferences = preferences,
         }
         Vec::new()
     }

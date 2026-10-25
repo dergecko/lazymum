@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
 use crate::views::{
     ConnectedDriveView, DestinationGroupView, DestinationView, FileProblemView, HistoryEntryView,
-    NewPlanView, NewestSnapshotView, PlanSettingsView, PlanView, ProgressView, SourceGroupView,
-    UsbDeviceView,
+    NewPlanView, NewestSnapshotView, PlanSettingsView, PlanView, PreferencesView, ProgressView,
+    SourceGroupView, UsbDeviceView,
 };
 
 /// A change the user asks for.
@@ -99,6 +99,11 @@ pub enum Command {
     DiscardUnfinishedBackup {
         /// The plan to start over.
         plan_id: BackupPlanId,
+    },
+    /// Replaces the user's preferences.
+    SetPreferences {
+        /// The new preferences.
+        preferences: PreferencesView,
     },
     /// Marks the drive mounted at `mount_path` as a backup destination, or renames it if it is one.
     RegisterUsbDrive {
@@ -282,6 +287,8 @@ pub enum Query {
     ListConnectedDrives,
     /// All registered drives, plugged in or not, sorted by name.
     ListRegisteredDrives,
+    /// The user's preferences.
+    GetPreferences,
 }
 
 /// The engine's answer to a [`Query`].
@@ -301,6 +308,8 @@ pub enum QueryResult {
     ConnectedDrives(Vec<ConnectedDriveView>),
     /// Answer to [`Query::ListRegisteredDrives`].
     RegisteredDrives(Vec<UsbDeviceView>),
+    /// Answer to [`Query::GetPreferences`].
+    Preferences(PreferencesView),
     /// The query could not be answered.
     Failed {
         /// Why.
@@ -366,6 +375,11 @@ pub enum Event {
     },
     /// Drives were plugged in or unplugged, registered or not.
     DrivesChanged,
+    /// The user's preferences changed.
+    PreferencesChanged {
+        /// The new preferences.
+        preferences: PreferencesView,
+    },
 }
 
 #[cfg(test)]
@@ -380,8 +394,8 @@ mod tests {
     use crate::ids::{DeviceId, ExecutionRecordId};
     use crate::views::{
         CannotStoreReasonView, DestinationCapabilitiesView, FailedFileView, FailureView,
-        OutcomeView, ScheduleView, StatisticsView, TimeOfDayView, TriggerView, UsbTriggerModeView,
-        WeekdayView,
+        LanguageView, OutcomeView, ScheduleView, StatisticsView, TimeOfDayView, TriggerView,
+        UsbTriggerModeView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -561,6 +575,16 @@ mod tests {
             device_id: DeviceId(Uuid::from_u128(7)),
         });
         assert_round_trips(Event::DrivesChanged);
+        let preferences = PreferencesView {
+            language: Some(LanguageView::German),
+        };
+        assert_round_trips(Event::PreferencesChanged {
+            preferences: preferences.clone(),
+        });
+        assert_round_trips(Command::SetPreferences {
+            preferences: preferences.clone(),
+        });
+        assert_round_trips(QueryResult::Preferences(preferences));
         assert_round_trips(Event::BackupProgress {
             plan_id: plan_id(),
             destination: DestinationView::LocalFolder {

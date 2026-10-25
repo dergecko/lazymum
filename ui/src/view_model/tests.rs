@@ -1,7 +1,7 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
 use api::views::{
-    ConnectedDriveView, DestinationView, OutcomeView, PlanSettingsView, TriggerView, UsbDeviceView,
-    UsbTriggerModeView,
+    ConnectedDriveView, DestinationView, LanguageView, OutcomeView, PlanSettingsView,
+    PreferencesView, TriggerView, UsbDeviceView, UsbTriggerModeView,
 };
 use test_case::test_case;
 use uuid::Uuid;
@@ -80,10 +80,21 @@ fn queries(outgoing: &[Outgoing]) -> Vec<Query> {
 }
 
 /// A view model showing the given plans, each with the given latest entry.
+/// The request id of the query among `outgoing`, panicking if it isn't there.
+fn request_for(outgoing: &[Outgoing], wanted: &Query) -> RequestId {
+    outgoing
+        .iter()
+        .find_map(|message| match message {
+            Outgoing::Query { request_id, query } if query == wanted => Some(*request_id),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no {wanted:?} among {outgoing:?}"))
+}
+
 fn showing(plans: Vec<(PlanView, Option<HistoryEntryView>)>) -> ViewModel {
     let (mut view_model, outgoing) = ViewModel::start();
     let follow_ups = view_model.receive(Incoming::QueryAnswered {
-        request_id: single_request(&outgoing),
+        request_id: request_for(&outgoing, &Query::ListPlans),
         result: QueryResult::Plans(plans.iter().map(|(plan, _)| plan.clone()).collect()),
     });
     for (message, (_, latest_entry)) in follow_ups.iter().zip(&plans) {
@@ -109,10 +120,51 @@ fn event(view_model: &mut ViewModel, event: Event) {
 }
 
 #[test]
-fn should_ask_for_the_plans_when_starting() {
+fn should_ask_for_the_plans_and_the_preferences_when_starting() {
     let (_, outgoing) = ViewModel::start();
 
-    assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::ListPlans, Query::GetPreferences]
+    );
+}
+
+#[test]
+fn should_follow_the_stored_and_changed_preferences() {
+    let (mut view_model, outgoing) = ViewModel::start();
+    let german = PreferencesView {
+        language: Some(LanguageView::German),
+    };
+
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &Query::GetPreferences),
+        result: QueryResult::Preferences(german.clone()),
+    });
+    assert_eq!(view_model.preferences, german);
+
+    event(
+        &mut view_model,
+        Event::PreferencesChanged {
+            preferences: PreferencesView::default(),
+        },
+    );
+    assert_eq!(view_model.preferences, PreferencesView::default());
+}
+
+#[test]
+fn should_send_a_chosen_language_and_show_it_at_once() {
+    let mut view_model = showing(Vec::new());
+
+    let outgoing = view_model.choose_language(Some(LanguageView::German));
+
+    let german = PreferencesView {
+        language: Some(LanguageView::German),
+    };
+    assert_eq!(view_model.preferences, german);
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::SetPreferences { preferences }, .. }] if *preferences == german
+    ));
 }
 
 #[test]
@@ -120,7 +172,7 @@ fn should_show_the_plans_and_ask_for_each_latest_history_entry() {
     let (mut view_model, outgoing) = ViewModel::start();
 
     let follow_ups = view_model.receive(Incoming::QueryAnswered {
-        request_id: single_request(&outgoing),
+        request_id: request_for(&outgoing, &Query::ListPlans),
         result: QueryResult::Plans(vec![plan(1, "Daily"), plan(2, "Weekly")]),
     });
 

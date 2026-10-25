@@ -305,6 +305,22 @@ pub struct HistoryEntryView {
     pub leaves_resumable_snapshot: bool,
 }
 
+/// A language the window can be shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LanguageView {
+    /// English.
+    English,
+    /// German.
+    German,
+}
+
+/// What the user chose for lazymum itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreferencesView {
+    /// The chosen language. `None` follows the system's language.
+    pub language: Option<LanguageView>,
+}
+
 /// A registered USB drive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsbDeviceView {

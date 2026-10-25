@@ -6,6 +6,7 @@ use domain::run::execution_record::RunTrigger;
 use super::Engine;
 use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 use crate::ports::Ports;
+use crate::ports::preferences_repository::PreferencesRepository;
 use crate::use_cases::backup_run::RunScope;
 use crate::use_cases::configuration::ConfigurationError;
 
@@ -114,6 +115,15 @@ impl<P: Ports> Engine<P> {
             Command::DiscardUnfinishedBackup { plan_id } => {
                 self.discard_unfinished_snapshots(plan_id.into_domain())
                     .await
+            }
+            Command::SetPreferences { preferences } => {
+                self.ports
+                    .preferences()
+                    .save(&preferences.clone().into_domain())
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                self.publish(Event::PreferencesChanged { preferences });
+                Ok(CommandAccepted::Done)
             }
             Command::RegisterUsbDrive { mount_path, label } => {
                 let device_id = self

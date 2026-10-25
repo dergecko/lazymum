@@ -9,6 +9,7 @@ use super::Engine;
 use super::conversion::{IntoDomain, IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::history_repository::{HistoryRepository, Page};
+use crate::ports::preferences_repository::PreferencesRepository;
 use crate::ports::repository::Repository;
 
 impl<P: Ports> Engine<P> {
@@ -95,6 +96,15 @@ impl<P: Ports> Engine<P> {
                     .await
                     .map_err(IntoRejection::into_rejection)?;
                 QueryResult::ConnectedDrives(drives.to_view())
+            }
+            Query::GetPreferences => {
+                let preferences = self
+                    .ports
+                    .preferences()
+                    .load()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::Preferences(preferences.to_view())
             }
             Query::ListRegisteredDrives => {
                 let mut drives = self
