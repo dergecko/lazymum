@@ -5,6 +5,7 @@ pub mod ui_connection;
 
 use application::ports::Ports;
 use infrastructure::file_system::LocalFileSystem;
+use infrastructure::mounted_volumes::SystemMountedVolumes;
 use infrastructure::sqlite::SqliteDatabase;
 use infrastructure::system::{SystemClock, UuidGenerator};
 
@@ -15,6 +16,7 @@ pub struct LocalPorts {
     file_system: LocalFileSystem,
     clock: SystemClock,
     id_generator: UuidGenerator,
+    mounted_volumes: SystemMountedVolumes,
 }
 
 impl LocalPorts {
@@ -25,6 +27,7 @@ impl LocalPorts {
             file_system: LocalFileSystem,
             clock: SystemClock,
             id_generator: UuidGenerator,
+            mounted_volumes: SystemMountedVolumes,
         }
     }
 }
@@ -33,10 +36,12 @@ impl Ports for LocalPorts {
     type SourceGroups = SqliteDatabase;
     type DestinationGroups = SqliteDatabase;
     type Plans = SqliteDatabase;
+    type UsbDevices = SqliteDatabase;
     type History = SqliteDatabase;
     type FileSystem = LocalFileSystem;
     type Clock = SystemClock;
     type IdGenerator = UuidGenerator;
+    type MountedVolumes = SystemMountedVolumes;
 
     fn source_groups(&self) -> &SqliteDatabase {
         &self.database
@@ -47,6 +52,10 @@ impl Ports for LocalPorts {
     }
 
     fn plans(&self) -> &SqliteDatabase {
+        &self.database
+    }
+
+    fn usb_devices(&self) -> &SqliteDatabase {
         &self.database
     }
 
@@ -64,5 +73,9 @@ impl Ports for LocalPorts {
 
     fn id_generator(&self) -> &UuidGenerator {
         &self.id_generator
+    }
+
+    fn mounted_volumes(&self) -> &SystemMountedVolumes {
+        &self.mounted_volumes
     }
 }

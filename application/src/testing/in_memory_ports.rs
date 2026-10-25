@@ -3,12 +3,14 @@
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::source_group::SourceGroup;
+use domain::configuration::usb_device::UsbDevice;
 use domain::run::execution_record::ExecutionRecord;
 use jiff::Zoned;
 
 use crate::ports::Ports;
 use crate::testing::fixed_clock::FixedClock;
 use crate::testing::in_memory_file_system::InMemoryFileSystem;
+use crate::testing::in_memory_mounted_volumes::InMemoryMountedVolumes;
 use crate::testing::in_memory_repository::InMemoryRepository;
 use crate::testing::sequential_id_generator::SequentialIdGenerator;
 
@@ -21,6 +23,8 @@ pub struct InMemoryPorts {
     pub destination_groups: InMemoryRepository<DestinationGroup>,
     /// Stored plans.
     pub plans: InMemoryRepository<BackupPlan>,
+    /// Registered USB drives.
+    pub usb_devices: InMemoryRepository<UsbDevice>,
     /// Stored history.
     pub history: InMemoryRepository<ExecutionRecord>,
     /// Files and folders.
@@ -29,6 +33,8 @@ pub struct InMemoryPorts {
     pub clock: FixedClock,
     /// Ids 1, 2, 3 and so on.
     pub id_generator: SequentialIdGenerator,
+    /// Drives the test mounts and unmounts.
+    pub mounted_volumes: InMemoryMountedVolumes,
 }
 
 impl InMemoryPorts {
@@ -38,10 +44,12 @@ impl InMemoryPorts {
             source_groups: InMemoryRepository::default(),
             destination_groups: InMemoryRepository::default(),
             plans: InMemoryRepository::default(),
+            usb_devices: InMemoryRepository::default(),
             history: InMemoryRepository::default(),
             file_system: InMemoryFileSystem::default(),
             clock: FixedClock::new(now),
             id_generator: SequentialIdGenerator::default(),
+            mounted_volumes: InMemoryMountedVolumes::default(),
         }
     }
 }
@@ -50,10 +58,12 @@ impl Ports for InMemoryPorts {
     type SourceGroups = InMemoryRepository<SourceGroup>;
     type DestinationGroups = InMemoryRepository<DestinationGroup>;
     type Plans = InMemoryRepository<BackupPlan>;
+    type UsbDevices = InMemoryRepository<UsbDevice>;
     type History = InMemoryRepository<ExecutionRecord>;
     type FileSystem = InMemoryFileSystem;
     type Clock = FixedClock;
     type IdGenerator = SequentialIdGenerator;
+    type MountedVolumes = InMemoryMountedVolumes;
 
     fn source_groups(&self) -> &Self::SourceGroups {
         &self.source_groups
@@ -65,6 +75,10 @@ impl Ports for InMemoryPorts {
 
     fn plans(&self) -> &Self::Plans {
         &self.plans
+    }
+
+    fn usb_devices(&self) -> &Self::UsbDevices {
+        &self.usb_devices
     }
 
     fn history(&self) -> &Self::History {
@@ -81,5 +95,9 @@ impl Ports for InMemoryPorts {
 
     fn id_generator(&self) -> &Self::IdGenerator {
         &self.id_generator
+    }
+
+    fn mounted_volumes(&self) -> &Self::MountedVolumes {
+        &self.mounted_volumes
     }
 }

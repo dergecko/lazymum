@@ -2020,6 +2020,7 @@ dependencies = [
  "sqlx",
  "sysinfo",
  "tempfile",
+ "test-case",
  "tokio",
  "uuid",
  "walkdir",

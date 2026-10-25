@@ -20,6 +20,7 @@ walkdir.workspace = true
 [dev-dependencies]
 application = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
+test-case.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
