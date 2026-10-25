@@ -16,18 +16,30 @@ use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 #[derive(Debug)]
 pub struct InMemoryRepository<T: Aggregate> {
     aggregates: Mutex<BTreeMap<T::Id, T>>,
+    next_save_error: Mutex<Option<RepositoryError>>,
 }
 
 impl<T: Aggregate> Default for InMemoryRepository<T> {
     fn default() -> Self {
         Self {
             aggregates: Mutex::new(BTreeMap::new()),
+            next_save_error: Mutex::new(None),
         }
+    }
+}
+
+impl<T: Aggregate> InMemoryRepository<T> {
+    /// Makes the next save fail with `error` without storing anything, e.g. to test a rollback.
+    pub fn fail_next_save(&self, error: RepositoryError) {
+        *self.next_save_error.lock().unwrap() = Some(error);
     }
 }
 
 impl<T: Aggregate> Repository<T> for InMemoryRepository<T> {
     fn save(&self, aggregate: &T) -> impl Future<Output = Result<(), RepositoryError>> + Send {
+        if let Some(error) = self.next_save_error.lock().unwrap().take() {
+            return ready(Err(error));
+        }
         self.aggregates
             .lock()
             .unwrap()
@@ -142,6 +154,22 @@ mod tests {
             source_group(1, "Documents renamed"),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn should_fail_only_the_next_save_when_told_to() {
+        let repository = InMemoryRepository::default();
+        repository.fail_next_save(RepositoryError::Unavailable("disk full".to_string()));
+
+        let failed = repository.save(&source_group(1, "Documents")).await;
+        let succeeded = repository.save(&source_group(2, "Photos")).await;
+
+        assert_eq!(
+            failed,
+            Err(RepositoryError::Unavailable("disk full".to_string()))
+        );
+        assert_eq!(succeeded, Ok(()));
+        assert_eq!(repository.list().await.unwrap().len(), 1);
     }
 
     #[tokio::test]
