@@ -148,11 +148,16 @@ impl InMemoryFileSystem {
         }
     }
 
-    /// Makes walking report the file as unreadable and copying it fail, like a locked file.
+    /// Makes walking report the file as unreadable and copying or reading it fail, like a locked file.
     pub fn make_unreadable(&self, path: &AbsolutePath) {
         self.state()
             .unreadable_paths
             .insert(path.as_path().to_path_buf());
+    }
+
+    /// Makes a file readable again, like a drive that finished mounting.
+    pub fn make_readable(&self, path: &AbsolutePath) {
+        self.state().unreadable_paths.remove(path.as_path());
     }
 
     /// Sets the free space shared by all drives.
@@ -423,6 +428,9 @@ impl State {
     }
 
     fn read_text_file(&self, path: &AbsolutePath) -> Result<String, FileSystemError> {
+        if self.unreadable_paths.contains(path.as_path()) {
+            return Err(error(path.as_path(), FileSystemErrorKind::PermissionDenied));
+        }
         match self.entries.get(path.as_path()) {
             Some(Entry::File(file)) => String::from_utf8(file.contents.clone()).map_err(|_| {
                 error(

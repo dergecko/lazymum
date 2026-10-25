@@ -3,15 +3,16 @@
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::usb_device::UsbDevice;
-use domain::ids::DeviceId;
+use domain::ids::{BackupPlanId, DeviceId};
 use domain::name::Name;
 use domain::run::execution_record::FileProblem;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::usb::marker_file::{Marker, marker_file_on};
 
 use crate::ports::Ports;
-use crate::ports::file_system::FileSystem;
+use crate::ports::file_system::{FileSystem, FileSystemErrorKind};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::{MountedVolume, MountedVolumes};
 use crate::ports::repository::{Repository, RepositoryError};
@@ -27,6 +28,26 @@ pub struct ConnectedDrive {
     pub registered: Option<UsbDevice>,
     /// What it can store, `None` when it can't be written to.
     pub capabilities: Option<DestinationCapabilities>,
+}
+
+/// What a newly mounted volume turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recognition {
+    /// A registered drive.
+    Registered(DeviceId),
+    /// No registered drive, e.g. a stick without a marker or one registered elsewhere.
+    NotRegistered,
+    /// The marker couldn't be read yet, e.g. because the drive is still mounting. Worth a retry.
+    NotReadableYet,
+}
+
+/// A plan backing up to a drive, and what it does when the drive is plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanOnDrive {
+    /// The plan.
+    pub plan_id: BackupPlanId,
+    /// Start at once or ask first.
+    pub usb_trigger_mode: UsbTriggerMode,
 }
 
 /// Reasons a drive can't be registered.
@@ -137,6 +158,69 @@ impl<P: Ports> Drives<P> {
         Ok(device_id)
     }
 
+    /// Which registered drive, if any, is mounted at `mount_path`.
+    pub async fn recognize(
+        &self,
+        mount_path: &AbsolutePath,
+    ) -> Result<Recognition, RepositoryError> {
+        let contents = self
+            .ports
+            .file_system()
+            .read_text_file(&marker_file_on(mount_path))
+            .await;
+        let marker = match contents {
+            Ok(contents) => Marker::parse(&contents).ok(),
+            // Without a marker it's simply not a backup drive.
+            Err(error) if error.kind == FileSystemErrorKind::NotFound => None,
+            Err(_) => return Ok(Recognition::NotReadableYet),
+        };
+        let Some(marker) = marker else {
+            return Ok(Recognition::NotRegistered);
+        };
+        let is_registered = self
+            .ports
+            .usb_devices()
+            .find(marker.device_id)
+            .await?
+            .is_some();
+        Ok(if is_registered {
+            Recognition::Registered(marker.device_id)
+        } else {
+            Recognition::NotRegistered
+        })
+    }
+
+    /// The enabled plans with a destination on the drive, the ones a plugged-in drive concerns.
+    pub async fn plans_backing_up_to(
+        &self,
+        device_id: DeviceId,
+    ) -> Result<Vec<PlanOnDrive>, RepositoryError> {
+        let destination_groups = self.ports.destination_groups().list().await?;
+        let is_on_drive = |plan: &BackupPlan| {
+            destination_groups
+                .iter()
+                .find(|group| group.id() == plan.destination_group_id())
+                .is_some_and(|group| {
+                    group
+                        .destinations()
+                        .iter()
+                        .any(|destination| destination.is_on_drive(device_id))
+                })
+        };
+        Ok(self
+            .ports
+            .plans()
+            .list()
+            .await?
+            .iter()
+            .filter(|plan| plan.is_enabled() && is_on_drive(plan))
+            .map(|plan| PlanOnDrive {
+                plan_id: plan.id(),
+                usb_trigger_mode: plan.usb_trigger_mode(),
+            })
+            .collect())
+    }
+
     async fn mounted_volume(&self, mount_path: &AbsolutePath) -> Result<MountedVolume, DriveError> {
         self.ports
             .mounted_volumes()
@@ -168,6 +252,7 @@ mod tests {
     use crate::testing::in_memory_file_system::InMemoryFileSystem;
     use crate::testing::in_memory_ports::InMemoryPorts;
     use crate::testing::paths::{absolute_path, at_second};
+    use crate::testing::stored_plan::StoredPlan;
 
     fn fixture() -> (Arc<InMemoryPorts>, Drives<InMemoryPorts>) {
         let ports = Arc::new(InMemoryPorts::starting_at(
@@ -342,6 +427,105 @@ mod tests {
             result,
             Err(DriveError::NotMounted(absolute_path("/media/stick")))
         );
+    }
+
+    #[tokio::test]
+    async fn should_recognize_a_registered_drive_by_its_marker() {
+        let (ports, drives) = fixture();
+        mount(&ports, "/media/stick", "STICK", true);
+        mark(&ports, "/media/stick", 7);
+        ports
+            .usb_devices
+            .save(&device(7, "Blue stick"))
+            .await
+            .unwrap();
+
+        let recognition = drives.recognize(&absolute_path("/media/stick")).await;
+
+        assert_eq!(
+            recognition,
+            Ok(Recognition::Registered(DeviceId::from_uuid(
+                Uuid::from_u128(7)
+            )))
+        );
+    }
+
+    #[tokio::test]
+    async fn should_not_recognize_a_drive_without_marker_or_registration() {
+        let (ports, drives) = fixture();
+        mount(&ports, "/media/stick", "STICK", true);
+        mount(&ports, "/media/elsewhere", "OTHER", true);
+        mark(&ports, "/media/elsewhere", 8);
+
+        let without_marker = drives.recognize(&absolute_path("/media/stick")).await;
+        let registered_elsewhere = drives.recognize(&absolute_path("/media/elsewhere")).await;
+
+        assert_eq!(without_marker, Ok(Recognition::NotRegistered));
+        assert_eq!(registered_elsewhere, Ok(Recognition::NotRegistered));
+    }
+
+    #[tokio::test]
+    async fn should_ask_to_try_again_when_the_marker_can_not_be_read_yet() {
+        let (ports, drives) = fixture();
+        mount(&ports, "/media/stick", "STICK", true);
+        mark(&ports, "/media/stick", 7);
+        ports
+            .file_system
+            .make_unreadable(&absolute_path("/media/stick/.lazymum-id"));
+
+        let recognition = drives.recognize(&absolute_path("/media/stick")).await;
+
+        assert_eq!(recognition, Ok(Recognition::NotReadableYet));
+    }
+
+    #[tokio::test]
+    async fn should_find_the_enabled_plans_backing_up_to_a_drive() {
+        let (ports, drives) = fixture();
+        let mut asks_first = StoredPlan::default()
+            .numbered(1)
+            .to(&["/mnt/nas"])
+            .also_to_drive(7, None)
+            .store(&ports)
+            .await;
+        asks_first.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+        ports.plans.save(&asks_first).await.unwrap();
+
+        let plans = drives
+            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(7)))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            plans,
+            vec![PlanOnDrive {
+                plan_id: asks_first.id(),
+                usb_trigger_mode: UsbTriggerMode::AskFirst,
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn should_leave_out_disabled_plans_and_plans_on_other_destinations() {
+        let (ports, drives) = fixture();
+        let mut disabled = StoredPlan::default()
+            .numbered(1)
+            .to_drive(7, None)
+            .store(&ports)
+            .await;
+        disabled.disable();
+        ports.plans.save(&disabled).await.unwrap();
+
+        let plans = drives
+            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(8)))
+            .await
+            .unwrap();
+        let disabled_plans = drives
+            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(7)))
+            .await
+            .unwrap();
+
+        assert_eq!(plans, Vec::new());
+        assert_eq!(disabled_plans, Vec::new());
     }
 
     #[tokio::test]
