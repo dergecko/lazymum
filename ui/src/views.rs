@@ -1,6 +1,7 @@
 //! The screens. They only read the view model and report what the user did.
 
 pub(crate) mod home;
+pub(crate) mod wizard;
 
 use api::ids::BackupPlanId;
 
@@ -13,4 +14,10 @@ pub(crate) enum UserAction {
     StartOver(BackupPlanId),
     /// Closed the message about the engine's refusal.
     DismissRejection,
+    /// Opened the new-plan wizard.
+    OpenWizard,
+    /// Left the wizard without creating a plan.
+    CloseWizard,
+    /// Finished the wizard.
+    CreatePlan,
 }

@@ -34,6 +34,15 @@ impl LazymumApp {
                 self.view_model.rejection = None;
                 Vec::new()
             }
+            UserAction::OpenWizard => {
+                self.view_model.open_wizard();
+                Vec::new()
+            }
+            UserAction::CloseWizard => {
+                self.view_model.close_wizard();
+                Vec::new()
+            }
+            UserAction::CreatePlan => self.view_model.create_plan(),
         };
         self.connection.send(outgoing);
     }
@@ -49,8 +58,12 @@ impl eframe::App for LazymumApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let view_model = &mut self.view_model;
         let actions = egui::CentralPanel::default()
-            .show(ui, |ui| views::home::show(ui, &self.view_model))
+            .show(ui, |ui| match view_model.wizard.as_mut() {
+                Some(wizard) => views::wizard::show(ui, wizard),
+                None => views::home::show(ui, view_model),
+            })
             .inner;
         for action in actions {
             self.apply(action);

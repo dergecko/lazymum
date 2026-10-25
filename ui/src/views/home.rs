@@ -9,7 +9,12 @@ use crate::view_model::{PlanButton, PlanCard, ViewModel};
 /// Draws the plan list and returns what the user did.
 pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction> {
     let mut actions = Vec::new();
-    ui.heading("Backups");
+    ui.horizontal(|ui| {
+        ui.heading("Backups");
+        if ui.button("+ New backup plan").clicked() {
+            actions.push(UserAction::OpenWizard);
+        }
+    });
     if let Some(rejection) = &view_model.rejection {
         ui.horizontal(|ui| {
             ui.colored_label(ui.visuals().error_fg_color, rejection.describe());
