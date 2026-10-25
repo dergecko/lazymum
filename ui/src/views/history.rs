@@ -7,7 +7,10 @@ use jiff::Timestamp;
 
 use super::UserAction;
 use crate::history::History;
-use crate::text::{Describe, day_and_time, duration, size};
+use crate::text::{self, Describe, day_and_time, duration, size};
+
+/// Failed files listed when pointing at a partly failed run, so the list fits on the screen.
+pub(crate) const FAILED_FILES_SHOWN: usize = 20;
 
 /// Draws the history and returns what the user did.
 pub(crate) fn show(
@@ -83,7 +86,10 @@ fn show_entry(ui: &mut egui::Ui, entry: &HistoryEntryView, now: Timestamp) {
     );
     match &entry.outcome {
         Some(outcome) => {
-            ui.colored_label(outcome_color(ui, outcome), outcome.describe());
+            let result = ui.colored_label(outcome_color(ui, outcome), outcome.describe());
+            if let OutcomeView::PartialFailure { failed_files } = outcome {
+                result.on_hover_text(text::failed_files(failed_files, FAILED_FILES_SHOWN));
+            }
         }
         None => {
             ui.weak("Running");

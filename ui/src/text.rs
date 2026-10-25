@@ -2,8 +2,8 @@
 
 use api::messages::{EntityKind, RejectionReason};
 use api::views::{
-    DestinationView, FailureView, FileProblemView, OutcomeView, SkipReasonView, StatisticsView,
-    TriggerView,
+    CannotStoreReasonView, DestinationView, FailedFileView, FailureView, FileProblemView,
+    OutcomeView, SkipReasonView, StatisticsView, TriggerView,
 };
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
@@ -18,15 +18,16 @@ impl Describe for OutcomeView {
     fn describe(&self) -> String {
         match self {
             Self::Success => "Backed up".to_string(),
-            Self::PartialFailure { failed_files } => {
-                format!(
-                    "Backed up, {} files could not be copied",
-                    failed_files.len()
-                )
-            }
+            Self::PartialFailure { failed_files } => match failed_files.len() {
+                1 => "Backed up, but 1 file couldn't be copied".to_string(),
+                count => format!("Backed up, but {count} files couldn't be copied"),
+            },
             Self::Failed { reason } => format!("Failed: {}", reason.describe()),
-            Self::Stopped => "Stopped, continues where it left off".to_string(),
-            Self::Interrupted => "Interrupted, continues where it left off".to_string(),
+            Self::Stopped => "Stopped, continues where it left off next time".to_string(),
+            Self::Interrupted => {
+                "Interrupted because lazymum was closed, continues where it left off next time"
+                    .to_string()
+            }
             Self::Skipped {
                 reason: SkipReasonView::AlreadyRunning,
             } => "Skipped, it was already running".to_string(),
@@ -41,18 +42,22 @@ impl Describe for FailureView {
                 required_bytes,
                 available_bytes,
             } => format!(
-                "not enough space, needs {}, {} free",
+                "not enough space. It needs {}, but only {} are free. Free up space or use a bigger drive",
                 size(*required_bytes),
                 size(*available_bytes)
             ),
-            Self::DestinationUnreachable => "the destination is not available".to_string(),
-            Self::DeviceRemoved => "the drive was removed".to_string(),
+            Self::DestinationUnreachable => {
+                "the backup location isn't available. Check that the drive is plugged in or the network folder is connected".to_string()
+            }
+            Self::DeviceRemoved => {
+                "the drive was unplugged. Plug it in again to continue the backup".to_string()
+            }
             Self::DestinationInsideSource { destination, .. } => format!(
-                "{} lies inside a folder that is backed up",
+                "{} is inside a folder that is backed up. Choose a place outside the backed up folders",
                 destination.display()
             ),
             Self::FileSystem { path, problem } => {
-                format!("{} at {}", problem.describe(), path.display())
+                format!("couldn't write {}, {}", path.display(), problem.describe())
             }
         }
     }
@@ -61,12 +66,26 @@ impl Describe for FailureView {
 impl Describe for FileProblemView {
     fn describe(&self) -> String {
         match self {
-            Self::PermissionDenied => "access denied".to_string(),
-            Self::NotFound => "not found".to_string(),
-            Self::NoSpaceLeft => "no space left".to_string(),
-            Self::AlreadyExists => "already exists".to_string(),
-            Self::CannotStore { .. } => "the destination can't store it".to_string(),
-            Self::Other { message } => message.clone(),
+            Self::PermissionDenied => {
+                "lazymum isn't allowed to read or write it, or another program has it open"
+                    .to_string()
+            }
+            Self::NotFound => "it no longer exists".to_string(),
+            Self::NoSpaceLeft => "the drive is full".to_string(),
+            Self::AlreadyExists => "something with the same name is in the way".to_string(),
+            Self::CannotStore {
+                reason:
+                    CannotStoreReasonView::ExceedsMaximumFileSize {
+                        maximum_file_size_in_bytes,
+                    },
+            } => format!(
+                "it's too large for this drive, which stores at most {} per file",
+                size(*maximum_file_size_in_bytes)
+            ),
+            Self::CannotStore {
+                reason: CannotStoreReasonView::SymbolicLinksNotSupported,
+            } => "it's a link, and this drive can't store links".to_string(),
+            Self::Other { message } => format!("the system reported: {message}"),
         }
     }
 }
@@ -100,6 +119,12 @@ impl Describe for RejectionReason {
             }
             Self::ZeroVersionsToKeep => "Please keep at least one version.".to_string(),
             Self::NotFound { kind } => format!("The {} no longer exists.", kind.describe()),
+            Self::StorageUnavailable { message } => format!(
+                "lazymum can't open its settings right now. Close other lazymum windows and try again. (Details: {message})"
+            ),
+            Self::StorageCorrupt { message } => format!(
+                "lazymum's settings file is damaged and can't be read. (Details: {message})"
+            ),
             Self::NameTaken { name } => format!("The name {name} is already used."),
             Self::InUse { plan_names } => {
                 format!("It is still used by {}.", plan_names.join(", "))
@@ -110,9 +135,6 @@ impl Describe for RejectionReason {
             ),
             Self::AlreadyRunning => "This backup is already running.".to_string(),
             Self::NotRunning => "This backup is not running.".to_string(),
-            Self::StorageUnavailable { message } | Self::StorageCorrupt { message } => {
-                format!("lazymum can't read its settings: {message}")
-            }
             Self::DriveNotMounted { mount_path } => {
                 format!(
                     "No drive is plugged in at {} anymore.",
@@ -136,8 +158,8 @@ impl Describe for RejectionReason {
 impl Describe for EntityKind {
     fn describe(&self) -> String {
         match self {
-            Self::SourceGroup => "folder group",
-            Self::DestinationGroup => "destination group",
+            Self::SourceGroup => "list of folders to back up",
+            Self::DestinationGroup => "list of backup locations",
             Self::Plan => "backup plan",
         }
         .to_string()
@@ -187,6 +209,22 @@ impl Describe for StatisticsView {
             counts.join(", ")
         }
     }
+}
+
+/// Which files couldn't be copied and why, at most `limit` lines and a line counting the rest.
+pub fn failed_files(failed_files: &[FailedFileView], limit: usize) -> String {
+    let mut lines: Vec<String> = failed_files
+        .iter()
+        .take(limit)
+        .map(|file| format!("{}: {}", file.relative_path, file.problem.describe()))
+        .collect();
+    let rest = failed_files.len().saturating_sub(limit);
+    match rest {
+        0 => {}
+        1 => lines.push("and 1 more file".to_string()),
+        rest => lines.push(format!("and {rest} more files")),
+    }
+    lines.join("\n")
 }
 
 /// A byte count in the largest fitting unit, e.g. `1.5 GB`.
@@ -322,7 +360,56 @@ mod tests {
 
         assert_eq!(
             outcome.describe(),
-            "Failed: not enough space, needs 120.0 GB, 80.0 GB free"
+            "Failed: not enough space. It needs 120.0 GB, but only 80.0 GB are free. Free up space or use a bigger drive"
+        );
+    }
+
+    fn failed_file(name: &str) -> FailedFileView {
+        FailedFileView {
+            relative_path: format!("home/anna/{name}"),
+            problem: FileProblemView::PermissionDenied,
+        }
+    }
+
+    #[test_case(1, "Backed up, but 1 file couldn't be copied" ; "one file")]
+    #[test_case(3, "Backed up, but 3 files couldn't be copied" ; "several files")]
+    fn should_count_the_files_that_could_not_be_copied(count: usize, expected: &str) {
+        let outcome = OutcomeView::PartialFailure {
+            failed_files: (0..count)
+                .map(|number| failed_file(&format!("{number}.txt")))
+                .collect(),
+        };
+
+        assert_eq!(outcome.describe(), expected);
+    }
+
+    #[test]
+    fn should_say_how_large_files_on_the_drive_can_be() {
+        let problem = FileProblemView::CannotStore {
+            reason: CannotStoreReasonView::ExceedsMaximumFileSize {
+                maximum_file_size_in_bytes: 4_294_967_295,
+            },
+        };
+
+        assert_eq!(
+            problem.describe(),
+            "it's too large for this drive, which stores at most 4.3 GB per file"
+        );
+    }
+
+    #[test]
+    fn should_list_failed_files_up_to_a_limit() {
+        let files: Vec<FailedFileView> = ["mail.pst", "a.txt", "b.txt", "c.txt"]
+            .into_iter()
+            .map(failed_file)
+            .collect();
+
+        let text = failed_files(&files, 2);
+
+        let reason = "lazymum isn't allowed to read or write it, or another program has it open";
+        assert_eq!(
+            text,
+            format!("home/anna/mail.pst: {reason}\nhome/anna/a.txt: {reason}\nand 2 more files")
         );
     }
 }

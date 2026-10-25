@@ -1,13 +1,14 @@
 //! The plan list: one card per plan with its state and main button.
 
 use api::ids::BackupPlanId;
-use api::views::NewestSnapshotView;
+use api::views::{NewestSnapshotView, OutcomeView};
 use eframe::egui::{self, ProgressBar, RichText};
 use jiff::Timestamp;
 
 use super::UserAction;
-use crate::text::{Describe, day_and_time, moment, remaining};
+use crate::text::{self, Describe, day_and_time, moment, remaining};
 use crate::view_model::{PlanButton, PlanCard, ViewModel};
+use crate::views::history::FAILED_FILES_SHOWN;
 
 /// Draws the plan list and returns what the user did.
 pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) -> Vec<UserAction> {
@@ -60,7 +61,10 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, now: Timestamp, actions: &mut V
                 .outcome
                 .as_ref()
                 .map_or_else(|| "Running".to_string(), Describe::describe);
-            ui.label(format!("{outcome}, {}", moment(entry.started_at)));
+            let result = ui.label(format!("{outcome}, {}", moment(entry.started_at)));
+            if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
+                result.on_hover_text(text::failed_files(failed_files, FAILED_FILES_SHOWN));
+            }
         }
         None => {
             ui.label("Not backed up yet");
