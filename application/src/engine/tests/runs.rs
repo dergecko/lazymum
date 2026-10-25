@@ -227,7 +227,7 @@ async fn should_refuse_to_start_over_while_the_plan_runs() {
 }
 
 #[tokio::test]
-async fn should_list_the_newest_backup_folder_after_a_run() {
+async fn should_list_the_newest_snapshot_after_a_run() {
     let mut fixture = Fixture::new();
     fixture.ports.file_system.add_file(
         &absolute_path("/home/anna/notes.txt"),
@@ -242,23 +242,23 @@ async fn should_list_the_newest_backup_folder_after_a_run() {
         .unwrap();
     fixture.events_until_run_finished(plan_id).await;
 
-    let answer = fixture.query(Query::ListBackupFolders { plan_id }).await;
+    let answer = fixture.query(Query::ListNewestSnapshots { plan_id }).await;
 
-    let QueryResult::BackupFolders(folders) = answer else {
+    let QueryResult::NewestSnapshots(folders) = answer else {
         panic!("no backup folders: {answer:?}");
     };
     let plan_folder = absolute_path("/mnt/nas/lazymum/Daily").to_view();
-    let latest_snapshot = folders[0].latest_snapshot.as_ref().unwrap();
+    let snapshot_folder = folders[0].snapshot_folder.as_ref().unwrap();
     assert!(folders[0].is_reachable);
-    assert_eq!(latest_snapshot.parent(), Some(plan_folder.as_path()));
+    assert_eq!(snapshot_folder.parent(), Some(plan_folder.as_path()));
 }
 
 #[tokio::test]
-async fn should_refuse_to_list_the_backup_folders_of_an_unknown_plan() {
+async fn should_refuse_to_list_the_newest_snapshots_of_an_unknown_plan() {
     let fixture = Fixture::new();
 
     let answer = fixture
-        .query(Query::ListBackupFolders {
+        .query(Query::ListNewestSnapshots {
             plan_id: BackupPlanId(Uuid::from_u128(999)),
         })
         .await;

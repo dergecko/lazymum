@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use crate::views::{
-    BackupFolderView, DestinationGroupView, DestinationView, HistoryEntryView, NewPlanView,
+    DestinationGroupView, DestinationView, HistoryEntryView, NewPlanView, NewestSnapshotView,
     PlanSettingsView, PlanView, ProgressView, SourceGroupView,
 };
 
@@ -251,8 +251,8 @@ pub enum Query {
         /// Entries per page, at least 1.
         page_size: u32,
     },
-    /// The newest snapshot folder of a plan on each of its destinations.
-    ListBackupFolders {
+    /// A plan's newest finished snapshot on each of its destinations.
+    ListNewestSnapshots {
         /// The plan.
         plan_id: BackupPlanId,
     },
@@ -269,8 +269,8 @@ pub enum QueryResult {
     Plans(Vec<PlanView>),
     /// Answer to [`Query::GetHistory`].
     History(Vec<HistoryEntryView>),
-    /// Answer to [`Query::ListBackupFolders`].
-    BackupFolders(Vec<BackupFolderView>),
+    /// Answer to [`Query::ListNewestSnapshots`].
+    NewestSnapshots(Vec<NewestSnapshotView>),
     /// The query could not be answered.
     Failed {
         /// Why.
@@ -394,14 +394,14 @@ mod tests {
     }
 
     #[test]
-    fn should_round_trip_backup_folders() {
-        assert_round_trips(Query::ListBackupFolders { plan_id: plan_id() });
-        assert_round_trips(QueryResult::BackupFolders(vec![BackupFolderView {
+    fn should_round_trip_newest_snapshots() {
+        assert_round_trips(Query::ListNewestSnapshots { plan_id: plan_id() });
+        assert_round_trips(QueryResult::NewestSnapshots(vec![NewestSnapshotView {
             destination: DestinationView::LocalFolder {
                 path: PathBuf::from("/mnt/nas"),
             },
             is_reachable: true,
-            latest_snapshot: Some(PathBuf::from(
+            snapshot_folder: Some(PathBuf::from(
                 "/mnt/nas/lazymum/plan/2026-05-12T10-00-00+0200",
             )),
         }]));

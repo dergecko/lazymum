@@ -7,7 +7,7 @@ use api::ids::BackupPlanId;
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
-use api::views::{BackupFolderView, HistoryEntryView, PlanView, ProgressView};
+use api::views::{HistoryEntryView, NewestSnapshotView, PlanView, ProgressView};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::history::{HISTORY_PAGE_SIZE, History};
@@ -60,7 +60,7 @@ pub struct PlanCard {
     /// The most recent history entry, for "last backup" and "Resume".
     pub latest_entry: Option<HistoryEntryView>,
     /// The backup folders to choose from, while the list is open.
-    pub backup_folders: Option<Vec<BackupFolderView>>,
+    pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
     /// The user discarded the unfinished backup since the latest entry.
     unfinished_backup_discarded: bool,
 }
@@ -92,7 +92,7 @@ impl PlanCard {
             run_state: RunState::Idle,
             progress: None,
             latest_entry: None,
-            backup_folders: None,
+            newest_snapshots: None,
             unfinished_backup_discarded: false,
         }
     }
@@ -111,7 +111,7 @@ enum Pending {
         plan_id: BackupPlanId,
         page_number: u32,
     },
-    BackupFolders(BackupPlanId),
+    NewestSnapshots(BackupPlanId),
 }
 
 /// The state behind every screen.
@@ -247,15 +247,15 @@ impl ViewModel {
     /// Asks where the plan's backups are, to open the only one or list them.
     pub fn open_backup_folder(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
         vec![self.ask(
-            Query::ListBackupFolders { plan_id },
-            Pending::BackupFolders(plan_id),
+            Query::ListNewestSnapshots { plan_id },
+            Pending::NewestSnapshots(plan_id),
         )]
     }
 
     /// Closes the plan's list of backup folders.
     pub fn close_backup_folders(&mut self, plan_id: BackupPlanId) {
         if let Some(card) = self.card_mut(plan_id) {
-            card.backup_folders = None;
+            card.newest_snapshots = None;
         }
     }
 
@@ -299,17 +299,17 @@ impl ViewModel {
                 }
                 Vec::new()
             }
-            (Some(Pending::BackupFolders(plan_id)), QueryResult::BackupFolders(folders)) => {
+            (Some(Pending::NewestSnapshots(plan_id)), QueryResult::NewestSnapshots(folders)) => {
                 match folders.as_slice() {
                     [
-                        BackupFolderView {
-                            latest_snapshot: Some(folder),
+                        NewestSnapshotView {
+                            snapshot_folder: Some(folder),
                             ..
                         },
                     ] => self.folder_to_open = Some(folder.clone()),
                     _ => {
                         if let Some(card) = self.card_mut(plan_id) {
-                            card.backup_folders = Some(folders);
+                            card.newest_snapshots = Some(folders);
                         }
                     }
                 }

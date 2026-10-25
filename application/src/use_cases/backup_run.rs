@@ -57,15 +57,15 @@ pub struct RunProgress {
     pub progress: Progress,
 }
 
-/// Where a destination keeps a plan's backups, for opening them in a file manager.
+/// A plan's newest finished snapshot on one destination, for opening it in a file manager.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackupFolder {
+pub struct NewestSnapshot {
     /// The destination.
     pub destination: Destination,
     /// Whether the destination is available right now.
     pub is_reachable: bool,
-    /// The newest finished snapshot on the destination.
-    pub latest_snapshot: Option<AbsolutePath>,
+    /// The snapshot's folder, `None` without a finished snapshot.
+    pub snapshot_folder: Option<AbsolutePath>,
 }
 
 /// Reasons a run could not even start.
@@ -144,14 +144,14 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The newest finished snapshot of the plan on each destination. Unlike a run, it deletes nothing.
-    pub async fn backup_folders(
+    pub async fn newest_snapshots(
         &self,
         plan_id: BackupPlanId,
-    ) -> Result<Vec<BackupFolder>, BackupRunError> {
+    ) -> Result<Vec<NewestSnapshot>, BackupRunError> {
         let (plan, _, destination_group) = self.load_plan(plan_id).await?;
         let mut folders = Vec::new();
         for destination in destination_group.destinations() {
-            folders.push(self.backup_folder_on(plan.id(), destination).await);
+            folders.push(self.newest_snapshot_on(plan.id(), destination).await);
         }
         Ok(folders)
     }

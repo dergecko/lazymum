@@ -16,7 +16,7 @@ async fn should_find_the_newest_finished_snapshot_on_each_destination() {
         fixture.add_snapshot_file("/mnt/nas", plan, snapshot, "/home/anna/a.txt", b"a", 10);
     }
 
-    let folders = fixture.backup_run.backup_folders(plan).await.unwrap();
+    let folders = fixture.backup_run.newest_snapshots(plan).await.unwrap();
 
     let newest = fixture
         .plan_folder("/mnt/nas", plan)
@@ -24,19 +24,19 @@ async fn should_find_the_newest_finished_snapshot_on_each_destination() {
     assert_eq!(
         folders,
         vec![
-            BackupFolder {
+            NewestSnapshot {
                 destination: Destination::LocalFolder {
                     path: absolute_path("/mnt/nas"),
                 },
                 is_reachable: true,
-                latest_snapshot: Some(newest),
+                snapshot_folder: Some(newest),
             },
-            BackupFolder {
+            NewestSnapshot {
                 destination: Destination::LocalFolder {
                     path: absolute_path("/mnt/usb"),
                 },
                 is_reachable: true,
-                latest_snapshot: None,
+                snapshot_folder: None,
             },
         ]
     );
@@ -47,10 +47,10 @@ async fn should_report_a_destination_that_is_not_available() {
     let fixture = Fixture::new();
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/gone"], 3).await;
 
-    let folders = fixture.backup_run.backup_folders(plan).await.unwrap();
+    let folders = fixture.backup_run.newest_snapshots(plan).await.unwrap();
 
     assert!(!folders[0].is_reachable);
-    assert_eq!(folders[0].latest_snapshot, None);
+    assert_eq!(folders[0].snapshot_folder, None);
 }
 
 #[tokio::test]
@@ -62,7 +62,7 @@ async fn should_keep_stale_unfinished_snapshots_when_only_looking() {
         fixture.add_snapshot_file("/mnt/nas", plan, snapshot, "/home/anna/a.txt", b"a", 10);
     }
 
-    fixture.backup_run.backup_folders(plan).await.unwrap();
+    fixture.backup_run.newest_snapshots(plan).await.unwrap();
 
     assert!(
         fixture
@@ -78,7 +78,7 @@ async fn should_refuse_to_look_for_the_folders_of_an_unknown_plan() {
 
     let result = fixture
         .backup_run
-        .backup_folders(BackupPlanId::from_uuid(Uuid::from_u128(999)))
+        .newest_snapshots(BackupPlanId::from_uuid(Uuid::from_u128(999)))
         .await;
 
     assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
@@ -89,9 +89,9 @@ async fn should_create_no_plan_folder_when_only_looking() {
     let fixture = Fixture::new();
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
 
-    let folders = fixture.backup_run.backup_folders(plan).await.unwrap();
+    let folders = fixture.backup_run.newest_snapshots(plan).await.unwrap();
 
-    assert_eq!(folders[0].latest_snapshot, None);
+    assert_eq!(folders[0].snapshot_folder, None);
     assert_eq!(
         fixture
             .ports

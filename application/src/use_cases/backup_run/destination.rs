@@ -13,7 +13,7 @@ use domain::snapshot::snapshot_folder::{
     SnapshotFolder, SnapshotFolders, classify_snapshot_folders, folders_to_prune,
 };
 
-use super::{BackupFolder, BackupRun, Target};
+use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
 use crate::ports::file_system::{FileSystem, FileSystemError};
 
@@ -140,31 +140,31 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The plan's newest finished snapshot on the destination.
-    pub(super) async fn backup_folder_on(
+    pub(super) async fn newest_snapshot_on(
         &self,
         plan_id: BackupPlanId,
         destination: &Destination,
-    ) -> BackupFolder {
+    ) -> NewestSnapshot {
         let Some(root) = self.reachable_root(destination).await else {
-            return BackupFolder {
+            return NewestSnapshot {
                 destination: destination.clone(),
                 is_reachable: false,
-                latest_snapshot: None,
+                snapshot_folder: None,
             };
         };
-        let mut latest_snapshot = None;
+        let mut snapshot_folder = None;
         if let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder {
-            latest_snapshot = self
+            snapshot_folder = self
                 .snapshot_folders_in(&plan_folder)
                 .await
                 .finished
                 .last()
                 .map(|snapshot| plan_folder.join(&snapshot.finished_name()));
         }
-        BackupFolder {
+        NewestSnapshot {
             destination: destination.clone(),
             is_reachable: true,
-            latest_snapshot,
+            snapshot_folder,
         }
     }
 

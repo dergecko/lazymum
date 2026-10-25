@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{BackupFolder, BackupRun, BackupRunError, RunEvent, RunProgress};
+use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress};
 use crate::ports::file_system::FileSystem;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
@@ -208,7 +208,7 @@ fn unfinished(name: &str) -> String {
     format!("{name}.partial")
 }
 
-mod backup_folders;
+mod newest_snapshots;
 mod plan_folders;
 mod resume;
 mod snapshots;

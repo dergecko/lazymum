@@ -1,7 +1,7 @@
 //! The plan list: one card per plan with its state and main button.
 
 use api::ids::BackupPlanId;
-use api::views::BackupFolderView;
+use api::views::NewestSnapshotView;
 use eframe::egui::{self, ProgressBar, RichText};
 use jiff::Timestamp;
 
@@ -104,28 +104,28 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, now: Timestamp, actions: &mut V
             actions.push(UserAction::OpenBackupFolder(plan_id));
         }
     });
-    if let Some(folders) = &card.backup_folders {
-        show_backup_folders(ui, plan_id, folders, actions);
+    if let Some(snapshots) = &card.newest_snapshots {
+        show_newest_snapshots(ui, plan_id, snapshots, actions);
     }
 }
 
-fn show_backup_folders(
+fn show_newest_snapshots(
     ui: &mut egui::Ui,
     plan_id: BackupPlanId,
-    folders: &[BackupFolderView],
+    snapshots: &[NewestSnapshotView],
     actions: &mut Vec<UserAction>,
 ) {
     ui.separator();
-    for folder in folders {
+    for snapshot in snapshots {
         ui.horizontal(|ui| {
-            ui.label(folder.destination.describe());
-            match &folder.latest_snapshot {
-                Some(snapshot) => {
+            ui.label(snapshot.destination.describe());
+            match &snapshot.snapshot_folder {
+                Some(snapshot_folder) => {
                     if ui.small_button("Open").clicked() {
-                        actions.push(UserAction::OpenFolder(snapshot.clone()));
+                        actions.push(UserAction::OpenFolder(snapshot_folder.clone()));
                     }
                 }
-                None if !folder.is_reachable => {
+                None if !snapshot.is_reachable => {
                     ui.weak("not available right now");
                 }
                 None => {

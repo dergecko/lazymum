@@ -291,15 +291,15 @@ pub struct HistoryEntryView {
     pub leaves_resumable_snapshot: bool,
 }
 
-/// Where a destination keeps a plan's backups.
+/// A plan's newest finished snapshot on one destination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackupFolderView {
+pub struct NewestSnapshotView {
     /// The destination.
     pub destination: DestinationView,
     /// Whether the destination is available right now.
     pub is_reachable: bool,
-    /// The newest finished snapshot on the destination.
-    pub latest_snapshot: Option<PathBuf>,
+    /// The snapshot's folder, `None` without a finished snapshot.
+    pub snapshot_folder: Option<PathBuf>,
 }
 
 /// How far a run on one destination is.

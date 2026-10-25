@@ -287,13 +287,13 @@ impl<P: Ports> Engine<P> {
                     .map_err(IntoRejection::into_rejection)?;
                 QueryResult::History(records.to_view())
             }
-            Query::ListBackupFolders { plan_id } => {
+            Query::ListNewestSnapshots { plan_id } => {
                 let folders = self
                     .backup_run
-                    .backup_folders(plan_id.into_domain())
+                    .newest_snapshots(plan_id.into_domain())
                     .await
                     .map_err(IntoRejection::into_rejection)?;
-                QueryResult::BackupFolders(folders.to_view())
+                QueryResult::NewestSnapshots(folders.to_view())
             }
         })
     }
