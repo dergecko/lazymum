@@ -289,7 +289,7 @@ impl Wizard {
             [all_but_last @ .., last] => localization.text_with(
                 "plan-name-list",
                 &[
-                    ("all-but-last", all_but_last.join(", ").into()),
+                    ("others", all_but_last.join(", ").into()),
                     ("last", last.clone().into()),
                 ],
             ),

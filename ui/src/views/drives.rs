@@ -16,18 +16,18 @@ pub(crate) fn show(
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
-        ui.heading("Drives");
-        if ui.button("Close").clicked() {
+        ui.heading(localization.text("drives-heading"));
+        if ui.button(localization.text("button-close")).clicked() {
             actions.push(UserAction::CloseDrives);
         }
     });
-    ui.label("Drives plugged in right now. A drive used for backups is recognized wherever it is plugged in.");
+    ui.label(localization.text("drives-explanation"));
     ui.add_space(8.0);
     if screen.connected().is_empty() {
         ui.label(if screen.is_loading() {
-            "Looking for drives…"
+            localization.text("drives-looking")
         } else {
-            "No drives plugged in."
+            localization.text("drives-none")
         });
     }
     let drives = screen.connected().to_vec();
@@ -66,7 +66,7 @@ fn show_drive(
     if is_naming_this {
         if let Some(naming) = screen.naming.as_mut() {
             ui.horizontal(|ui| {
-                ui.label("Name:");
+                ui.label(localization.text("drives-name"));
                 ui.text_edit_singleline(&mut naming.label);
             });
         }
@@ -78,9 +78,9 @@ fn show_drive(
         }
         ui.horizontal(|ui| {
             let label = if screen.is_registering {
-                "Saving…"
+                localization.text("drives-saving")
             } else {
-                "Save"
+                localization.text("drives-save")
             };
             if ui
                 .add_enabled(!screen.is_registering, egui::Button::new(label))
@@ -88,7 +88,7 @@ fn show_drive(
             {
                 actions.push(UserAction::RegisterDrive);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(localization.text("button-cancel")).clicked() {
                 screen.cancel_naming();
             }
         });
@@ -96,12 +96,12 @@ fn show_drive(
     }
     let button = if drive.registered.is_some() {
         ui.horizontal(|ui| {
-            ui.label("Used for backups");
-            ui.small_button("Rename…")
+            ui.label(localization.text("drives-used-for-backups"));
+            ui.small_button(localization.text("drives-rename"))
         })
         .inner
     } else {
-        ui.button("Use for backups…")
+        ui.button(localization.text("drives-use-for-backups"))
     };
     if button.clicked() {
         screen.start_naming(drive.mount_path.clone());
@@ -114,16 +114,16 @@ fn warnings(
     localization: &Localization,
 ) -> Vec<String> {
     let Some(capabilities) = capabilities else {
-        return vec!["lazymum can't write to this drive.".to_string()];
+        return vec![localization.text("drives-not-writable")];
     };
     let mut warnings = Vec::new();
     if !capabilities.supports_hard_links {
-        warnings.push("Each version is a full copy, so this drive fills up faster.".to_string());
+        warnings.push(localization.text("drives-full-copies"));
     }
     if let Some(maximum) = capabilities.maximum_file_size_in_bytes {
-        warnings.push(format!(
-            "Files over {} can't be stored.",
-            size(maximum, localization)
+        warnings.push(localization.text_with(
+            "drives-file-size-limit",
+            &[("maximum", size(maximum, localization).into())],
         ));
     }
     warnings

@@ -77,7 +77,56 @@ impl Localization {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
     use super::*;
+
+    /// Every quoted string in the user interface's code that looks like a key, e.g. `plan-backup-now`.
+    fn keys_used_in_the_code() -> BTreeSet<String> {
+        let mut keys = BTreeSet::new();
+        let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    keys.extend(
+                        source
+                            .split('"')
+                            .skip(1)
+                            .step_by(2)
+                            .filter(|text| looks_like_a_key(text))
+                            .map(str::to_string),
+                    );
+                }
+            }
+        }
+        keys
+    }
+
+    fn looks_like_a_key(text: &str) -> bool {
+        text.contains('-')
+            && !text.starts_with('-')
+            && !text.ends_with('-')
+            && text
+                .chars()
+                .all(|character| character.is_ascii_lowercase() || character == '-')
+    }
+
+    #[test]
+    fn should_have_an_english_text_for_every_key_the_code_uses() {
+        let localization = Localization::default();
+
+        let missing: Vec<String> = keys_used_in_the_code()
+            .into_iter()
+            .filter(|key| key != "no-such-key" && localization.text(key) == *key)
+            .collect();
+
+        assert_eq!(missing, Vec::<String>::new());
+    }
 
     #[test]
     fn should_fill_in_arguments_without_isolation_marks() {

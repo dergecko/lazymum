@@ -23,8 +23,11 @@ pub(crate) fn show(
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
-        ui.heading(format!("History of {}", history.plan_name));
-        if ui.button("Close").clicked() {
+        ui.heading(localization.text_with(
+            "history-heading",
+            &[("plan", history.plan_name.clone().into())],
+        ));
+        if ui.button(localization.text("button-close")).clicked() {
             actions.push(UserAction::CloseHistory);
         }
     });
@@ -34,7 +37,10 @@ pub(crate) fn show(
                 ui.visuals().error_fg_color,
                 rejection.describe(localization),
             );
-            if ui.small_button("Dismiss").clicked() {
+            if ui
+                .small_button(localization.text("button-dismiss"))
+                .clicked()
+            {
                 actions.push(UserAction::DismissRejection);
             }
         });
@@ -42,9 +48,9 @@ pub(crate) fn show(
     ui.add_space(8.0);
     if history.entries().is_empty() {
         ui.label(if history.is_loading() {
-            "Loading…"
+            localization.text("history-loading")
         } else {
-            "Not backed up yet."
+            localization.text("history-empty")
         });
         return actions;
     }
@@ -54,15 +60,15 @@ pub(crate) fn show(
             .spacing([16.0, 6.0])
             .show(ui, |ui| {
                 for heading in [
-                    "When",
-                    "Trigger",
-                    "Destination",
-                    "Result",
-                    "Files",
-                    "Copied",
-                    "Took",
+                    "history-column-when",
+                    "history-column-trigger",
+                    "history-column-destination",
+                    "history-column-result",
+                    "history-column-files",
+                    "history-column-copied",
+                    "history-column-took",
                 ] {
-                    ui.label(RichText::new(heading).strong());
+                    ui.label(RichText::new(localization.text(heading)).strong());
                 }
                 ui.end_row();
                 for entry in history.entries() {
@@ -70,7 +76,9 @@ pub(crate) fn show(
                 }
             });
         ui.add_space(8.0);
-        if history.can_load_older_runs() && ui.button("Load older runs").clicked() {
+        if history.can_load_older_runs()
+            && ui.button(localization.text("history-load-older")).clicked()
+        {
             actions.push(UserAction::LoadOlderRuns);
         }
         if history.is_loading() {
@@ -109,7 +117,7 @@ fn show_entry(
             }
         }
         None => {
-            ui.weak("Running");
+            ui.weak(localization.text("history-running"));
         }
     }
     match &entry.statistics {

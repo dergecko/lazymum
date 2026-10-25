@@ -102,4 +102,120 @@ date-and-time-format = %Y-%m-%d %H:%M
 # Leading spaces are kept with a quoted placeable, Fluent trims them otherwise.
 group-suffix-source = {" "}(folders)
 group-suffix-destination = {" "}(destinations)
-plan-name-list = { $all-but-last } and { $last }
+plan-name-list = { $others } and { $last }
+
+## Common buttons
+
+button-close = Close
+button-dismiss = Dismiss
+button-cancel = Cancel
+button-open = Open
+
+## Plan list
+
+home-heading = Backups
+home-new-plan = + New backup plan
+home-drives = Drives
+home-no-plans = No backup plans yet.
+home-unopened-folder = The file manager could not open { $folder }.
+plan-running = Running
+plan-latest = { $outcome }, { $moment }
+plan-not-backed-up-yet = Not backed up yet
+plan-drive-ready = { $drive } connected, ready
+plan-next-backup = Next backup: { $moment }
+plan-progress = { $percent } %
+plan-progress-with-estimate = { $percent } %, { $remaining } left
+plan-backup-now = Backup Now
+plan-resume = Resume
+plan-starting = Starting…
+plan-stop = Stop
+plan-stopping = Stopping…
+plan-start-over = Start over
+plan-history = History
+plan-open-backup-folder = Open backup folder
+snapshot-not-available = not available right now
+snapshot-none-yet = no finished backup yet
+
+## History
+
+history-heading = History of { $plan }
+history-loading = Loading…
+history-empty = Not backed up yet.
+history-column-when = When
+history-column-trigger = Trigger
+history-column-destination = Destination
+history-column-result = Result
+history-column-files = Files
+history-column-copied = Copied
+history-column-took = Took
+history-load-older = Load older runs
+history-running = Running
+
+## Drives
+
+drives-heading = Drives
+drives-explanation = Drives plugged in right now. A drive used for backups is recognized wherever it is plugged in.
+drives-looking = Looking for drives…
+drives-none = No drives plugged in.
+drives-name = Name:
+drives-saving = Saving…
+drives-save = Save
+drives-used-for-backups = Used for backups
+drives-rename = Rename…
+drives-use-for-backups = Use for backups…
+drives-not-writable = lazymum can't write to this drive.
+drives-full-copies = Each version is a full copy, so this drive fills up faster.
+drives-file-size-limit = Files over { $maximum } can't be stored.
+
+## New-plan wizard
+
+wizard-heading = New backup plan
+wizard-step = Step { $number } of 5 · { $title }
+wizard-title-source-folders = What should be backed up?
+wizard-title-destinations = Where should the backup go?
+wizard-title-schedule = When should it run?
+wizard-title-versions = How many versions should be kept?
+wizard-title-summary = Name and check
+wizard-add-folder = + Add folder…
+wizard-add-drive = + Add drive
+wizard-destinations-explanation = A folder, a mounted network share, or a USB drive set up under "Drives".
+wizard-drive = { $drive } (USB drive)
+wizard-keep-the-last = Keep the last
+wizard-backups = backups
+wizard-versions-explanation = Older ones are deleted automatically. Files that didn't change take no extra space.
+wizard-back = Back
+wizard-next = Next
+wizard-creating = Creating…
+wizard-create = Create plan
+wizard-when-plugged-in = When the drive is plugged in:
+wizard-start-at-once = Start the backup
+wizard-ask-first = Ask me first
+wizard-manual = Only when I click "Backup Now"
+wizard-daily = Every day at
+wizard-weekly = On these days:
+wizard-at = at
+wizard-every = Every
+wizard-hours = hours
+wizard-schedule-explanation = Runs while lazymum is open. A backup missed while it was closed runs when it starts.
+wizard-name = Name:
+wizard-summary-backs-up = Backs up
+wizard-summary-to = To
+wizard-summary-when = When
+wizard-summary-keeps = Keeps
+wizard-summary-daily = Every day at { $time }
+wizard-summary-weekly = { $days } at { $time }
+wizard-summary-hours = { $hours ->
+    [one] Every hour
+   *[other] Every { $hours } hours
+}
+wizard-summary-versions = { $count ->
+    [one] the last backup
+   *[other] the last { $count } backups
+}
+weekday-monday = Mo
+weekday-tuesday = Tu
+weekday-wednesday = We
+weekday-thursday = Th
+weekday-friday = Fr
+weekday-saturday = Sa
+weekday-sunday = Su
