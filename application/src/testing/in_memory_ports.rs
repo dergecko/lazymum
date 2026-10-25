@@ -9,6 +9,7 @@ use jiff::Zoned;
 
 use crate::ports::Ports;
 use crate::testing::fixed_clock::FixedClock;
+use crate::testing::in_memory_autostart::InMemoryAutostart;
 use crate::testing::in_memory_file_system::InMemoryFileSystem;
 use crate::testing::in_memory_mounted_volumes::InMemoryMountedVolumes;
 use crate::testing::in_memory_preferences::InMemoryPreferences;
@@ -38,6 +39,8 @@ pub struct InMemoryPorts {
     pub id_generator: SequentialIdGenerator,
     /// Drives the test mounts and unmounts.
     pub mounted_volumes: InMemoryMountedVolumes,
+    /// Starting at login, off at first.
+    pub autostart: InMemoryAutostart,
 }
 
 impl InMemoryPorts {
@@ -54,6 +57,7 @@ impl InMemoryPorts {
             clock: FixedClock::new(now),
             id_generator: SequentialIdGenerator::default(),
             mounted_volumes: InMemoryMountedVolumes::default(),
+            autostart: InMemoryAutostart::default(),
         }
     }
 }
@@ -69,6 +73,7 @@ impl Ports for InMemoryPorts {
     type Clock = FixedClock;
     type IdGenerator = SequentialIdGenerator;
     type MountedVolumes = InMemoryMountedVolumes;
+    type Autostart = InMemoryAutostart;
 
     fn source_groups(&self) -> &Self::SourceGroups {
         &self.source_groups
@@ -108,5 +113,9 @@ impl Ports for InMemoryPorts {
 
     fn mounted_volumes(&self) -> &Self::MountedVolumes {
         &self.mounted_volumes
+    }
+
+    fn autostart(&self) -> &Self::Autostart {
+        &self.autostart
     }
 }

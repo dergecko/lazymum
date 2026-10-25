@@ -4,6 +4,7 @@ pub mod settings;
 pub mod ui_connection;
 
 use application::ports::Ports;
+use infrastructure::autostart::SystemAutostart;
 use infrastructure::file_system::LocalFileSystem;
 use infrastructure::mounted_volumes::SystemMountedVolumes;
 use infrastructure::sqlite::SqliteDatabase;
@@ -17,6 +18,7 @@ pub struct LocalPorts {
     clock: SystemClock,
     id_generator: UuidGenerator,
     mounted_volumes: SystemMountedVolumes,
+    autostart: SystemAutostart,
 }
 
 impl LocalPorts {
@@ -28,6 +30,7 @@ impl LocalPorts {
             clock: SystemClock,
             id_generator: UuidGenerator,
             mounted_volumes: SystemMountedVolumes,
+            autostart: SystemAutostart::for_this_program(),
         }
     }
 }
@@ -43,6 +46,7 @@ impl Ports for LocalPorts {
     type Clock = SystemClock;
     type IdGenerator = UuidGenerator;
     type MountedVolumes = SystemMountedVolumes;
+    type Autostart = SystemAutostart;
 
     fn source_groups(&self) -> &SqliteDatabase {
         &self.database
@@ -82,5 +86,9 @@ impl Ports for LocalPorts {
 
     fn mounted_volumes(&self) -> &SystemMountedVolumes {
         &self.mounted_volumes
+    }
+
+    fn autostart(&self) -> &SystemAutostart {
+        &self.autostart
     }
 }

@@ -12,6 +12,7 @@ application = { path = "application" }
 api = { path = "api" }
 infrastructure = { path = "infrastructure" }
 ui = { path = "ui" }
+auto-launch = "0.6.0"
 clap = { version = "4.6.7", features = ["derive"] }
 dirs = "7.0.0"
 dunce = "1.0.5"

@@ -3,6 +3,7 @@
 pub mod file_system_contract;
 pub mod fixed_clock;
 pub mod history_repository_contract;
+pub mod in_memory_autostart;
 pub mod in_memory_file_system;
 pub mod in_memory_mounted_volumes;
 pub mod in_memory_ports;

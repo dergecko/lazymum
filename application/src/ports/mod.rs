@@ -3,6 +3,7 @@
 //! Infrastructure may only use this module and `testing`.
 //! If the compiler should enforce that boundary, these ports can move into their own `ports` crate.
 
+pub mod autostart;
 pub mod clock;
 pub mod file_system;
 pub mod history_repository;
@@ -16,6 +17,7 @@ use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::source_group::SourceGroup;
 use domain::configuration::usb_device::UsbDevice;
 
+use crate::ports::autostart::Autostart;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::FileSystem;
 use crate::ports::history_repository::HistoryRepository;
@@ -46,6 +48,8 @@ pub trait Ports: Send + Sync + 'static {
     type IdGenerator: IdGenerator;
     /// The drives mounted right now.
     type MountedVolumes: MountedVolumes;
+    /// Starting lazymum at login.
+    type Autostart: Autostart;
 
     /// Storage of source groups.
     fn source_groups(&self) -> &Self::SourceGroups;
@@ -67,4 +71,6 @@ pub trait Ports: Send + Sync + 'static {
     fn id_generator(&self) -> &Self::IdGenerator;
     /// The drives mounted right now.
     fn mounted_volumes(&self) -> &Self::MountedVolumes;
+    /// Starting lazymum at login.
+    fn autostart(&self) -> &Self::Autostart;
 }
