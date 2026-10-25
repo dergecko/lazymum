@@ -6,3 +6,4 @@ pub mod retention_policy;
 pub mod schedule;
 pub mod source_group;
 pub mod usb_device;
+pub mod user_preferences;
