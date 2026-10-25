@@ -3,13 +3,14 @@
 use api::ids::BackupPlanId;
 use api::views::BackupFolderView;
 use eframe::egui::{self, ProgressBar, RichText};
+use jiff::Timestamp;
 
 use super::UserAction;
-use crate::text::{Describe, moment, remaining};
+use crate::text::{Describe, day_and_time, moment, remaining};
 use crate::view_model::{PlanButton, PlanCard, ViewModel};
 
 /// Draws the plan list and returns what the user did.
-pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction> {
+pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
         ui.heading("Backups");
@@ -41,13 +42,13 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction>
     for card in view_model.plans() {
         ui.add_space(8.0);
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            show_card(ui, card, &mut actions);
+            show_card(ui, card, now, &mut actions);
         });
     }
     actions
 }
 
-fn show_card(ui: &mut egui::Ui, card: &PlanCard, actions: &mut Vec<UserAction>) {
+fn show_card(ui: &mut egui::Ui, card: &PlanCard, now: Timestamp, actions: &mut Vec<UserAction>) {
     let plan_id = card.plan.id;
     ui.label(RichText::new(&card.plan.settings.name).strong());
     match &card.latest_entry {
@@ -61,6 +62,11 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, actions: &mut Vec<UserAction>) 
         None => {
             ui.label("Not backed up yet");
         }
+    }
+    if let Some(next_run_at) = card.plan.next_scheduled_run_at
+        && next_run_at > now
+    {
+        ui.label(format!("Next backup: {}", day_and_time(next_run_at, now)));
     }
     if let Some(progress) = &card.progress {
         let estimate = progress

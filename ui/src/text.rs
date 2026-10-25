@@ -209,7 +209,7 @@ pub fn duration(seconds: u64) -> String {
     }
 }
 
-/// A recent point in time in the user's time zone, e.g. `Today 14:02` or `2026-05-12 10:03`.
+/// A point in time near now in the user's time zone, e.g. `Today 14:02` or `2026-05-12 10:03`.
 pub fn day_and_time(timestamp: Timestamp, now: Timestamp) -> String {
     day_and_time_in(timestamp, now, &TimeZone::system())
 }
@@ -218,13 +218,17 @@ fn day_and_time_in(timestamp: Timestamp, now: Timestamp, time_zone: &TimeZone) -
     let zoned = timestamp.to_zoned(time_zone.clone());
     let today = now.to_zoned(time_zone.clone()).date();
     let time = zoned.strftime("%H:%M");
-    if zoned.date() == today {
+    let is_days_away = |days: i64| {
+        today
+            .checked_add(days.days())
+            .is_ok_and(|date| zoned.date() == date)
+    };
+    if is_days_away(0) {
         format!("Today {time}")
-    } else if today
-        .checked_sub(1.day())
-        .is_ok_and(|yesterday| zoned.date() == yesterday)
-    {
+    } else if is_days_away(-1) {
         format!("Yesterday {time}")
+    } else if is_days_away(1) {
+        format!("Tomorrow {time}")
     } else {
         zoned.strftime("%Y-%m-%d %H:%M").to_string()
     }
@@ -263,8 +267,9 @@ mod tests {
 
     #[test_case("2026-05-12T14:02:00Z", "Today 14:02" ; "today")]
     #[test_case("2026-05-11T20:00:00Z", "Yesterday 20:00" ; "yesterday")]
+    #[test_case("2026-05-13T08:00:00Z", "Tomorrow 08:00" ; "tomorrow")]
     #[test_case("2026-05-10T09:30:00Z", "2026-05-10 09:30" ; "older days with their date")]
-    fn should_name_today_and_yesterday(timestamp: &str, expected: &str) {
+    fn should_name_today_yesterday_and_tomorrow(timestamp: &str, expected: &str) {
         let now: Timestamp = "2026-05-12T18:00:00Z".parse().unwrap();
 
         let text = day_and_time_in(timestamp.parse().unwrap(), now, &TimeZone::UTC);

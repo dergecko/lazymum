@@ -334,6 +334,17 @@ fn should_reload_the_plans_when_the_configuration_changes() {
 }
 
 #[test]
+fn should_reload_the_plans_after_a_run_for_their_next_scheduled_time() {
+    let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
+
+    let outgoing = view_model.receive(Incoming::Event(Event::RunFinished {
+        plan_id: plan_id(1),
+    }));
+
+    assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
+}
+
+#[test]
 fn should_keep_a_running_plan_running_when_the_plans_are_reloaded() {
     let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
     event(

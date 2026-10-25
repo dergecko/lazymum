@@ -127,7 +127,7 @@ impl eframe::App for LazymumApp {
                     let rejection = view_model.rejection.as_ref();
                     views::history::show(ui, history, rejection, Timestamp::now())
                 } else {
-                    views::home::show(ui, view_model)
+                    views::home::show(ui, view_model, Timestamp::now())
                 }
             })
             .inner;

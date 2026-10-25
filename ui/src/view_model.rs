@@ -408,6 +408,8 @@ impl ViewModel {
                     card.run_state = RunState::Idle;
                     card.progress = None;
                 }
+                // The run moves the plan's next scheduled time.
+                return vec![self.ask(Query::ListPlans, Pending::ListPlans)];
             }
             // The answer to the refused command already carries the reason.
             Event::RunRejected { .. } => {}

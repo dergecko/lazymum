@@ -165,7 +165,9 @@ fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard) {
         ui.label("hours");
     });
     if wizard.schedule_choice != ScheduleChoice::Manual {
-        ui.weak("Automatic runs are saved now and start working in a later version.");
+        ui.weak(
+            "Runs while lazymum is open. A backup missed while it was closed runs when it starts.",
+        );
     }
 }
 
