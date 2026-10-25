@@ -31,6 +31,10 @@ pub struct NewPlan {
     pub retention_policy: RetentionPolicy,
     /// What happens when one of its USB drives is plugged in.
     pub usb_trigger_mode: UsbTriggerMode,
+    /// Appended to the plan name to name its source group, e.g. " (folders)" in the user's language.
+    pub source_group_suffix: String,
+    /// Appended to the plan name to name its destination group.
+    pub destination_group_suffix: String,
 }
 
 impl<P: Ports> Configuration<P> {
@@ -42,7 +46,12 @@ impl<P: Ports> Configuration<P> {
         ensure_name_is_free(self.ports.plans(), &new_plan.name, None).await?;
         let source_group = SourceGroup::new(
             SourceGroupId::from_uuid(self.ports.id_generator().new_uuid()),
-            free_group_name(self.ports.source_groups(), &new_plan.name, "folders").await?,
+            free_group_name(
+                self.ports.source_groups(),
+                &new_plan.name,
+                &new_plan.source_group_suffix,
+            )
+            .await?,
             new_plan.source_folders,
         )?;
         let destination_group = DestinationGroup::new(
@@ -50,7 +59,7 @@ impl<P: Ports> Configuration<P> {
             free_group_name(
                 self.ports.destination_groups(),
                 &new_plan.name,
-                "destinations",
+                &new_plan.destination_group_suffix,
             )
             .await?,
             new_plan.destinations,
@@ -90,11 +99,11 @@ impl<P: Ports> Configuration<P> {
     }
 }
 
-/// `<plan> (<kind>)`, numbered when taken. Deleting a plan keeps its groups, so old names linger.
+/// `<plan><suffix>`, numbered when taken. Deleting a plan keeps its groups, so old names linger.
 async fn free_group_name<T: Aggregate + Named>(
     repository: &impl Repository<T>,
     plan_name: &Name,
-    kind: &str,
+    suffix: &str,
 ) -> Result<Name, ConfigurationError> {
     let taken: Vec<Name> = repository
         .list()
@@ -103,7 +112,7 @@ async fn free_group_name<T: Aggregate + Named>(
         .map(|group| group.name().clone())
         .collect();
     plan_name
-        .with_free_number(&format!(" ({kind})"), &taken)
+        .with_free_number(suffix, &taken)
         .map_err(|EveryNumberTaken(name)| ConfigurationError::NameTaken(name))
 }
 
@@ -133,6 +142,8 @@ mod tests {
             }),
             retention_policy: RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
             usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+            source_group_suffix: " (folders)".to_string(),
+            destination_group_suffix: " (destinations)".to_string(),
         }
     }
 

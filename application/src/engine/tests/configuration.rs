@@ -91,6 +91,8 @@ async fn should_create_a_plan_with_its_own_groups_in_one_command() {
                 schedule: None,
                 versions_to_keep: 3,
                 usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                source_group_suffix: " (folders)".to_string(),
+                destination_group_suffix: " (destinations)".to_string(),
             },
         })
         .await;

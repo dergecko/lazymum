@@ -8,6 +8,8 @@ use api::views::{
     WeekdayView,
 };
 
+use crate::text;
+
 /// Most versions the wizard lets the user keep.
 pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
 
@@ -231,6 +233,8 @@ impl Wizard {
             schedule,
             versions_to_keep: self.versions_to_keep,
             usb_trigger_mode: self.usb_trigger_mode,
+            source_group_suffix: text::SOURCE_GROUP_SUFFIX.to_string(),
+            destination_group_suffix: text::DESTINATION_GROUP_SUFFIX.to_string(),
         }
     }
 

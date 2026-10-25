@@ -151,6 +151,8 @@ fn should_build_the_new_plan_from_everything_entered() {
             }),
             versions_to_keep: 7,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            source_group_suffix: text::SOURCE_GROUP_SUFFIX.to_string(),
+            destination_group_suffix: text::DESTINATION_GROUP_SUFFIX.to_string(),
         }
     );
 }

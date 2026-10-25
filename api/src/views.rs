@@ -132,6 +132,10 @@ pub struct NewPlanView {
     pub versions_to_keep: u8,
     /// What happens when one of its USB drives is plugged in.
     pub usb_trigger_mode: UsbTriggerModeView,
+    /// Appended to the plan name to name its group of folders, e.g. " (folders)" in the user's language.
+    pub source_group_suffix: String,
+    /// Appended to the plan name to name its group of destinations.
+    pub destination_group_suffix: String,
 }
 
 /// A backup plan.

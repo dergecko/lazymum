@@ -452,6 +452,8 @@ mod tests {
                 schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
                 versions_to_keep: 5,
                 usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                source_group_suffix: " (folders)".to_string(),
+                destination_group_suffix: " (destinations)".to_string(),
             },
         });
     }

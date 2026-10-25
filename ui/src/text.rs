@@ -8,6 +8,12 @@ use api::views::{
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 
+/// Appended to a plan's name to name the group of its folders.
+pub const SOURCE_GROUP_SUFFIX: &str = " (folders)";
+
+/// Appended to a plan's name to name the group of its backup locations.
+pub const DESTINATION_GROUP_SUFFIX: &str = " (destinations)";
+
 /// Turns an engine value into a sentence for the user.
 pub trait Describe {
     /// The sentence.

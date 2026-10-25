@@ -194,6 +194,13 @@ impl ToView for ConnectedDrive {
     }
 }
 
+/// Longest group name suffix kept, so the plan name always fits next to it.
+const MAXIMUM_GROUP_SUFFIX_LENGTH: usize = 30;
+
+fn group_suffix(suffix: &str) -> String {
+    suffix.chars().take(MAXIMUM_GROUP_SUFFIX_LENGTH).collect()
+}
+
 impl TryIntoDomain for NewPlanView {
     type Domain = NewPlan;
 
@@ -210,6 +217,8 @@ impl TryIntoDomain for NewPlanView {
                 .transpose()?,
             retention_policy: RetentionPolicy::new(versions_to_keep),
             usb_trigger_mode: self.usb_trigger_mode.into_domain(),
+            source_group_suffix: group_suffix(&self.source_group_suffix),
+            destination_group_suffix: group_suffix(&self.destination_group_suffix),
         })
     }
 }
@@ -372,6 +381,8 @@ mod tests {
             schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
             versions_to_keep: 5,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            source_group_suffix: " (folders)".to_string(),
+            destination_group_suffix: " (destinations)".to_string(),
         }
     }
 
@@ -392,6 +403,21 @@ mod tests {
         );
         assert!(converted.schedule.is_some());
         assert_eq!(converted.retention_policy.versions_to_keep().get(), 5);
+    }
+
+    #[test]
+    fn should_cut_group_name_suffixes_too_long_for_a_name() {
+        let new_plan = NewPlanView {
+            source_group_suffix: "x".repeat(200),
+            ..new_plan()
+        };
+
+        let converted = new_plan.try_into_domain().unwrap();
+
+        assert_eq!(
+            converted.source_group_suffix,
+            "x".repeat(MAXIMUM_GROUP_SUFFIX_LENGTH)
+        );
     }
 
     #[test_case(NewPlanView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
