@@ -11,6 +11,7 @@ use crate::ports::Ports;
 use crate::testing::fixed_clock::FixedClock;
 use crate::testing::in_memory_file_system::InMemoryFileSystem;
 use crate::testing::in_memory_mounted_volumes::InMemoryMountedVolumes;
+use crate::testing::in_memory_preferences::InMemoryPreferences;
 use crate::testing::in_memory_repository::InMemoryRepository;
 use crate::testing::sequential_id_generator::SequentialIdGenerator;
 
@@ -27,6 +28,8 @@ pub struct InMemoryPorts {
     pub usb_devices: InMemoryRepository<UsbDevice>,
     /// Stored history.
     pub history: InMemoryRepository<ExecutionRecord>,
+    /// Stored preferences.
+    pub preferences: InMemoryPreferences,
     /// Files and folders.
     pub file_system: InMemoryFileSystem,
     /// The time, moved by the test.
@@ -46,6 +49,7 @@ impl InMemoryPorts {
             plans: InMemoryRepository::default(),
             usb_devices: InMemoryRepository::default(),
             history: InMemoryRepository::default(),
+            preferences: InMemoryPreferences::default(),
             file_system: InMemoryFileSystem::default(),
             clock: FixedClock::new(now),
             id_generator: SequentialIdGenerator::default(),
@@ -60,6 +64,7 @@ impl Ports for InMemoryPorts {
     type Plans = InMemoryRepository<BackupPlan>;
     type UsbDevices = InMemoryRepository<UsbDevice>;
     type History = InMemoryRepository<ExecutionRecord>;
+    type Preferences = InMemoryPreferences;
     type FileSystem = InMemoryFileSystem;
     type Clock = FixedClock;
     type IdGenerator = SequentialIdGenerator;
@@ -83,6 +88,10 @@ impl Ports for InMemoryPorts {
 
     fn history(&self) -> &Self::History {
         &self.history
+    }
+
+    fn preferences(&self) -> &Self::Preferences {
+        &self.preferences
     }
 
     fn file_system(&self) -> &Self::FileSystem {

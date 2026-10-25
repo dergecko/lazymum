@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO user_preferences (id, document) VALUES (1, ?)\n                 ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "106ea82ee49be638298eba1d5f702a63ba4b883ce128f1d1350d3e2beb0e98f9"
+}

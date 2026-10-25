@@ -38,6 +38,7 @@ impl Ports for LocalPorts {
     type Plans = SqliteDatabase;
     type UsbDevices = SqliteDatabase;
     type History = SqliteDatabase;
+    type Preferences = SqliteDatabase;
     type FileSystem = LocalFileSystem;
     type Clock = SystemClock;
     type IdGenerator = UuidGenerator;
@@ -60,6 +61,10 @@ impl Ports for LocalPorts {
     }
 
     fn history(&self) -> &SqliteDatabase {
+        &self.database
+    }
+
+    fn preferences(&self) -> &SqliteDatabase {
         &self.database
     }
 

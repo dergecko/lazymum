@@ -5,6 +5,7 @@
 mod execution_record;
 mod plan;
 mod usb_device;
+mod user_preferences;
 
 use std::path::PathBuf;
 
@@ -21,6 +22,7 @@ use uuid::Uuid;
 pub(super) use execution_record::{ExecutionRecordDocument, destination_key};
 pub(super) use plan::PlanDocument;
 pub(super) use usb_device::UsbDeviceDocument;
+pub(super) use user_preferences::UserPreferencesDocument;
 
 /// An aggregate's stored form.
 pub(super) trait Document: Serialize + DeserializeOwned {

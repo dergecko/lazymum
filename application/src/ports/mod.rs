@@ -8,6 +8,7 @@ pub mod file_system;
 pub mod history_repository;
 pub mod id_generator;
 pub mod mounted_volumes;
+pub mod preferences_repository;
 pub mod repository;
 
 use domain::configuration::backup_plan::BackupPlan;
@@ -20,6 +21,7 @@ use crate::ports::file_system::FileSystem;
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::MountedVolumes;
+use crate::ports::preferences_repository::PreferencesRepository;
 use crate::ports::repository::Repository;
 
 /// All ports the use cases work with, bundled so use cases take a single type parameter.
@@ -34,6 +36,8 @@ pub trait Ports: Send + Sync + 'static {
     type UsbDevices: Repository<UsbDevice>;
     /// Storage of the backup history.
     type History: HistoryRepository;
+    /// Storage of the user's preferences.
+    type Preferences: PreferencesRepository;
     /// Reading sources and writing snapshots.
     type FileSystem: FileSystem;
     /// The current time.
@@ -53,6 +57,8 @@ pub trait Ports: Send + Sync + 'static {
     fn usb_devices(&self) -> &Self::UsbDevices;
     /// Storage of the backup history.
     fn history(&self) -> &Self::History;
+    /// Storage of the user's preferences.
+    fn preferences(&self) -> &Self::Preferences;
     /// Reading sources and writing snapshots.
     fn file_system(&self) -> &Self::FileSystem;
     /// The current time.

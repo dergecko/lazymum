@@ -2,6 +2,7 @@
 
 mod documents;
 mod history;
+mod preferences;
 mod repositories;
 
 use std::path::Path;
