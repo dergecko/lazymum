@@ -9,6 +9,7 @@ use api::messages::{
 use api::views::{HistoryEntryView, PlanView, ProgressView};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
+use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::wizard::{Wizard, WizardStep};
 
 /// Whether a plan is running, as far as the user interface knows.
@@ -102,6 +103,10 @@ enum Pending {
     StopRun(BackupPlanId),
     DiscardUnfinishedBackup(BackupPlanId),
     CreatePlan,
+    HistoryPage {
+        plan_id: BackupPlanId,
+        page_number: u32,
+    },
 }
 
 /// The state behind every screen.
@@ -114,6 +119,8 @@ pub struct ViewModel {
     pub rejection: Option<RejectionReason>,
     /// The new-plan wizard, while it is open.
     pub wizard: Option<Wizard>,
+    /// The history screen, while it is open.
+    pub history: Option<History>,
 }
 
 impl ViewModel {
@@ -190,6 +197,44 @@ impl ViewModel {
         )]
     }
 
+    /// Opens the plan's history and asks for its newest runs.
+    pub fn open_history(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.card_mut(plan_id) else {
+            return Vec::new();
+        };
+        let plan_name = card.plan.settings.name.clone();
+        self.history = Some(History::new(plan_id, plan_name));
+        self.load_older_runs()
+    }
+
+    /// Asks for the next page of the open history, unless there is none or one is on its way.
+    pub fn load_older_runs(&mut self) -> Vec<Outgoing> {
+        let Some(history) = self.history.as_mut() else {
+            return Vec::new();
+        };
+        if !history.can_load_older_runs() {
+            return Vec::new();
+        }
+        let plan_id = history.plan_id;
+        let page_number = history.start_loading_next_page();
+        vec![self.ask(
+            Query::GetHistory {
+                plan_id,
+                page_number,
+                page_size: HISTORY_PAGE_SIZE,
+            },
+            Pending::HistoryPage {
+                plan_id,
+                page_number,
+            },
+        )]
+    }
+
+    /// Closes the history screen.
+    pub fn close_history(&mut self) {
+        self.history = None;
+    }
+
     /// Throws away the plan's unfinished backup, so the next run starts over.
     pub fn start_over(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
         vec![self.command(
@@ -208,7 +253,24 @@ impl ViewModel {
                 }
                 Vec::new()
             }
-            (_, QueryResult::Failed { reason }) => {
+            (
+                Some(Pending::HistoryPage {
+                    plan_id,
+                    page_number,
+                }),
+                QueryResult::History(entries),
+            ) => {
+                if let Some(history) = self.history_mut(plan_id) {
+                    history.receive_page(page_number, entries);
+                }
+                Vec::new()
+            }
+            (pending, QueryResult::Failed { reason }) => {
+                if let Some(Pending::HistoryPage { plan_id, .. }) = pending
+                    && let Some(history) = self.history_mut(plan_id)
+                {
+                    history.stop_loading();
+                }
                 self.rejection = Some(reason);
                 Vec::new()
             }
@@ -283,6 +345,9 @@ impl ViewModel {
                 }
             }
             Event::DestinationFinished { plan_id, entry } => {
+                if let Some(history) = self.history_mut(plan_id) {
+                    history.add_finished_run(entry.clone());
+                }
                 if let Some(card) = self.card_mut(plan_id) {
                     card.latest_entry = Some(entry);
                     card.unfinished_backup_discarded = false;
@@ -333,6 +398,12 @@ impl ViewModel {
 
     fn card_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut PlanCard> {
         self.plans.iter_mut().find(|card| card.plan.id == plan_id)
+    }
+
+    fn history_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut History> {
+        self.history
+            .as_mut()
+            .filter(|history| history.plan_id == plan_id)
     }
 
     fn ask(&mut self, query: Query, pending: Pending) -> Outgoing {

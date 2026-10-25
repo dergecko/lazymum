@@ -1,5 +1,6 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
 use api::views::{DestinationView, OutcomeView, PlanSettingsView, TriggerView};
+use test_case::test_case;
 use uuid::Uuid;
 
 use super::*;
@@ -436,4 +437,190 @@ fn should_show_a_refused_plan_on_the_wizard_step_it_concerns() {
         view_model.rejection.is_none(),
         "shown in the wizard, not on the plan list"
     );
+}
+
+fn run(id: u128, plan_number: u128) -> HistoryEntryView {
+    HistoryEntryView {
+        id: ExecutionRecordId(Uuid::from_u128(id)),
+        ..entry(plan_number, OutcomeView::Success, false)
+    }
+}
+
+fn runs(ids: std::ops::Range<u128>, plan_number: u128) -> Vec<HistoryEntryView> {
+    ids.map(|id| run(id, plan_number)).collect()
+}
+
+fn shown_run_ids(view_model: &ViewModel) -> Vec<u128> {
+    view_model
+        .history
+        .as_ref()
+        .unwrap()
+        .entries()
+        .iter()
+        .map(|entry| entry.id.0.as_u128())
+        .collect()
+}
+
+fn answer_history(
+    view_model: &mut ViewModel,
+    outgoing: &[Outgoing],
+    entries: Vec<HistoryEntryView>,
+) {
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(outgoing),
+        result: QueryResult::History(entries),
+    });
+}
+
+#[test]
+fn should_ask_for_the_newest_page_when_opening_the_history() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    let outgoing = view_model.open_history(plan_id(1));
+
+    assert_eq!(view_model.history.as_ref().unwrap().plan_name, "Photos");
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::GetHistory {
+            plan_id: plan_id(1),
+            page_number: 0,
+            page_size: HISTORY_PAGE_SIZE,
+        }]
+    );
+}
+
+#[test]
+fn should_show_the_runs_of_the_first_page() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+
+    answer_history(&mut view_model, &outgoing, runs(10..13, 1));
+
+    assert_eq!(shown_run_ids(&view_model), vec![10, 11, 12]);
+}
+
+#[test_case(19, false ; "a short page is the last one")]
+#[test_case(20, true ; "a full page may have older runs behind it")]
+fn should_offer_older_runs_only_after_a_full_page(page_length: u128, is_offered: bool) {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+
+    answer_history(&mut view_model, &outgoing, runs(0..page_length, 1));
+
+    let history = view_model.history.as_ref().unwrap();
+    assert_eq!(history.can_load_older_runs(), is_offered);
+}
+
+#[test]
+fn should_send_nothing_when_asking_for_older_runs_while_a_page_is_on_its_way() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    view_model.open_history(plan_id(1));
+
+    assert!(view_model.load_older_runs().is_empty());
+}
+
+#[test]
+fn should_append_older_runs_without_repeating_runs_already_shown() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+    answer_history(&mut view_model, &outgoing, runs(0..20, 1));
+
+    let outgoing = view_model.load_older_runs();
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::GetHistory {
+            plan_id: plan_id(1),
+            page_number: 1,
+            page_size: HISTORY_PAGE_SIZE,
+        }]
+    );
+    answer_history(&mut view_model, &outgoing, runs(19..22, 1));
+
+    assert_eq!(shown_run_ids(&view_model), (0..22).collect::<Vec<_>>());
+}
+
+#[test]
+fn should_put_a_run_that_just_finished_at_the_top_of_the_history() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+    answer_history(&mut view_model, &outgoing, runs(10..12, 1));
+
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: run(9, 1),
+        },
+    );
+
+    assert_eq!(shown_run_ids(&view_model), vec![9, 10, 11]);
+}
+
+#[test]
+fn should_replace_a_running_entry_once_it_finished() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+    let running = HistoryEntryView {
+        outcome: None,
+        finished_at: None,
+        ..run(10, 1)
+    };
+    answer_history(&mut view_model, &outgoing, vec![running]);
+
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: run(10, 1),
+        },
+    );
+
+    let history = view_model.history.as_ref().unwrap();
+    assert_eq!(history.entries(), [run(10, 1)]);
+}
+
+#[test]
+fn should_ignore_runs_of_other_plans() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None), (plan(2, "Music"), None)]);
+    let first_outgoing = view_model.open_history(plan_id(1));
+    view_model.close_history();
+    let outgoing = view_model.open_history(plan_id(2));
+    answer_history(&mut view_model, &outgoing, runs(20..21, 2));
+
+    answer_history(&mut view_model, &first_outgoing, runs(10..11, 1));
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: run(11, 1),
+        },
+    );
+
+    assert_eq!(shown_run_ids(&view_model), vec![20]);
+}
+
+#[test]
+fn should_allow_asking_again_after_a_page_failed_to_load() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_history(plan_id(1));
+
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::Failed {
+            reason: RejectionReason::EngineStopped,
+        },
+    });
+
+    assert_eq!(view_model.rejection, Some(RejectionReason::EngineStopped));
+    assert_eq!(view_model.load_older_runs().len(), 1);
+}
+
+#[test]
+fn should_close_the_history() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    view_model.open_history(plan_id(1));
+
+    view_model.close_history();
+
+    assert_eq!(view_model.history, None);
 }

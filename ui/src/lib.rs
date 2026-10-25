@@ -2,6 +2,7 @@
 
 mod app;
 pub mod connection;
+pub mod history;
 pub mod text;
 pub mod view_model;
 mod views;
