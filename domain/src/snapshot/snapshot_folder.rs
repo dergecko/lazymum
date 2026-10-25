@@ -4,6 +4,7 @@ use jiff::{SignedDuration, Zoned};
 
 use crate::configuration::retention_policy::RetentionPolicy;
 use crate::relative_path::RelativePath;
+use crate::snapshot::single_folder;
 use crate::snapshot::snapshot_id::SnapshotId;
 
 /// Folder on each destination that holds the snapshots of all plans.
@@ -127,11 +128,6 @@ pub fn folders_to_prune(
 }
 
 /// A name known to be a single folder, e.g. a snapshot or plan folder name.
-fn single_folder(name: &str) -> RelativePath {
-    RelativePath::new(name)
-        .expect("snapshot and plan folder names are single, non-empty components")
-}
-
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU8;

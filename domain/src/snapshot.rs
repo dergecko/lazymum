@@ -7,3 +7,10 @@ pub mod resumption;
 pub mod snapshot_folder;
 pub mod snapshot_id;
 pub mod space_requirement;
+
+use crate::relative_path::RelativePath;
+
+/// A folder name the snapshot modules built themselves, so it is a single, valid component.
+fn single_folder(name: &str) -> RelativePath {
+    RelativePath::new(name).expect("snapshot and plan folder names are single, valid components")
+}

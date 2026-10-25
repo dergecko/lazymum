@@ -3,6 +3,7 @@
 use crate::absolute_path::AbsolutePath;
 use crate::name::Name;
 use crate::relative_path::RelativePath;
+use crate::snapshot::single_folder;
 use crate::snapshot::snapshot_folder::BACKUP_FOLDER_NAME;
 
 /// File in a plan folder that holds the plan's id, so the folder is found whatever its name.
@@ -42,10 +43,6 @@ pub fn plan_folder_name(plan_name: &Name, taken_names: &[String]) -> RelativePat
         .find(is_free)
         .unwrap_or(base);
     single_folder(&name)
-}
-
-fn single_folder(name: &str) -> RelativePath {
-    RelativePath::new(name).expect("plan folder names are single, valid components")
 }
 
 fn safe_folder_name(plan_name: &str) -> String {
