@@ -204,3 +204,27 @@ async fn should_record_a_skipped_run_when_the_schedule_is_due_during_a_run() {
         "{history:?}"
     );
 }
+
+#[tokio::test]
+async fn should_tell_when_each_plan_runs_next() {
+    let fixture = Fixture::new();
+    let scheduled = fixture
+        .create_scheduled_plan("Daily", daily_at_eight())
+        .await;
+    let manual = fixture.create_plan("Manual").await;
+
+    let QueryResult::Plans(plans) = fixture.query(Query::ListPlans).await else {
+        panic!("no plans");
+    };
+
+    let next_run = |plan_id| {
+        plans
+            .iter()
+            .find(|plan| plan.id == plan_id)
+            .unwrap()
+            .next_scheduled_run_at
+    };
+    let tomorrow_at_eight: jiff::Zoned = "2026-05-13T08:00[Europe/Berlin]".parse().unwrap();
+    assert_eq!(next_run(scheduled), Some(tomorrow_at_eight.timestamp()));
+    assert_eq!(next_run(manual), None);
+}

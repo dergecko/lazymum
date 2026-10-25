@@ -1,7 +1,8 @@
 //! When plans with a schedule are next due, counted from their history.
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use domain::ids::BackupPlanId;
 use jiff::{Timestamp, Zoned};
@@ -26,22 +27,25 @@ pub struct DuePlan {
 /// Finds out when scheduled plans have to run, including runs missed while the app was closed.
 pub struct ScheduledRuns<P: Ports> {
     ports: Arc<P>,
+    /// When each plan was first asked about, for plans without a run their schedule counts from.
+    first_seen: Mutex<HashMap<BackupPlanId, Zoned>>,
 }
 
 impl<P: Ports> ScheduledRuns<P> {
     /// Creates the use case on top of the given ports.
     pub fn new(ports: Arc<P>) -> Self {
-        Self { ports }
+        Self {
+            ports,
+            first_seen: Mutex::new(HashMap::new()),
+        }
     }
 
     /// When each enabled plan with a schedule is next due, soonest first.
     ///
-    /// A plan without a run its schedule counts from counts from `seen_since` instead.
-    pub async fn due_plans(
-        &self,
-        mut seen_since: impl FnMut(BackupPlanId) -> Zoned,
-    ) -> Result<Vec<DuePlan>, RepositoryError> {
-        let time_zone = self.ports.clock().now().time_zone().clone();
+    /// A plan without a run its schedule counts from counts from when it was first asked about.
+    pub async fn due_plans(&self) -> Result<Vec<DuePlan>, RepositoryError> {
+        let now = self.ports.clock().now();
+        let time_zone = now.time_zone().clone();
         let mut due_plans = Vec::new();
         for plan in self.ports.plans().list().await? {
             if !plan.is_enabled() || plan.schedule().is_none() {
@@ -49,7 +53,7 @@ impl<P: Ports> ScheduledRuns<P> {
             }
             let anchor = match self.latest_run_counting_for_schedule(plan.id()).await? {
                 Some(started_at) => started_at.to_zoned(time_zone.clone()),
-                None => seen_since(plan.id()),
+                None => self.first_seen(plan.id(), &now),
             };
             if let Some(due_at) = plan.next_scheduled_run_after(&anchor) {
                 due_plans.push(DuePlan {
@@ -60,6 +64,18 @@ impl<P: Ports> ScheduledRuns<P> {
         }
         due_plans.sort_by_key(|due_plan| due_plan.due_at.timestamp());
         Ok(due_plans)
+    }
+
+    fn first_seen(&self, plan_id: BackupPlanId, now: &Zoned) -> Zoned {
+        // A poisoned lock only means another caller panicked, the times in it are still valid.
+        let mut first_seen = self
+            .first_seen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        first_seen
+            .entry(plan_id)
+            .or_insert_with(|| now.clone())
+            .clone()
     }
 
     async fn latest_run_counting_for_schedule(
@@ -176,10 +192,9 @@ mod tests {
             self.ports.history.save(&record).await.unwrap();
         }
 
-        /// When the plans are due, counting plans without a run from now.
         async fn due_plans(&self) -> Vec<(BackupPlanId, Zoned)> {
             self.scheduled_runs
-                .due_plans(|_| zoned(NOW))
+                .due_plans()
                 .await
                 .unwrap()
                 .into_iter()
@@ -231,6 +246,24 @@ mod tests {
         let due_plans = fixture.due_plans().await;
 
         assert_eq!(due_plans, vec![(plan_id(1), zoned(expected))]);
+    }
+
+    #[tokio::test]
+    async fn should_keep_counting_a_plan_without_runs_from_when_it_was_first_seen() {
+        let fixture = Fixture::new();
+        fixture.store_plan(1, Some(every_six_hours())).await;
+        fixture.due_plans().await;
+
+        fixture
+            .ports
+            .clock
+            .advance(jiff::SignedDuration::from_hours(2));
+        let due_plans = fixture.due_plans().await;
+
+        assert_eq!(
+            due_plans,
+            vec![(plan_id(1), zoned("2026-05-12T16:00[Europe/Berlin]"))]
+        );
     }
 
     #[tokio::test]

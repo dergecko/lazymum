@@ -20,6 +20,7 @@ fn plan(number: u128, name: &str) -> PlanView {
             versions_to_keep: 3,
         },
         is_enabled: true,
+        next_scheduled_run_at: None,
     }
 }
 

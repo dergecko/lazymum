@@ -129,6 +129,8 @@ pub struct PlanView {
     pub settings: PlanSettingsView,
     /// Whether schedules and USB triggers start the plan.
     pub is_enabled: bool,
+    /// When the schedule starts the plan next. A time that has passed means it starts now.
+    pub next_scheduled_run_at: Option<Timestamp>,
 }
 
 /// What started a run.

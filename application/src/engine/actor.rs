@@ -22,12 +22,14 @@ use crate::ports::repository::Repository;
 use crate::use_cases::backup_run::BackupRun;
 use crate::use_cases::configuration::{Configuration, ConfigurationError};
 use crate::use_cases::interrupted_runs::InterruptedRuns;
+use crate::use_cases::scheduled_runs::ScheduledRuns;
 
 /// The engine's state, owned by its actor task.
 pub(super) struct Engine<P: Ports> {
     pub(super) ports: Arc<P>,
     configuration: Configuration<P>,
     pub(super) backup_run: Arc<BackupRun<P>>,
+    scheduled_runs: Arc<ScheduledRuns<P>>,
     pub(super) events: broadcast::Sender<Event>,
     pub(super) requests: mpsc::WeakUnboundedSender<Request>,
     /// Plans currently running, with the token that stops them.
@@ -43,6 +45,7 @@ impl<P: Ports> Engine<P> {
         Self {
             configuration: Configuration::new(Arc::clone(&ports)),
             backup_run: Arc::new(BackupRun::new(Arc::clone(&ports))),
+            scheduled_runs: Arc::new(ScheduledRuns::new(Arc::clone(&ports))),
             ports,
             events,
             requests,
@@ -60,6 +63,7 @@ impl<P: Ports> Engine<P> {
         // Started only now, so a run missed while the app was closed resumes an interrupted snapshot.
         let scheduler = Scheduler::new(
             Arc::clone(&self.ports),
+            Arc::clone(&self.scheduled_runs),
             self.requests.clone(),
             self.events.subscribe(),
         );
@@ -252,7 +256,19 @@ impl<P: Ports> Engine<P> {
                     .await
                     .map_err(IntoRejection::into_rejection)?;
                 plans.sort_by_key(|plan| by_name(plan.name()));
-                QueryResult::Plans(plans.to_view())
+                let due_plans = self
+                    .scheduled_runs
+                    .due_plans()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                let mut views = plans.to_view();
+                for view in &mut views {
+                    view.next_scheduled_run_at = due_plans
+                        .iter()
+                        .find(|due_plan| due_plan.plan_id.to_view() == view.id)
+                        .map(|due_plan| due_plan.due_at.timestamp());
+                }
+                QueryResult::Plans(views)
             }
             Query::GetHistory {
                 plan_id,

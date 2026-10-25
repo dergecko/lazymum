@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use api::messages::Event;
 use domain::ids::BackupPlanId;
-use jiff::{SignedDuration, Timestamp, Zoned};
+use jiff::{SignedDuration, Timestamp};
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::mpsc;
 
@@ -20,11 +20,9 @@ const RETRY_AFTER: SignedDuration = SignedDuration::from_secs(60);
 /// Sleeps until the next plan is due and asks the engine to start it.
 pub(super) struct Scheduler<P: Ports> {
     ports: Arc<P>,
-    scheduled_runs: ScheduledRuns<P>,
+    scheduled_runs: Arc<ScheduledRuns<P>>,
     requests: mpsc::WeakUnboundedSender<Request>,
     events: broadcast::Receiver<Event>,
-    /// When each plan was first seen, for plans without a run their schedule counts from.
-    first_seen: HashMap<BackupPlanId, Zoned>,
     /// The time each plan was last started for, so a slot starts once while its run is being recorded.
     started_slots: HashMap<BackupPlanId, Timestamp>,
 }
@@ -32,15 +30,15 @@ pub(super) struct Scheduler<P: Ports> {
 impl<P: Ports> Scheduler<P> {
     pub(super) fn new(
         ports: Arc<P>,
+        scheduled_runs: Arc<ScheduledRuns<P>>,
         requests: mpsc::WeakUnboundedSender<Request>,
         events: broadcast::Receiver<Event>,
     ) -> Self {
         Self {
-            scheduled_runs: ScheduledRuns::new(Arc::clone(&ports)),
             ports,
+            scheduled_runs,
             requests,
             events,
-            first_seen: HashMap::new(),
             started_slots: HashMap::new(),
         }
     }
@@ -62,17 +60,7 @@ impl<P: Ports> Scheduler<P> {
     /// `None` once the engine is gone.
     async fn start_due_plans(&mut self) -> Option<Option<Timestamp>> {
         let now = self.ports.clock().now();
-        let first_seen = &mut self.first_seen;
-        let due_plans = self
-            .scheduled_runs
-            .due_plans(|plan_id| {
-                first_seen
-                    .entry(plan_id)
-                    .or_insert_with(|| now.clone())
-                    .clone()
-            })
-            .await;
-        let Ok(due_plans) = due_plans else {
+        let Ok(due_plans) = self.scheduled_runs.due_plans().await else {
             return Some(now.timestamp().checked_add(RETRY_AFTER).ok());
         };
         let mut wake_time = None;

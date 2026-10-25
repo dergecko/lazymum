@@ -164,6 +164,8 @@ impl ToView for BackupPlan {
                 versions_to_keep: self.retention_policy().versions_to_keep().get(),
             },
             is_enabled: self.is_enabled(),
+            // Depends on the history and the time, so the engine fills it in.
+            next_scheduled_run_at: None,
         }
     }
 }
