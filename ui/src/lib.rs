@@ -6,12 +6,18 @@ pub mod drives;
 pub mod history;
 pub mod localization;
 pub mod text;
+mod theme;
 pub mod view_model;
 mod views;
 pub mod wizard;
 
 use api::views::LanguageView;
 use connection::{Connection, Repainter};
+
+/// Size the window opens with, room for the sidebar next to a plan card.
+const WINDOW_SIZE: [f32; 2] = [1200.0, 820.0];
+/// Smallest the window gets, so the sidebar and a card still fit.
+const MINIMUM_WINDOW_SIZE: [f32; 2] = [900.0, 600.0];
 
 /// Opens the window and runs until the user closes it.
 ///
@@ -23,7 +29,12 @@ pub fn run(
 ) -> eframe::Result {
     eframe::run_native(
         "lazymum",
-        eframe::NativeOptions::default(),
+        eframe::NativeOptions {
+            viewport: eframe::egui::ViewportBuilder::default()
+                .with_inner_size(WINDOW_SIZE)
+                .with_min_inner_size(MINIMUM_WINDOW_SIZE),
+            ..Default::default()
+        },
         Box::new(move |creation_context| {
             Ok(Box::new(app::LazymumApp::new(
                 creation_context,

@@ -10,8 +10,21 @@ use api::views::LanguageView;
 
 use crate::connection::{Connection, Repainter};
 use crate::localization::system_language;
+use crate::theme;
 use crate::view_model::ViewModel;
+use crate::views::tiles::page;
 use crate::views::{self, FolderKind, UserAction};
+
+/// Width of the sidebar with the sections.
+const SIDEBAR_WIDTH: f32 = 256.0;
+/// Widest the plans and drives get, so lines stay easy to read.
+const PAGE_WIDTH: f32 = 900.0;
+/// Widest the wizard gets, so its form stays easy to follow.
+const WIZARD_WIDTH: f32 = 780.0;
+/// Widest the history gets, enough for its columns.
+const HISTORY_WIDTH: f32 = 1100.0;
+/// Widest the settings get.
+const SETTINGS_WIDTH: f32 = 720.0;
 
 pub(crate) struct LazymumApp {
     connection: Connection,
@@ -28,6 +41,7 @@ impl LazymumApp {
         forced_language: Option<LanguageView>,
     ) -> Self {
         repainter.attach(creation_context.egui_ctx.clone());
+        theme::apply(&creation_context.egui_ctx);
         let (view_model, outgoing) = ViewModel::start(forced_language, system_language());
         connection.send(outgoing);
         Self {
@@ -90,20 +104,8 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
-            UserAction::OpenDrives => self.view_model.open_drives(),
-            UserAction::CloseDrives => {
-                self.view_model.close_drives();
-                Vec::new()
-            }
+            UserAction::ShowSection(section) => self.view_model.show_section(section),
             UserAction::RegisterDrive => self.view_model.register_drive(),
-            UserAction::OpenSettings => {
-                self.view_model.is_settings_open = true;
-                Vec::new()
-            }
-            UserAction::CloseSettings => {
-                self.view_model.is_settings_open = false;
-                Vec::new()
-            }
             UserAction::SetStartsWithComputer(starts_with_computer) => self
                 .view_model
                 .set_starts_with_computer(starts_with_computer),
@@ -142,40 +144,29 @@ impl eframe::App for LazymumApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let switches_language = egui::Panel::top("language")
-            .show(ui, |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    views::language::flag_button(ui, &self.view_model.localization)
-                })
-                .inner
-            })
+        let sidebar = egui::Frame::new()
+            .fill(theme::SURFACE)
+            .inner_margin(egui::Margin::symmetric(16, 20));
+        let mut actions = egui::Panel::left("sidebar")
+            .frame(sidebar)
+            .resizable(false)
+            .exact_size(SIDEBAR_WIDTH)
+            .show(ui, |ui| views::sidebar::show(ui, &self.view_model))
             .inner;
-        if switches_language {
-            self.apply(UserAction::SwitchLanguage, ui.ctx());
-        }
         let view_model = &mut self.view_model;
-        let actions = egui::CentralPanel::default()
+        let content = egui::Frame::new()
+            .fill(theme::BACKGROUND)
+            .inner_margin(egui::Margin::symmetric(40, 32));
+        let shown = egui::CentralPanel::default()
+            .frame(content)
             .show(ui, |ui| {
-                if let Some(wizard) = view_model.wizard.as_mut() {
-                    views::wizard::show(ui, wizard, &view_model.localization)
-                } else if let Some(history) = &view_model.history {
-                    let rejection = view_model.rejection.as_ref();
-                    let localization = &view_model.localization;
-                    views::history::show(ui, history, rejection, Timestamp::now(), localization)
-                } else if let Some(drives) = view_model.drives.as_mut() {
-                    views::drives::show(ui, drives, &view_model.localization)
-                } else if view_model.is_settings_open {
-                    views::settings::show(
-                        ui,
-                        &view_model.preferences,
-                        view_model.rejection.as_ref(),
-                        &view_model.localization,
-                    )
-                } else {
-                    views::home::show(ui, view_model, Timestamp::now())
-                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| show_page(ui, view_model))
+                    .inner
             })
             .inner;
+        actions.extend(shown);
         let context = ui.ctx().clone();
         for action in actions {
             self.apply(action, &context);
@@ -185,5 +176,37 @@ impl eframe::App for LazymumApp {
         {
             self.view_model.unopened_folder = Some(folder);
         }
+    }
+}
+
+/// Draws the open screen, or the plans when none is open.
+fn show_page(ui: &mut egui::Ui, view_model: &mut ViewModel) -> Vec<UserAction> {
+    let localization = &view_model.localization;
+    if let Some(wizard) = view_model.wizard.as_mut() {
+        page(ui, WIZARD_WIDTH, |ui| {
+            views::wizard::show(ui, wizard, localization)
+        })
+    } else if let Some(history) = &view_model.history {
+        let rejection = view_model.rejection.as_ref();
+        page(ui, HISTORY_WIDTH, |ui| {
+            views::history::show(ui, history, rejection, Timestamp::now(), localization)
+        })
+    } else if let Some(drives) = view_model.drives.as_mut() {
+        page(ui, PAGE_WIDTH, |ui| {
+            views::drives::show(ui, drives, localization)
+        })
+    } else if view_model.is_settings_open {
+        page(ui, SETTINGS_WIDTH, |ui| {
+            views::settings::show(
+                ui,
+                &view_model.preferences,
+                view_model.rejection.as_ref(),
+                localization,
+            )
+        })
+    } else {
+        page(ui, PAGE_WIDTH, |ui| {
+            views::home::show(ui, view_model, Timestamp::now())
+        })
     }
 }

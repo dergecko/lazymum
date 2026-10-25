@@ -80,6 +80,16 @@ failed-files-more = { $count ->
    *[other] and { $count } more files
 }
 
+## When a plan runs
+
+schedule-manual = Only manually
+schedule-daily = Every day at { $time }
+schedule-weekly = { $days } at { $time }
+schedule-hours = { $hours ->
+    [one] Every hour
+   *[other] Every { $hours } hours
+}
+
 ## Sizes, durations and times
 
 size-bytes = { $count } bytes
@@ -116,16 +126,36 @@ button-close = Close
 button-dismiss = Dismiss
 button-cancel = Cancel
 button-open = Open
+button-back-to-plans = Back to plans
+
+## Sidebar
+
+sidebar-plans = Backup plans
+sidebar-drives = Drives
+sidebar-settings = Settings
+sidebar-status-no-plans = Nothing backed up yet
+sidebar-status-no-plans-explanation = Create a backup plan to get started.
+sidebar-status-backed-up = All backups are fine
+sidebar-status-backed-up-explanation = Your important files are safe.
+sidebar-status-running = A backup is running
+sidebar-status-running-explanation = lazymum is copying your files right now.
+sidebar-status-not-backed-up-yet = Not everything is backed up yet
+sidebar-status-not-backed-up-yet-explanation = Start a backup to keep your files safe.
+sidebar-status-needs-attention = A backup needs a look
+sidebar-status-needs-attention-explanation = The plans show what happened.
+sidebar-status-failed = A backup failed
+sidebar-status-failed-explanation = The plans show what went wrong.
 
 ## Plan list
 
-home-heading = Backups
-home-new-plan = + New backup plan
-home-drives = Drives
+home-heading = Your backup plans
+home-explanation = What gets backed up, when, and where it goes.
+home-new-plan = +  Create new plan
 home-no-plans = No backup plans yet.
 home-unopened-folder = The file manager could not open { $folder }.
 plan-running = Running
 plan-latest = { $outcome }, { $moment }
+plan-latest-heading = Latest backup
 plan-not-backed-up-yet = Not backed up yet
 plan-drive-ready = { $drive } connected, ready
 plan-next-backup = Next backup: { $moment }
@@ -139,12 +169,17 @@ plan-stopping = Stopping…
 plan-start-over = Start over
 plan-history = History
 plan-open-backup-folder = Open backup folder
+plan-keeps = { $count ->
+    [one] Keeps only the latest backup. Older ones are deleted automatically.
+   *[other] Keeps the last { $count } backups. Older ones are deleted automatically.
+}
 snapshot-not-available = not available right now
 snapshot-none-yet = no finished backup yet
 
 ## History
 
 history-heading = History of { $plan }
+history-explanation = Every backup of this plan, the newest first.
 history-loading = Loading…
 history-empty = Not backed up yet.
 history-column-when = When
@@ -176,7 +211,8 @@ drives-file-size-limit = Files over { $maximum } can't be stored.
 ## New-plan wizard
 
 wizard-heading = New backup plan
-wizard-step = Step { $number } of 5 · { $title }
+wizard-explanation = Let's set up a routine that keeps your files safe.
+wizard-step = Step { $number } of 5
 wizard-title-source-folders = What should be backed up?
 wizard-title-destinations = Where should the backup go?
 wizard-title-schedule = When should it run?
@@ -184,6 +220,7 @@ wizard-title-versions = How many versions should be kept?
 wizard-title-summary = Name and check
 wizard-add-folder = + Add folder…
 wizard-add-drive = + Add drive
+wizard-source-folders-explanation = Add one or more folders. Everything inside them is backed up.
 wizard-destinations-explanation = A folder, a mounted network share, or a USB drive set up under "Drives".
 wizard-drive = { $drive } (USB drive)
 wizard-drive-subfolder = Folder on the drive:
@@ -192,6 +229,7 @@ wizard-drive-with-subfolder = { $drive } (USB drive), folder { $subfolder }
 wizard-keep-the-last = Keep the last
 wizard-backups = backups
 wizard-versions-explanation = Older ones are deleted automatically. Files that didn't change take no extra space.
+wizard-versions-example = Example: with { $count }, the oldest backup is deleted once backup number { $next } is finished.
 wizard-back = Back
 wizard-next = Next
 wizard-creating = Creating…
@@ -205,18 +243,13 @@ wizard-weekly = On these days:
 wizard-at = at
 wizard-every = Every
 wizard-hours = hours
-wizard-schedule-explanation = Runs while lazymum is open. A backup missed while it was closed runs when it starts.
-wizard-name = Name:
+wizard-schedule-explanation = lazymum takes care of it in the background while it is open. A backup missed while it was closed runs when it starts.
+wizard-name = Name of the plan
 wizard-summary-backs-up = Backs up
 wizard-summary-to = To
 wizard-summary-when = When
 wizard-summary-keeps = Keeps
-wizard-summary-daily = Every day at { $time }
-wizard-summary-weekly = { $days } at { $time }
-wizard-summary-hours = { $hours ->
-    [one] Every hour
-   *[other] Every { $hours } hours
-}
+wizard-summary-explanation = Give the plan a name and check that everything is right.
 wizard-summary-versions = { $count ->
     [one] the last backup
    *[other] the last { $count } backups
@@ -235,8 +268,9 @@ language-switch = English. Click for German (Deutsch).
 
 ## Settings
 
-home-settings = Settings
 settings-heading = Settings
+settings-explanation = How lazymum itself behaves.
+settings-startup = Starting
 settings-starts-with-computer = Start lazymum with the computer
 settings-starts-with-computer-explanation = lazymum then opens when you log in, so scheduled backups and drives that start backups work without opening it yourself.
 settings-language = Language

@@ -6,9 +6,12 @@ use eframe::egui::{self, Color32, RichText};
 use jiff::Timestamp;
 
 use super::UserAction;
+use super::home::problem_notice;
+use super::tiles::{self, CARD_SPACING};
 use crate::history::History;
 use crate::localization::Localization;
 use crate::text::{self, Describe, day_and_time, duration, size};
+use crate::theme;
 
 /// Failed files listed when pointing at a partly failed run, so the list fits on the screen.
 pub(crate) const FAILED_FILES_SHOWN: usize = 20;
@@ -22,68 +25,70 @@ pub(crate) fn show(
     localization: &Localization,
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
-    ui.horizontal(|ui| {
-        ui.heading(localization.text_with(
-            "history-heading",
-            &[("plan", history.plan_name.clone().into())],
-        ));
-        if ui.button(localization.text("button-close")).clicked() {
-            actions.push(UserAction::CloseHistory);
-        }
-    });
-    if let Some(rejection) = rejection {
-        ui.horizontal(|ui| {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                rejection.describe(localization),
-            );
-            if ui
-                .small_button(localization.text("button-dismiss"))
-                .clicked()
-            {
-                actions.push(UserAction::DismissRejection);
-            }
-        });
+    if theme::back_link(ui, &localization.text("button-back-to-plans")) {
+        actions.push(UserAction::CloseHistory);
     }
     ui.add_space(8.0);
-    if history.entries().is_empty() {
-        ui.label(if history.is_loading() {
-            localization.text("history-loading")
-        } else {
-            localization.text("history-empty")
-        });
-        return actions;
+    theme::page_header(
+        ui,
+        &localization.text_with(
+            "history-heading",
+            &[("plan", history.plan_name.clone().into())],
+        ),
+        &localization.text("history-explanation"),
+    );
+    ui.add_space(24.0);
+    if let Some(rejection) = rejection {
+        if problem_notice(ui, &rejection.describe(localization), localization) {
+            actions.push(UserAction::DismissRejection);
+        }
+        ui.add_space(CARD_SPACING);
     }
-    egui::ScrollArea::both().show(ui, |ui| {
-        egui::Grid::new("history")
-            .striped(true)
-            .spacing([16.0, 6.0])
-            .show(ui, |ui| {
-                for heading in [
-                    "history-column-when",
-                    "history-column-trigger",
-                    "history-column-destination",
-                    "history-column-result",
-                    "history-column-files",
-                    "history-column-copied",
-                    "history-column-took",
-                ] {
-                    ui.label(RichText::new(localization.text(heading)).strong());
-                }
-                ui.end_row();
-                for entry in history.entries() {
-                    show_entry(ui, entry, now, localization);
-                }
-            });
+    tiles::full_width_card(ui, |ui| {
+        if history.entries().is_empty() {
+            let text = if history.is_loading() {
+                localization.text("history-loading")
+            } else {
+                localization.text("history-empty")
+            };
+            ui.label(RichText::new(text).color(theme::MUTED_TEXT));
+            return;
+        }
+        egui::ScrollArea::horizontal().show(ui, |ui| {
+            egui::Grid::new("history")
+                .striped(true)
+                .spacing([20.0, 10.0])
+                .show(ui, |ui| {
+                    for heading in [
+                        "history-column-when",
+                        "history-column-trigger",
+                        "history-column-destination",
+                        "history-column-result",
+                        "history-column-files",
+                        "history-column-copied",
+                        "history-column-took",
+                    ] {
+                        ui.label(theme::caption(&localization.text(heading)));
+                    }
+                    ui.end_row();
+                    for entry in history.entries() {
+                        show_entry(ui, entry, now, localization);
+                    }
+                });
+        });
         ui.add_space(8.0);
-        if history.can_load_older_runs()
-            && ui.button(localization.text("history-load-older")).clicked()
-        {
-            actions.push(UserAction::LoadOlderRuns);
-        }
-        if history.is_loading() {
-            ui.spinner();
-        }
+        ui.horizontal(|ui| {
+            if history.can_load_older_runs()
+                && ui
+                    .add(theme::quiet_button(localization.text("history-load-older")))
+                    .clicked()
+            {
+                actions.push(UserAction::LoadOlderRuns);
+            }
+            if history.is_loading() {
+                ui.spinner();
+            }
+        });
     });
     actions
 }
@@ -140,7 +145,7 @@ fn show_entry(
 fn outcome_color(ui: &egui::Ui, outcome: &OutcomeView) -> Color32 {
     let visuals = ui.visuals();
     match outcome {
-        OutcomeView::Success => visuals.text_color(),
+        OutcomeView::Success => theme::SUCCESS,
         OutcomeView::Failed { .. } => visuals.error_fg_color,
         OutcomeView::PartialFailure { .. }
         | OutcomeView::Stopped

@@ -1151,3 +1151,91 @@ fn should_put_a_skipped_run_at_the_top_of_the_open_history() {
         "the card keeps showing the run"
     );
 }
+
+#[test_case(None, RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
+#[test_case(Some(OutcomeView::Success), RunState::Running, PlanStatus::Running ; "running whatever came before")]
+#[test_case(Some(OutcomeView::Success), RunState::Idle, PlanStatus::BackedUp ; "backed up")]
+#[test_case(Some(OutcomeView::Stopped), RunState::Idle, PlanStatus::NeedsAttention ; "stopped")]
+#[test_case(Some(OutcomeView::Failed { reason: api::views::FailureView::DeviceRemoved }), RunState::Idle, PlanStatus::Failed ; "failed")]
+fn should_tell_how_a_plan_is_doing(
+    outcome: Option<OutcomeView>,
+    run_state: RunState,
+    expected: PlanStatus,
+) {
+    let latest_entry = outcome.map(|outcome| entry(1, outcome, false));
+    let mut view_model = showing(vec![(plan(1, "Photos"), latest_entry)]);
+    if run_state == RunState::Running {
+        event(
+            &mut view_model,
+            Event::RunStarted {
+                plan_id: plan_id(1),
+                destination: DestinationView::LocalFolder {
+                    path: "/mnt/nas".into(),
+                },
+                is_resumed: false,
+            },
+        );
+    }
+
+    assert_eq!(view_model.plans()[0].status(), expected);
+}
+
+#[test_case(Section::Plans ; "the plans")]
+#[test_case(Section::Drives ; "the drives")]
+#[test_case(Section::Settings ; "the settings")]
+fn should_show_only_the_chosen_section(section: Section) {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    view_model.open_wizard();
+    view_model.open_history(plan_id(1));
+    view_model.open_drives();
+    view_model.is_settings_open = true;
+
+    view_model.show_section(section);
+
+    assert_eq!(view_model.section(), section);
+    assert!(view_model.wizard.is_none());
+    assert!(view_model.history.is_none());
+}
+
+#[test]
+fn should_ask_for_the_connected_drives_when_showing_the_drives() {
+    let mut view_model = showing(Vec::new());
+
+    let outgoing = view_model.show_section(Section::Drives);
+
+    assert_eq!(queries(&outgoing), vec![Query::ListConnectedDrives]);
+}
+
+#[test]
+fn should_count_the_wizard_and_the_history_as_part_of_the_plans() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    view_model.open_drives();
+
+    view_model.open_wizard();
+
+    assert_eq!(view_model.section(), Section::Plans);
+}
+
+#[test_case(Vec::new(), None ; "no plans")]
+#[test_case(vec![Some(OutcomeView::Success), Some(OutcomeView::Success)], Some(PlanStatus::BackedUp) ; "all backed up")]
+#[test_case(vec![Some(OutcomeView::Success), None], Some(PlanStatus::NotBackedUpYet) ; "one not backed up yet")]
+#[test_case(vec![Some(OutcomeView::Success), Some(OutcomeView::Stopped), Some(OutcomeView::Failed { reason: api::views::FailureView::DeviceRemoved })], Some(PlanStatus::Failed) ; "the worst of all")]
+fn should_sum_up_how_all_plans_are_doing(
+    outcomes: Vec<Option<OutcomeView>>,
+    expected: Option<PlanStatus>,
+) {
+    let plans = outcomes
+        .into_iter()
+        .enumerate()
+        .map(|(index, outcome)| {
+            let number = index as u128 + 1;
+            (
+                plan(number, &format!("Plan {number}")),
+                outcome.map(|outcome| entry(number, outcome, false)),
+            )
+        })
+        .collect();
+    let view_model = showing(plans);
+
+    assert_eq!(view_model.overall_status(), expected);
+}

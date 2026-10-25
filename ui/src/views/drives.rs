@@ -3,10 +3,11 @@
 use api::views::{ConnectedDriveView, DestinationCapabilitiesView};
 use eframe::egui::{self, RichText};
 
-use super::UserAction;
+use super::{UserAction, tiles};
 use crate::drives::DrivesScreen;
 use crate::localization::Localization;
 use crate::text::{Describe, size};
+use crate::theme;
 
 /// Draws the drives screen. The name field changes the screen directly, the rest is returned as actions.
 pub(crate) fn show(
@@ -15,28 +16,26 @@ pub(crate) fn show(
     localization: &Localization,
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
-    ui.horizontal(|ui| {
-        ui.heading(localization.text("drives-heading"));
-        if ui.button(localization.text("button-close")).clicked() {
-            actions.push(UserAction::CloseDrives);
-        }
-    });
-    ui.label(localization.text("drives-explanation"));
-    ui.add_space(8.0);
+    theme::page_header(
+        ui,
+        &localization.text("drives-heading"),
+        &localization.text("drives-explanation"),
+    );
+    ui.add_space(24.0);
     if screen.connected().is_empty() {
-        ui.label(if screen.is_loading() {
-            localization.text("drives-looking")
-        } else {
-            localization.text("drives-none")
+        tiles::full_width_card(ui, |ui| {
+            let text = if screen.is_loading() {
+                localization.text("drives-looking")
+            } else {
+                localization.text("drives-none")
+            };
+            ui.label(RichText::new(text).color(theme::MUTED_TEXT));
         });
     }
     let drives = screen.connected().to_vec();
-    for drive in &drives {
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            show_drive(ui, drive, screen, &mut actions, localization);
-        });
-        ui.add_space(4.0);
-    }
+    tiles::tiles(ui, &drives, |ui, drive| {
+        show_drive(ui, drive, screen, &mut actions, localization);
+    });
     actions
 }
 
@@ -52,11 +51,24 @@ fn show_drive(
         .as_ref()
         .map_or(drive.volume_label.as_str(), |device| device.label.as_str());
     ui.horizontal(|ui| {
-        ui.label(RichText::new(name).strong());
-        ui.weak(drive.mount_path.display().to_string());
+        let color = status_color(drive);
+        theme::icon_badge(ui, "🖴", color, tint(color), 48.0, false);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(name).size(18.0).strong());
+            ui.label(
+                RichText::new(drive.mount_path.display().to_string())
+                    .size(14.0)
+                    .color(theme::MUTED_TEXT),
+            );
+        });
     });
     for warning in warnings(drive.capabilities, localization) {
-        ui.colored_label(ui.visuals().warn_fg_color, warning);
+        ui.label(
+            RichText::new(format!("⚠ {warning}"))
+                .size(14.0)
+                .color(theme::WARNING),
+        );
     }
 
     let is_naming_this = screen
@@ -65,16 +77,11 @@ fn show_drive(
         .is_some_and(|naming| naming.mount_path == drive.mount_path);
     if is_naming_this {
         if let Some(naming) = screen.naming.as_mut() {
-            ui.horizontal(|ui| {
-                ui.label(localization.text("drives-name"));
-                ui.text_edit_singleline(&mut naming.label);
-            });
+            ui.label(localization.text("drives-name"));
+            ui.add(egui::TextEdit::singleline(&mut naming.label).desired_width(f32::INFINITY));
         }
         if let Some(rejection) = &screen.rejection {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
-                rejection.describe(localization),
-            );
+            ui.colored_label(theme::FAILURE, rejection.describe(localization));
         }
         ui.horizontal(|ui| {
             let label = if screen.is_registering {
@@ -83,12 +90,15 @@ fn show_drive(
                 localization.text("drives-save")
             };
             if ui
-                .add_enabled(!screen.is_registering, egui::Button::new(label))
+                .add_enabled(!screen.is_registering, theme::primary_button(label))
                 .clicked()
             {
                 actions.push(UserAction::RegisterDrive);
             }
-            if ui.button(localization.text("button-cancel")).clicked() {
+            if ui
+                .add(theme::quiet_button(localization.text("button-cancel")))
+                .clicked()
+            {
                 screen.cancel_naming();
             }
         });
@@ -96,15 +106,48 @@ fn show_drive(
     }
     let button = if drive.registered.is_some() {
         ui.horizontal(|ui| {
-            ui.label(localization.text("drives-used-for-backups"));
-            ui.small_button(localization.text("drives-rename"))
+            theme::chip(
+                ui,
+                "✔",
+                &localization.text("drives-used-for-backups"),
+                theme::SUCCESS_TEXT,
+                theme::SUCCESS_TINT,
+            );
+            ui.add(theme::quiet_button(localization.text("drives-rename")))
         })
         .inner
     } else {
-        ui.button(localization.text("drives-use-for-backups"))
+        ui.add(theme::accent_button(
+            localization.text("drives-use-for-backups"),
+        ))
     };
     if button.clicked() {
         screen.start_naming(drive.mount_path.clone());
+    }
+}
+
+/// Green for drives used for backups, amber with warnings, red when lazymum can't write there.
+fn status_color(drive: &ConnectedDriveView) -> egui::Color32 {
+    match drive.capabilities {
+        None => theme::FAILURE,
+        Some(capabilities)
+            if !capabilities.supports_hard_links
+                || capabilities.maximum_file_size_in_bytes.is_some() =>
+        {
+            theme::WARNING
+        }
+        Some(_) if drive.registered.is_some() => theme::SUCCESS,
+        Some(_) => theme::ACCENT,
+    }
+}
+
+/// The light background that goes with a status colour.
+fn tint(color: egui::Color32) -> egui::Color32 {
+    match color {
+        theme::FAILURE => theme::FAILURE_TINT,
+        theme::WARNING => theme::WARNING_TINT,
+        theme::SUCCESS => theme::SUCCESS_TINT,
+        _ => theme::ACCENT_TINT,
     }
 }
 
@@ -144,6 +187,29 @@ mod tests {
             supports_symbolic_links: supports_hard_links,
             maximum_file_size_in_bytes: maximum,
         }
+    }
+
+    fn drive(
+        registered: bool,
+        capabilities: Option<DestinationCapabilitiesView>,
+    ) -> ConnectedDriveView {
+        ConnectedDriveView {
+            mount_path: "/media/stick".into(),
+            volume_label: "STICK".to_string(),
+            registered: registered.then(|| api::views::UsbDeviceView {
+                id: api::ids::DeviceId(uuid::Uuid::nil()),
+                label: "Blue stick".to_string(),
+            }),
+            capabilities,
+        }
+    }
+
+    #[test_case(drive(true, Some(capabilities(true, None))), theme::SUCCESS ; "used for backups")]
+    #[test_case(drive(false, Some(capabilities(true, None))), theme::ACCENT ; "not used yet")]
+    #[test_case(drive(true, Some(capabilities(false, None))), theme::WARNING ; "with warnings")]
+    #[test_case(drive(false, None), theme::FAILURE ; "not writable")]
+    fn should_colour_a_drive_by_what_it_can_do(drive: ConnectedDriveView, expected: egui::Color32) {
+        assert_eq!(status_color(&drive), expected);
     }
 
     #[test_case(Some(capabilities(true, None)), &[] ; "a drive that can store everything")]

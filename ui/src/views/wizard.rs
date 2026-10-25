@@ -2,24 +2,17 @@
 
 use std::path::PathBuf;
 
-use api::views::{UsbTriggerModeView, WeekdayView};
-use eframe::egui::{self, DragValue, RichText};
+use api::views::UsbTriggerModeView;
+use eframe::egui::{self, Color32, CornerRadius, DragValue, Margin, RichText, Stroke};
 
-use super::{FolderKind, UserAction};
+use super::{FolderKind, UserAction, tiles};
 use crate::localization::Localization;
-use crate::text::Describe;
+use crate::text::{Describe, WEEKDAYS, describe_schedule};
+use crate::theme;
 use crate::wizard::{MAXIMUM_VERSIONS_TO_KEEP, ScheduleChoice, Wizard, WizardStep};
 
-/// The weekdays with the keys of their abbreviations.
-const WEEKDAYS: [(WeekdayView, &str); 7] = [
-    (WeekdayView::Monday, "weekday-monday"),
-    (WeekdayView::Tuesday, "weekday-tuesday"),
-    (WeekdayView::Wednesday, "weekday-wednesday"),
-    (WeekdayView::Thursday, "weekday-thursday"),
-    (WeekdayView::Friday, "weekday-friday"),
-    (WeekdayView::Saturday, "weekday-saturday"),
-    (WeekdayView::Sunday, "weekday-sunday"),
-];
+/// How many steps the wizard has.
+const STEP_COUNT: usize = 5;
 
 /// Draws the current step. Form fields change the wizard directly, the rest is returned as actions.
 pub(crate) fn show(
@@ -28,118 +21,205 @@ pub(crate) fn show(
     localization: &Localization,
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
-    ui.heading(localization.text("wizard-heading"));
-    let (number, title) = match wizard.step {
-        WizardStep::SourceFolders => (1, "wizard-title-source-folders"),
-        WizardStep::Destinations => (2, "wizard-title-destinations"),
-        WizardStep::Schedule => (3, "wizard-title-schedule"),
-        WizardStep::VersionsToKeep => (4, "wizard-title-versions"),
-        WizardStep::Summary => (5, "wizard-title-summary"),
-    };
-    let step = localization.text_with(
-        "wizard-step",
-        &[
-            ("number", number.into()),
-            ("title", localization.text(title).into()),
-        ],
-    );
-    ui.label(RichText::new(step).strong());
+    if theme::back_link(ui, &localization.text("button-back-to-plans")) {
+        actions.push(UserAction::CloseWizard);
+    }
     ui.add_space(8.0);
-
-    match wizard.step {
-        WizardStep::SourceFolders => {
-            folder_list(ui, &mut wizard.source_folders);
-            if ui.button(localization.text("wizard-add-folder")).clicked() {
-                actions.push(UserAction::PickFolder(FolderKind::SourceFolder));
+    theme::page_header(
+        ui,
+        &localization.text("wizard-heading"),
+        &localization.text("wizard-explanation"),
+    );
+    ui.add_space(24.0);
+    tiles::full_width_card(ui, |ui| {
+        let (number, title, explanation) = match wizard.step {
+            WizardStep::SourceFolders => (
+                1,
+                "wizard-title-source-folders",
+                "wizard-source-folders-explanation",
+            ),
+            WizardStep::Destinations => (
+                2,
+                "wizard-title-destinations",
+                "wizard-destinations-explanation",
+            ),
+            WizardStep::Schedule => (3, "wizard-title-schedule", "wizard-schedule-explanation"),
+            WizardStep::VersionsToKeep => {
+                (4, "wizard-title-versions", "wizard-versions-explanation")
             }
-        }
-        WizardStep::Destinations => {
-            folder_list(ui, &mut wizard.destinations);
-            drive_list(ui, wizard, localization);
-            ui.horizontal(|ui| {
+            WizardStep::Summary => (5, "wizard-title-summary", "wizard-summary-explanation"),
+        };
+        step_progress(ui, number);
+        ui.add_space(8.0);
+        ui.label(theme::caption(
+            &localization.text_with("wizard-step", &[("number", number.into())]),
+        ));
+        ui.label(
+            RichText::new(localization.text(title))
+                .size(theme::TITLE_SIZE)
+                .strong(),
+        );
+        ui.label(RichText::new(localization.text(explanation)).color(theme::MUTED_TEXT));
+        ui.add_space(12.0);
+
+        match wizard.step {
+            WizardStep::SourceFolders => {
+                folder_list(ui, &mut wizard.source_folders, "🗀", theme::ACCENT);
                 if ui.button(localization.text("wizard-add-folder")).clicked() {
-                    actions.push(UserAction::PickFolder(FolderKind::Destination));
+                    actions.push(UserAction::PickFolder(FolderKind::SourceFolder));
                 }
-                let drives_to_add = wizard.drives_to_add();
-                ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
-                    ui.menu_button(localization.text("wizard-add-drive"), |ui| {
-                        for drive in drives_to_add {
-                            if ui.button(&drive.label).clicked() {
-                                wizard.add_drive(drive);
-                                ui.close();
+            }
+            WizardStep::Destinations => {
+                folder_list(ui, &mut wizard.destinations, "🗀", theme::SUCCESS);
+                drive_list(ui, wizard, localization);
+                ui.horizontal(|ui| {
+                    if ui.button(localization.text("wizard-add-folder")).clicked() {
+                        actions.push(UserAction::PickFolder(FolderKind::Destination));
+                    }
+                    let drives_to_add = wizard.drives_to_add();
+                    ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
+                        ui.menu_button(localization.text("wizard-add-drive"), |ui| {
+                            for drive in drives_to_add {
+                                if ui.button(&drive.label).clicked() {
+                                    wizard.add_drive(drive);
+                                    ui.close();
+                                }
                             }
-                        }
+                        });
                     });
                 });
-            });
-            ui.label(localization.text("wizard-destinations-explanation"));
-        }
-        WizardStep::Schedule => schedule(ui, wizard, localization),
-        WizardStep::VersionsToKeep => {
-            ui.horizontal(|ui| {
-                ui.label(localization.text("wizard-keep-the-last"));
-                ui.add(
-                    DragValue::new(&mut wizard.versions_to_keep)
-                        .range(1..=MAXIMUM_VERSIONS_TO_KEEP),
-                );
-                ui.label(localization.text("wizard-backups"));
-            });
-            ui.label(localization.text("wizard-versions-explanation"));
-        }
-        WizardStep::Summary => summary(ui, wizard, localization),
-    }
-
-    if let Some(rejection) = &wizard.rejection {
-        ui.add_space(8.0);
-        ui.colored_label(
-            ui.visuals().error_fg_color,
-            rejection.describe(localization),
-        );
-    }
-
-    ui.add_space(16.0);
-    ui.horizontal(|ui| {
-        if wizard.step != WizardStep::SourceFolders
-            && ui.button(localization.text("wizard-back")).clicked()
-        {
-            wizard.back();
-        }
-        if ui.button(localization.text("button-cancel")).clicked() {
-            actions.push(UserAction::CloseWizard);
-        }
-        let can_go_next = wizard.can_go_next();
-        if wizard.step == WizardStep::Summary {
-            let label = if wizard.is_creating {
-                localization.text("wizard-creating")
-            } else {
-                localization.text("wizard-create")
-            };
-            if ui
-                .add_enabled(can_go_next, egui::Button::new(label))
-                .clicked()
-            {
-                actions.push(UserAction::CreatePlan);
             }
-        } else if ui
-            .add_enabled(
-                can_go_next,
-                egui::Button::new(localization.text("wizard-next")),
-            )
-            .clicked()
-        {
-            wizard.next();
+            WizardStep::Schedule => schedule(ui, wizard, localization),
+            WizardStep::VersionsToKeep => {
+                ui.horizontal(|ui| {
+                    ui.label(localization.text("wizard-keep-the-last"));
+                    ui.add(
+                        DragValue::new(&mut wizard.versions_to_keep)
+                            .range(1..=MAXIMUM_VERSIONS_TO_KEEP),
+                    );
+                    ui.label(localization.text("wizard-backups"));
+                });
+                ui.add_space(4.0);
+                theme::notice(ui, "ℹ", theme::ACCENT_TEXT, theme::ACCENT_TINT, |ui| {
+                    ui.label(localization.text_with(
+                        "wizard-versions-example",
+                        &[
+                            ("count", wizard.versions_to_keep.into()),
+                            ("next", (u32::from(wizard.versions_to_keep) + 1).into()),
+                        ],
+                    ));
+                });
+            }
+            WizardStep::Summary => summary(ui, wizard, localization),
         }
+
+        if let Some(rejection) = &wizard.rejection {
+            ui.add_space(8.0);
+            theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+                ui.label(rejection.describe(localization));
+            });
+        }
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.horizontal(|ui| {
+            if wizard.step != WizardStep::SourceFolders
+                && ui.button(localization.text("wizard-back")).clicked()
+            {
+                wizard.back();
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let can_go_next = wizard.can_go_next();
+                if wizard.step == WizardStep::Summary {
+                    let label = if wizard.is_creating {
+                        localization.text("wizard-creating")
+                    } else {
+                        format!("💾  {}", localization.text("wizard-create"))
+                    };
+                    if ui
+                        .add_enabled(can_go_next, theme::primary_button(label))
+                        .clicked()
+                    {
+                        actions.push(UserAction::CreatePlan);
+                    }
+                } else if ui
+                    .add_enabled(
+                        can_go_next,
+                        theme::primary_button(localization.text("wizard-next")),
+                    )
+                    .clicked()
+                {
+                    wizard.next();
+                }
+                if ui
+                    .add(theme::quiet_button(localization.text("button-cancel")))
+                    .clicked()
+                {
+                    actions.push(UserAction::CloseWizard);
+                }
+            });
+        });
     });
     actions
 }
 
+/// A bar of one segment per step, green up to the current one.
+fn step_progress(ui: &mut egui::Ui, current: usize) {
+    let gap = 6.0;
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 4.0), egui::Sense::hover());
+    let segment = (width - gap * (STEP_COUNT - 1) as f32) / STEP_COUNT as f32;
+    for index in 0..STEP_COUNT {
+        let left = rect.left() + index as f32 * (segment + gap);
+        let part =
+            egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(segment, 4.0));
+        let color = if index < current {
+            theme::PRIMARY
+        } else {
+            theme::BORDER
+        };
+        ui.painter().rect_filled(part, CornerRadius::same(2), color);
+    }
+}
+
+/// A chosen item as a tinted row with an icon, like a selected tile.
+fn chosen_row<R>(
+    ui: &mut egui::Ui,
+    icon: &str,
+    color: Color32,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(color.gamma_multiply(0.06))
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(CornerRadius::same(theme::WIDGET_CORNER_RADIUS))
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon).size(18.0).color(color));
+                add_contents(ui)
+            })
+            .inner
+        })
+        .inner
+}
+
+/// A button removing a chosen item, at the right end of its row. Returns whether it was clicked.
+fn remove_button(ui: &mut egui::Ui) -> bool {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add(theme::quiet_button("✖")).clicked()
+    })
+    .inner
+}
+
 /// Lists folders, each with a button removing it.
-fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>) {
+fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>, icon: &str, color: Color32) {
     let mut removed = None;
     for (index, folder) in folders.iter().enumerate() {
-        ui.horizontal(|ui| {
+        chosen_row(ui, icon, color, |ui| {
             ui.label(folder.display().to_string());
-            if ui.small_button("×").clicked() {
+            if remove_button(ui) {
                 removed = Some(index);
             }
         });
@@ -153,18 +233,20 @@ fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>) {
 fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
     let mut removed = None;
     for (index, chosen) in wizard.drives.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
+        chosen_row(ui, "🖴", theme::SUCCESS, |ui| {
             ui.label(localization.text_with(
                 "wizard-drive",
                 &[("drive", chosen.drive.label.clone().into())],
             ));
-            ui.label(localization.text("wizard-drive-subfolder"));
+            ui.label(
+                RichText::new(localization.text("wizard-drive-subfolder")).color(theme::MUTED_TEXT),
+            );
             ui.add(
                 egui::TextEdit::singleline(&mut chosen.subfolder)
                     .hint_text(localization.text("wizard-drive-subfolder-hint"))
                     .desired_width(160.0),
             );
-            if ui.small_button("×").clicked() {
+            if remove_button(ui) {
                 removed = Some(index);
             }
         });
@@ -176,20 +258,22 @@ fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localizatio
 
 fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
     if !wizard.drives.is_empty() {
-        ui.label(localization.text("wizard-when-plugged-in"));
-        ui.horizontal(|ui| {
-            ui.radio_value(
-                &mut wizard.usb_trigger_mode,
-                UsbTriggerModeView::StartAtOnce,
-                localization.text("wizard-start-at-once"),
-            );
-            ui.radio_value(
-                &mut wizard.usb_trigger_mode,
-                UsbTriggerModeView::AskFirst,
-                localization.text("wizard-ask-first"),
-            );
+        theme::notice(ui, "🔌", theme::SUCCESS_TEXT, theme::SUCCESS_TINT, |ui| {
+            ui.label(RichText::new(localization.text("wizard-when-plugged-in")).strong());
+            ui.horizontal(|ui| {
+                ui.radio_value(
+                    &mut wizard.usb_trigger_mode,
+                    UsbTriggerModeView::StartAtOnce,
+                    localization.text("wizard-start-at-once"),
+                );
+                ui.radio_value(
+                    &mut wizard.usb_trigger_mode,
+                    UsbTriggerModeView::AskFirst,
+                    localization.text("wizard-ask-first"),
+                );
+            });
         });
-        ui.separator();
+        ui.add_space(8.0);
     }
     ui.radio_value(
         &mut wizard.schedule_choice,
@@ -242,9 +326,6 @@ fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization)
         );
         ui.label(localization.text("wizard-hours"));
     });
-    if wizard.schedule_choice != ScheduleChoice::Manual {
-        ui.weak(localization.text("wizard-schedule-explanation"));
-    }
 }
 
 fn time_of_day(ui: &mut egui::Ui, wizard: &mut Wizard) {
@@ -259,13 +340,19 @@ fn time_of_day(ui: &mut egui::Ui, wizard: &mut Wizard) {
 
 fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
     let mut name = wizard.name(localization);
-    ui.horizontal(|ui| {
-        ui.label(localization.text("wizard-name"));
-        if ui.text_edit_singleline(&mut name).changed() {
-            wizard.set_name(name.clone());
-        }
-    });
-    ui.separator();
+    ui.label(RichText::new(localization.text("wizard-name")).strong());
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut name)
+                .font(egui::FontId::proportional(18.0))
+                .margin(Margin::symmetric(12, 10))
+                .desired_width(f32::INFINITY),
+        )
+        .changed()
+    {
+        wizard.set_name(name.clone());
+    }
+    ui.add_space(8.0);
     let join = |folders: &[PathBuf]| {
         folders
             .iter()
@@ -273,67 +360,45 @@ fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) 
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let when = match wizard.schedule_choice {
-        ScheduleChoice::Manual => localization.text("wizard-manual"),
-        ScheduleChoice::Daily => {
-            localization.text_with("wizard-summary-daily", &[("time", clock(wizard).into())])
-        }
-        ScheduleChoice::Weekly => {
-            let days: Vec<String> = WEEKDAYS
-                .iter()
-                .filter(|(weekday, _)| wizard.weekdays.contains(weekday))
-                .map(|(_, key)| localization.text(key))
-                .collect();
-            localization.text_with(
-                "wizard-summary-weekly",
-                &[
-                    ("days", days.join(", ").into()),
-                    ("time", clock(wizard).into()),
-                ],
-            )
-        }
-        ScheduleChoice::EveryNumberOfHours => {
-            localization.text_with("wizard-summary-hours", &[("hours", wizard.hours.into())])
-        }
-    };
-    egui::Grid::new("summary").num_columns(2).show(ui, |ui| {
-        ui.label(localization.text("wizard-summary-backs-up"));
-        ui.label(join(&wizard.source_folders));
-        ui.end_row();
-        ui.label(localization.text("wizard-summary-to"));
-        let drives = wizard.drives.iter().map(|chosen| {
-            let drive = ("drive", chosen.drive.label.clone().into());
-            match chosen.subfolder() {
-                Some(subfolder) => localization.text_with(
-                    "wizard-drive-with-subfolder",
-                    &[drive, ("subfolder", subfolder.into())],
-                ),
-                None => localization.text_with("wizard-drive", &[drive]),
-            }
-        });
-        let destinations: Vec<String> = wizard
-            .destinations
-            .iter()
-            .map(|folder| folder.display().to_string())
-            .chain(drives)
-            .collect();
-        ui.label(destinations.join(", "));
-        ui.end_row();
-        ui.label(localization.text("wizard-summary-when"));
-        ui.label(when);
-        ui.end_row();
-        ui.label(localization.text("wizard-summary-keeps"));
-        ui.label(localization.text_with(
-            "wizard-summary-versions",
-            &[("count", wizard.versions_to_keep.into())],
-        ));
-        ui.end_row();
+    let new_plan = wizard.new_plan(localization);
+    theme::inset(ui, |ui| {
+        egui::Grid::new("summary")
+            .num_columns(2)
+            .spacing([24.0, 10.0])
+            .show(ui, |ui| {
+                ui.label(theme::caption(
+                    &localization.text("wizard-summary-backs-up"),
+                ));
+                ui.label(join(&wizard.source_folders));
+                ui.end_row();
+                ui.label(theme::caption(&localization.text("wizard-summary-to")));
+                let drives = wizard.drives.iter().map(|chosen| {
+                    let drive = ("drive", chosen.drive.label.clone().into());
+                    match chosen.subfolder() {
+                        Some(subfolder) => localization.text_with(
+                            "wizard-drive-with-subfolder",
+                            &[drive, ("subfolder", subfolder.into())],
+                        ),
+                        None => localization.text_with("wizard-drive", &[drive]),
+                    }
+                });
+                let destinations: Vec<String> = wizard
+                    .destinations
+                    .iter()
+                    .map(|folder| folder.display().to_string())
+                    .chain(drives)
+                    .collect();
+                ui.label(destinations.join(", "));
+                ui.end_row();
+                ui.label(theme::caption(&localization.text("wizard-summary-when")));
+                ui.label(describe_schedule(new_plan.schedule.as_ref(), localization));
+                ui.end_row();
+                ui.label(theme::caption(&localization.text("wizard-summary-keeps")));
+                ui.label(localization.text_with(
+                    "wizard-summary-versions",
+                    &[("count", wizard.versions_to_keep.into())],
+                ));
+                ui.end_row();
+            });
     });
-}
-
-fn clock(wizard: &Wizard) -> String {
-    format!(
-        "{:02}:{:02}",
-        wizard.time_of_day.hour, wizard.time_of_day.minute
-    )
 }

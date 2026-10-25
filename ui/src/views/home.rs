@@ -1,32 +1,62 @@
-//! The plan list: one card per plan with its state and main button.
+//! The plan list: one card per plan with its state, latest results and main button.
 
 use api::ids::BackupPlanId;
-use api::views::{NewestSnapshotView, OutcomeView};
-use eframe::egui::{self, ProgressBar, RichText};
+use api::views::{NewestSnapshotView, OutcomeView, StatisticsView};
+use eframe::egui::{self, Color32, ProgressBar, RichText};
 use jiff::Timestamp;
 
 use super::UserAction;
+use super::tiles::{self, CARD_SPACING};
 use crate::localization::Localization;
-use crate::text::{self, Describe, day_and_time, moment, remaining};
-use crate::view_model::{PlanButton, PlanCard, ViewModel};
+use crate::text::{self, Describe, day_and_time, describe_schedule, moment, remaining};
+use crate::theme;
+use crate::view_model::{PlanButton, PlanCard, PlanStatus, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
+
+/// The colour of a plan's state and of its latest result.
+fn status_color(status: PlanStatus) -> Color32 {
+    match status {
+        PlanStatus::NotBackedUpYet => theme::IDLE,
+        PlanStatus::Running => theme::ACCENT,
+        PlanStatus::BackedUp => theme::SUCCESS,
+        PlanStatus::NeedsAttention => theme::WARNING,
+        PlanStatus::Failed => theme::FAILURE,
+    }
+}
+
+/// The icon of a plan's state with its background.
+fn status_badge(status: PlanStatus) -> (&'static str, Color32, Color32) {
+    match status {
+        PlanStatus::NotBackedUpYet => ("🕓", theme::IDLE, theme::SUBTLE),
+        PlanStatus::Running => ("⟲", theme::ACCENT, theme::ACCENT_TINT),
+        PlanStatus::BackedUp => ("✔", theme::SUCCESS, theme::SUCCESS_TINT),
+        PlanStatus::NeedsAttention => ("⚠", theme::WARNING, theme::WARNING_TINT),
+        PlanStatus::Failed => ("✖", theme::FAILURE, theme::FAILURE_TINT),
+    }
+}
 
 /// Draws the plan list and returns what the user did.
 pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) -> Vec<UserAction> {
     let mut actions = Vec::new();
     let localization = &view_model.localization;
     ui.horizontal(|ui| {
-        ui.heading(localization.text("home-heading"));
-        if ui.button(localization.text("home-new-plan")).clicked() {
-            actions.push(UserAction::OpenWizard);
-        }
-        if ui.button(localization.text("home-drives")).clicked() {
-            actions.push(UserAction::OpenDrives);
-        }
-        if ui.button(localization.text("home-settings")).clicked() {
-            actions.push(UserAction::OpenSettings);
-        }
+        ui.vertical(|ui| {
+            theme::page_header(
+                ui,
+                &localization.text("home-heading"),
+                &localization.text("home-explanation"),
+            );
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(theme::primary_button(localization.text("home-new-plan")))
+                .clicked()
+            {
+                actions.push(UserAction::OpenWizard);
+            }
+        });
     });
+    ui.add_space(24.0);
     let problem = view_model
         .rejection
         .as_ref()
@@ -40,26 +70,37 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
             })
         });
     if let Some(problem) = problem {
-        ui.horizontal(|ui| {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
-            if ui
-                .small_button(localization.text("button-dismiss"))
-                .clicked()
-            {
-                actions.push(UserAction::DismissRejection);
-            }
-        });
+        let dismissed = problem_notice(ui, &problem, localization);
+        if dismissed {
+            actions.push(UserAction::DismissRejection);
+        }
+        ui.add_space(CARD_SPACING);
     }
     if view_model.plans().is_empty() {
-        ui.label(localization.text("home-no-plans"));
-    }
-    for card in view_model.plans() {
-        ui.add_space(8.0);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            show_card(ui, card, now, &mut actions, localization);
+        tiles::full_width_card(ui, |ui| {
+            ui.label(RichText::new(localization.text("home-no-plans")).color(theme::MUTED_TEXT));
         });
     }
+    for card in view_model.plans() {
+        tiles::full_width_card(ui, |ui| {
+            show_card(ui, card, now, &mut actions, localization)
+        });
+        ui.add_space(CARD_SPACING - ui.spacing().item_spacing.y);
+    }
     actions
+}
+
+/// A red block with the problem and a button to dismiss it. Returns whether it was dismissed.
+pub(crate) fn problem_notice(
+    ui: &mut egui::Ui,
+    problem: &str,
+    localization: &Localization,
+) -> bool {
+    theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+        ui.label(problem);
+        ui.add(theme::quiet_button(localization.text("button-dismiss")))
+            .clicked()
+    })
 }
 
 fn show_card(
@@ -70,49 +111,176 @@ fn show_card(
     localization: &Localization,
 ) {
     let plan_id = card.plan.id;
-    ui.label(RichText::new(&card.plan.settings.name).strong());
-    match &card.latest_entry {
-        Some(entry) => {
-            let outcome = entry.describe(localization);
-            let result = ui.label(localization.text_with(
-                "plan-latest",
-                &[
-                    ("outcome", outcome.into()),
-                    ("moment", moment(entry.started_at, localization).into()),
-                ],
-            ));
-            if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
-                result.on_hover_text(text::failed_files(
-                    failed_files,
-                    FAILED_FILES_SHOWN,
-                    localization,
-                ));
-            }
-        }
-        None => {
-            ui.label(localization.text("plan-not-backed-up-yet"));
-        }
-    }
-    if let Some(ready_drive) = &card.ready_drive {
-        ui.colored_label(
-            ui.visuals().hyperlink_color,
+    let status = card.status();
+    ui.horizontal_top(|ui| {
+        let (icon, color, fill) = status_badge(status);
+        theme::icon_badge(ui, icon, color, fill, 48.0, true);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.label(
+                RichText::new(&card.plan.settings.name)
+                    .size(theme::TITLE_SIZE)
+                    .strong(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                theme::chip(
+                    ui,
+                    "📅",
+                    &describe_schedule(card.plan.settings.schedule.as_ref(), localization),
+                    theme::TEXT,
+                    theme::SUBTLE,
+                );
+                if let Some(ready_drive) = &card.ready_drive {
+                    theme::chip(
+                        ui,
+                        "🔌",
+                        &localization.text_with(
+                            "plan-drive-ready",
+                            &[("drive", ready_drive.label.clone().into())],
+                        ),
+                        theme::SUCCESS_TEXT,
+                        theme::SUCCESS_TINT,
+                    );
+                }
+                if let Some(next_run_at) = card.plan.next_scheduled_run_at
+                    && next_run_at > now
+                {
+                    ui.label(
+                        RichText::new(localization.text_with(
+                            "plan-next-backup",
+                            &[(
+                                "moment",
+                                day_and_time(next_run_at, now, localization).into(),
+                            )],
+                        ))
+                        .size(14.0)
+                        .color(theme::MUTED_TEXT),
+                    );
+                }
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            main_button(ui, card, actions, localization);
+        });
+    });
+    ui.add_space(6.0);
+    theme::inset(ui, |ui| latest_results(ui, card, localization));
+    ui.add_space(2.0);
+    ui.label(
+        RichText::new(format!(
+            "🔁  {}",
             localization.text_with(
-                "plan-drive-ready",
-                &[("drive", ready_drive.label.clone().into())],
-            ),
-        );
+                "plan-keeps",
+                &[("count", card.plan.settings.versions_to_keep.into())],
+            )
+        ))
+        .size(13.0)
+        .color(theme::MUTED_TEXT),
+    );
+    ui.separator();
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .add(theme::quiet_button(format!(
+                "🗐  {}",
+                localization.text("plan-history")
+            )))
+            .clicked()
+        {
+            actions.push(UserAction::OpenHistory(plan_id));
+        }
+        if ui
+            .add(theme::quiet_button(format!(
+                "🗁  {}",
+                localization.text("plan-open-backup-folder")
+            )))
+            .clicked()
+        {
+            actions.push(UserAction::OpenBackupFolder(plan_id));
+        }
+    });
+    if let Some(snapshots) = &card.newest_snapshots {
+        show_newest_snapshots(ui, plan_id, snapshots, actions, localization);
     }
-    if let Some(next_run_at) = card.plan.next_scheduled_run_at
-        && next_run_at > now
+}
+
+/// The plan's main button, with starting over next to it while a backup can be resumed.
+fn main_button(
+    ui: &mut egui::Ui,
+    card: &PlanCard,
+    actions: &mut Vec<UserAction>,
+    localization: &Localization,
+) {
+    let plan_id = card.plan.id;
+    let button = card.button();
+    let (icon, label) = match button {
+        PlanButton::BackupNow => ("▶", "plan-backup-now"),
+        PlanButton::Resume => ("▶", "plan-resume"),
+        PlanButton::Starting => ("⟲", "plan-starting"),
+        PlanButton::Stop => ("⏹", "plan-stop"),
+        PlanButton::Stopping => ("⟲", "plan-stopping"),
+    };
+    let text = format!("{icon}  {}", localization.text(label));
+    if ui
+        .add_enabled(button.is_enabled(), theme::accent_button(text))
+        .clicked()
     {
-        ui.label(localization.text_with(
-            "plan-next-backup",
-            &[(
-                "moment",
-                day_and_time(next_run_at, now, localization).into(),
-            )],
-        ));
+        actions.push(UserAction::PressPlanButton(plan_id));
     }
+    if button == PlanButton::Resume
+        && ui
+            .add(theme::quiet_button(localization.text("plan-start-over")))
+            .clicked()
+    {
+        actions.push(UserAction::StartOver(plan_id));
+    }
+}
+
+/// The outcome of the latest run with its file counts, or the progress while running.
+fn latest_results(ui: &mut egui::Ui, card: &PlanCard, localization: &Localization) {
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(theme::caption(&localization.text("plan-latest-heading")));
+            match &card.latest_entry {
+                Some(entry) => {
+                    let outcome = entry.describe(localization);
+                    let result = ui.label(
+                        RichText::new(localization.text_with(
+                            "plan-latest",
+                            &[
+                                ("outcome", outcome.into()),
+                                ("moment", moment(entry.started_at, localization).into()),
+                            ],
+                        ))
+                        .color(status_color(card.status()))
+                        .strong(),
+                    );
+                    if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
+                        result.on_hover_text(text::failed_files(
+                            failed_files,
+                            FAILED_FILES_SHOWN,
+                            localization,
+                        ));
+                    }
+                }
+                None => {
+                    ui.label(
+                        RichText::new(localization.text("plan-not-backed-up-yet"))
+                            .color(theme::MUTED_TEXT),
+                    );
+                }
+            }
+        });
+        if let Some(statistics) = card
+            .latest_entry
+            .as_ref()
+            .and_then(|entry| entry.statistics.as_ref())
+        {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                file_counts(ui, statistics, localization);
+            });
+        }
+    });
     if let Some(progress) = &card.progress {
         let percent = format!("{:.0}", progress.percent_complete);
         let text = match progress.estimated_time_remaining_in_seconds {
@@ -125,45 +293,51 @@ fn show_card(
             ),
             None => localization.text_with("plan-progress", &[("percent", percent.into())]),
         };
-        ui.add(ProgressBar::new((progress.percent_complete / 100.0) as f32).text(text));
+        ui.add(
+            ProgressBar::new((progress.percent_complete / 100.0) as f32)
+                .fill(theme::ACCENT)
+                .corner_radius(6.0)
+                .text(text),
+        );
     }
-    ui.horizontal(|ui| {
-        let button = card.button();
-        let label = match button {
-            PlanButton::BackupNow => "plan-backup-now",
-            PlanButton::Resume => "plan-resume",
-            PlanButton::Starting => "plan-starting",
-            PlanButton::Stop => "plan-stop",
-            PlanButton::Stopping => "plan-stopping",
-        };
-        if ui
-            .add_enabled(
-                button.is_enabled(),
-                egui::Button::new(localization.text(label)),
-            )
-            .clicked()
-        {
-            actions.push(UserAction::PressPlanButton(plan_id));
-        }
-        if button == PlanButton::Resume
-            && ui
-                .small_button(localization.text("plan-start-over"))
-                .clicked()
-        {
-            actions.push(UserAction::StartOver(plan_id));
-        }
-        if ui.button(localization.text("plan-history")).clicked() {
-            actions.push(UserAction::OpenHistory(plan_id));
-        }
-        if ui
-            .button(localization.text("plan-open-backup-folder"))
-            .clicked()
-        {
-            actions.push(UserAction::OpenBackupFolder(plan_id));
-        }
-    });
-    if let Some(snapshots) = &card.newest_snapshots {
-        show_newest_snapshots(ui, plan_id, snapshots, actions, localization);
+}
+
+/// New, changed and deleted files as small white tags, laid out right to left.
+fn file_counts(ui: &mut egui::Ui, statistics: &StatisticsView, localization: &Localization) {
+    let counts = [
+        (
+            "🗑",
+            statistics.files_deleted,
+            "statistics-deleted",
+            theme::FAINT_TEXT,
+        ),
+        (
+            "✏",
+            statistics.files_changed,
+            "statistics-changed",
+            theme::WARNING,
+        ),
+        (
+            "✚",
+            statistics.files_added,
+            "statistics-new",
+            theme::SUCCESS,
+        ),
+    ];
+    for (icon, count, key, color) in counts {
+        let text = localization.text_with(key, &[("count", count.into())]);
+        egui::Frame::new()
+            .fill(theme::SURFACE)
+            .stroke(egui::Stroke::new(1.0, theme::FAINT_BORDER))
+            .corner_radius(egui::CornerRadius::same(8))
+            .inner_margin(egui::Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(format!("{icon} {text}"))
+                        .size(14.0)
+                        .color(color),
+                );
+            });
     }
 }
 

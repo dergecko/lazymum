@@ -5,12 +5,16 @@ pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod language;
 pub(crate) mod settings;
+pub(crate) mod sidebar;
+pub(crate) mod tiles;
 pub(crate) mod wizard;
 
 use std::path::PathBuf;
 
 use api::ids::BackupPlanId;
 use api::views::LanguageView;
+
+use crate::view_model::Section;
 
 /// Something the user did, applied to the view model by the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,18 +45,12 @@ pub(crate) enum UserAction {
     CloseBackupFolders(BackupPlanId),
     /// Chose a backup folder from the list.
     OpenFolder(PathBuf),
-    /// Opened the drives screen.
-    OpenDrives,
-    /// Left the drives screen.
-    CloseDrives,
+    /// Chose a section in the sidebar.
+    ShowSection(Section),
     /// Saved the name of the drive being named.
     RegisterDrive,
     /// Clicked the flag to switch to the other language.
     SwitchLanguage,
-    /// Opened the settings.
-    OpenSettings,
-    /// Left the settings.
-    CloseSettings,
     /// Switched starting with the computer on or off.
     SetStartsWithComputer(bool),
     /// Chose a language, `None` to follow the computer.

@@ -8,7 +8,8 @@ use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{
-    HistoryEntryView, LanguageView, NewestSnapshotView, PlanView, PreferencesView, ProgressView,
+    HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView, PreferencesView,
+    ProgressView,
 };
 
 use crate::connection::{Incoming, Outgoing, RequestId};
@@ -69,7 +70,60 @@ pub struct PlanCard {
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
 }
 
+/// How a plan is doing, shown as the colour of its tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanStatus {
+    /// Never backed up.
+    NotBackedUpYet,
+    /// Starting, running or stopping.
+    Running,
+    /// The latest run backed up everything.
+    BackedUp,
+    /// The latest run was partly successful, stopped, interrupted or skipped.
+    NeedsAttention,
+    /// The latest run failed.
+    Failed,
+}
+
+impl PlanStatus {
+    /// How much the user should look at it, the higher the more.
+    fn urgency(self) -> u8 {
+        match self {
+            Self::BackedUp => 0,
+            Self::Running => 1,
+            Self::NotBackedUpYet => 2,
+            Self::NeedsAttention => 3,
+            Self::Failed => 4,
+        }
+    }
+}
+
+/// A part of the window chosen in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// The plans, with the wizard and the history.
+    Plans,
+    /// The drives plugged in.
+    Drives,
+    /// The settings of lazymum itself.
+    Settings,
+}
+
 impl PlanCard {
+    /// How the plan is doing.
+    pub fn status(&self) -> PlanStatus {
+        if self.run_state != RunState::Idle {
+            return PlanStatus::Running;
+        }
+        match self.latest_entry.as_ref().map(|entry| &entry.outcome) {
+            None => PlanStatus::NotBackedUpYet,
+            Some(None) => PlanStatus::Running,
+            Some(Some(OutcomeView::Success)) => PlanStatus::BackedUp,
+            Some(Some(OutcomeView::Failed { .. })) => PlanStatus::Failed,
+            Some(Some(_)) => PlanStatus::NeedsAttention,
+        }
+    }
+
     /// What the main button offers right now.
     pub fn button(&self) -> PlanButton {
         match self.run_state {
@@ -187,6 +241,43 @@ impl ViewModel {
     /// The plans in the engine's order.
     pub fn plans(&self) -> &[PlanCard] {
         &self.plans
+    }
+
+    /// How the plan needing the most attention is doing, `None` without plans.
+    pub fn overall_status(&self) -> Option<PlanStatus> {
+        self.plans
+            .iter()
+            .map(PlanCard::status)
+            .max_by_key(|status| status.urgency())
+    }
+
+    /// The section shown right now.
+    pub fn section(&self) -> Section {
+        if self.wizard.is_some() || self.history.is_some() {
+            Section::Plans
+        } else if self.drives.is_some() {
+            Section::Drives
+        } else if self.is_settings_open {
+            Section::Settings
+        } else {
+            Section::Plans
+        }
+    }
+
+    /// Closes whatever is open and shows the section, returning the requests it needs.
+    pub fn show_section(&mut self, section: Section) -> Vec<Outgoing> {
+        self.close_wizard();
+        self.close_history();
+        self.close_drives();
+        self.is_settings_open = false;
+        match section {
+            Section::Plans => Vec::new(),
+            Section::Drives => self.open_drives(),
+            Section::Settings => {
+                self.is_settings_open = true;
+                Vec::new()
+            }
+        }
     }
 
     /// Takes in a message from the engine and returns the follow-up requests it calls for.

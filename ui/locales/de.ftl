@@ -80,6 +80,16 @@ failed-files-more = { $count ->
    *[other] und { $count } weitere Dateien
 }
 
+## Wann ein Plan läuft
+
+schedule-manual = Nur von Hand
+schedule-daily = Jeden Tag um { $time }
+schedule-weekly = { $days } um { $time }
+schedule-hours = { $hours ->
+    [one] Jede Stunde
+   *[other] Alle { $hours } Stunden
+}
+
 ## Größen, Dauern und Zeiten
 
 size-bytes = { $count } Bytes
@@ -115,16 +125,36 @@ button-close = Schließen
 button-dismiss = Ausblenden
 button-cancel = Abbrechen
 button-open = Öffnen
+button-back-to-plans = Zurück zu den Plänen
+
+## Seitenleiste
+
+sidebar-plans = Sicherungspläne
+sidebar-drives = Laufwerke
+sidebar-settings = Einstellungen
+sidebar-status-no-plans = Noch nichts gesichert
+sidebar-status-no-plans-explanation = Zum Start einen Sicherungsplan erstellen.
+sidebar-status-backed-up = Alle Sicherungen in Ordnung
+sidebar-status-backed-up-explanation = Die wichtigen Dateien sind sicher.
+sidebar-status-running = Eine Sicherung läuft
+sidebar-status-running-explanation = lazymum kopiert gerade Dateien.
+sidebar-status-not-backed-up-yet = Noch nicht alles gesichert
+sidebar-status-not-backed-up-yet-explanation = Eine Sicherung starten, damit die Dateien sicher sind.
+sidebar-status-needs-attention = Eine Sicherung braucht einen Blick
+sidebar-status-needs-attention-explanation = Die Pläne zeigen, was passiert ist.
+sidebar-status-failed = Eine Sicherung ist fehlgeschlagen
+sidebar-status-failed-explanation = Die Pläne zeigen, was schiefging.
 
 ## Liste der Pläne
 
-home-heading = Sicherungen
-home-new-plan = + Neuer Sicherungsplan
-home-drives = Laufwerke
+home-heading = Sicherungspläne
+home-explanation = Was gesichert wird, wann und wohin.
+home-new-plan = +  Neuen Plan erstellen
 home-no-plans = Noch keine Sicherungspläne.
 home-unopened-folder = Der Dateimanager konnte { $folder } nicht öffnen.
 plan-running = Läuft
 plan-latest = { $outcome }, { $moment }
+plan-latest-heading = Letzte Sicherung
 plan-not-backed-up-yet = Noch nicht gesichert
 plan-drive-ready = { $drive } angesteckt, bereit
 plan-next-backup = Nächste Sicherung: { $moment }
@@ -138,12 +168,17 @@ plan-stopping = Hält an…
 plan-start-over = Neu beginnen
 plan-history = Verlauf
 plan-open-backup-folder = Sicherungsordner öffnen
+plan-keeps = { $count ->
+    [one] Behält nur die letzte Sicherung. Ältere werden automatisch gelöscht.
+   *[other] Behält die letzten { $count } Sicherungen. Ältere werden automatisch gelöscht.
+}
 snapshot-not-available = gerade nicht erreichbar
 snapshot-none-yet = noch keine fertige Sicherung
 
 ## Verlauf
 
 history-heading = Verlauf von { $plan }
+history-explanation = Jede Sicherung dieses Plans, die neueste zuerst.
 history-loading = Wird geladen…
 history-empty = Noch nicht gesichert.
 history-column-when = Wann
@@ -175,7 +210,8 @@ drives-file-size-limit = Dateien über { $maximum } können nicht gespeichert we
 ## Assistent für neue Pläne
 
 wizard-heading = Neuer Sicherungsplan
-wizard-step = Schritt { $number } von 5 · { $title }
+wizard-explanation = Ein neuer Ablauf, der die Dateien sicher hält.
+wizard-step = Schritt { $number } von 5
 wizard-title-source-folders = Was soll gesichert werden?
 wizard-title-destinations = Wohin soll die Sicherung?
 wizard-title-schedule = Wann soll sie laufen?
@@ -183,6 +219,7 @@ wizard-title-versions = Wie viele Versionen sollen bleiben?
 wizard-title-summary = Name und Überblick
 wizard-add-folder = + Ordner hinzufügen…
 wizard-add-drive = + Laufwerk hinzufügen
+wizard-source-folders-explanation = Einen oder mehrere Ordner hinzufügen. Alles darin wird gesichert.
 wizard-destinations-explanation = Ein Ordner, eine verbundene Netzwerkfreigabe oder ein unter „Laufwerke“ eingerichtetes USB-Laufwerk.
 wizard-drive = { $drive } (USB-Laufwerk)
 wizard-drive-subfolder = Ordner auf dem Laufwerk:
@@ -191,6 +228,7 @@ wizard-drive-with-subfolder = { $drive } (USB-Laufwerk), Ordner { $subfolder }
 wizard-keep-the-last = Die letzten
 wizard-backups = Sicherungen behalten
 wizard-versions-explanation = Ältere werden automatisch gelöscht. Unveränderte Dateien brauchen keinen zusätzlichen Platz.
+wizard-versions-example = Beispiel: Bei { $count } wird die älteste Sicherung gelöscht, sobald Sicherung Nummer { $next } fertig ist.
 wizard-back = Zurück
 wizard-next = Weiter
 wizard-creating = Wird erstellt…
@@ -204,18 +242,13 @@ wizard-weekly = An diesen Tagen:
 wizard-at = um
 wizard-every = Alle
 wizard-hours = Stunden
-wizard-schedule-explanation = Läuft, solange lazymum geöffnet ist. Eine verpasste Sicherung läuft beim nächsten Start.
-wizard-name = Name:
+wizard-schedule-explanation = lazymum erledigt das im Hintergrund, solange es geöffnet ist. Eine verpasste Sicherung läuft beim nächsten Start.
+wizard-name = Name des Plans
 wizard-summary-backs-up = Sichert
 wizard-summary-to = Nach
 wizard-summary-when = Wann
 wizard-summary-keeps = Behält
-wizard-summary-daily = Jeden Tag um { $time }
-wizard-summary-weekly = { $days } um { $time }
-wizard-summary-hours = { $hours ->
-    [one] Jede Stunde
-   *[other] Alle { $hours } Stunden
-}
+wizard-summary-explanation = Dem Plan einen Namen geben und prüfen, ob alles stimmt.
 wizard-summary-versions = { $count ->
     [one] die letzte Sicherung
    *[other] die letzten { $count } Sicherungen
@@ -234,8 +267,9 @@ language-switch = Deutsch. Klicken für Englisch (English).
 
 ## Einstellungen
 
-home-settings = Einstellungen
 settings-heading = Einstellungen
+settings-explanation = Wie sich lazymum selbst verhält.
+settings-startup = Starten
 settings-starts-with-computer = lazymum mit dem Computer starten
 settings-starts-with-computer-explanation = lazymum öffnet sich dann bei der Anmeldung, so laufen geplante Sicherungen und Laufwerke, die Sicherungen starten, ohne dass man es selbst öffnet.
 settings-language = Sprache
