@@ -41,7 +41,7 @@ impl<P: Ports> Engine<P> {
 
         let stop = CancellationToken::new();
         self.running_plans.insert(plan_id, stop.clone());
-        let run = RunTask {
+        let run = BackgroundRun {
             backup_run: Arc::clone(&self.backup_run),
             ports: Arc::clone(&self.ports),
             events: self.events.clone(),
@@ -91,14 +91,14 @@ impl<P: Ports> Engine<P> {
 }
 
 /// One run in the background, reporting its events and releasing the plan at the end.
-struct RunTask<P: Ports> {
+struct BackgroundRun<P: Ports> {
     backup_run: Arc<BackupRun<P>>,
     ports: Arc<P>,
     events: broadcast::Sender<Event>,
     requests: mpsc::WeakUnboundedSender<Request>,
 }
 
-impl<P: Ports> RunTask<P> {
+impl<P: Ports> BackgroundRun<P> {
     async fn execute(self, plan_id: BackupPlanId, trigger: RunTrigger, stop: CancellationToken) {
         let (run_events, received_run_events) = mpsc::unbounded_channel();
         let backup_run = Arc::clone(&self.backup_run);
