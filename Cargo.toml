@@ -18,6 +18,7 @@ dunce = "1.0.5"
 eframe = "0.36.2"
 jiff = "0.2.38"
 filetime = "0.2.29"
+open = "5.4.4"
 figment = { version = "0.10.19", features = ["env"] }
 rfd = "0.17.2"
 serde = { version = "1.0.229", features = ["derive"] }

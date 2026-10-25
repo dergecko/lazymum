@@ -71,6 +71,7 @@ impl LazymumApp {
             UserAction::StartOver(plan_id) => self.view_model.start_over(plan_id),
             UserAction::DismissRejection => {
                 self.view_model.rejection = None;
+                self.view_model.unopened_folder = None;
                 Vec::new()
             }
             UserAction::OpenWizard => {
@@ -88,6 +89,15 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
+            UserAction::OpenBackupFolder(plan_id) => self.view_model.open_backup_folder(plan_id),
+            UserAction::CloseBackupFolders(plan_id) => {
+                self.view_model.close_backup_folders(plan_id);
+                Vec::new()
+            }
+            UserAction::OpenFolder(folder) => {
+                self.view_model.open_folder(folder);
+                Vec::new()
+            }
             UserAction::PickFolder(kind) => {
                 self.open_folder_dialog(kind, context);
                 Vec::new()
@@ -124,6 +134,11 @@ impl eframe::App for LazymumApp {
         let context = ui.ctx().clone();
         for action in actions {
             self.apply(action, &context);
+        }
+        if let Some(folder) = self.view_model.take_folder_to_open()
+            && open::that_detached(&folder).is_err()
+        {
+            self.view_model.unopened_folder = Some(folder);
         }
     }
 }

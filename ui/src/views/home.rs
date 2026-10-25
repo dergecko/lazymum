@@ -1,5 +1,7 @@
 //! The plan list: one card per plan with its state and main button.
 
+use api::ids::BackupPlanId;
+use api::views::BackupFolderView;
 use eframe::egui::{self, ProgressBar, RichText};
 
 use super::UserAction;
@@ -15,9 +17,19 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction>
             actions.push(UserAction::OpenWizard);
         }
     });
-    if let Some(rejection) = &view_model.rejection {
+    let problem = view_model
+        .rejection
+        .as_ref()
+        .map(Describe::describe)
+        .or_else(|| {
+            view_model
+                .unopened_folder
+                .as_ref()
+                .map(|folder| format!("The file manager could not open {}.", folder.display()))
+        });
+    if let Some(problem) = problem {
         ui.horizontal(|ui| {
-            ui.colored_label(ui.visuals().error_fg_color, rejection.describe());
+            ui.colored_label(ui.visuals().error_fg_color, problem);
             if ui.small_button("Dismiss").clicked() {
                 actions.push(UserAction::DismissRejection);
             }
@@ -82,5 +94,41 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, actions: &mut Vec<UserAction>) 
         if ui.button("History").clicked() {
             actions.push(UserAction::OpenHistory(plan_id));
         }
+        if ui.button("Open backup folder").clicked() {
+            actions.push(UserAction::OpenBackupFolder(plan_id));
+        }
     });
+    if let Some(folders) = &card.backup_folders {
+        show_backup_folders(ui, plan_id, folders, actions);
+    }
+}
+
+fn show_backup_folders(
+    ui: &mut egui::Ui,
+    plan_id: BackupPlanId,
+    folders: &[BackupFolderView],
+    actions: &mut Vec<UserAction>,
+) {
+    ui.separator();
+    for folder in folders {
+        ui.horizontal(|ui| {
+            ui.label(folder.destination.describe());
+            match &folder.latest_snapshot {
+                Some(snapshot) => {
+                    if ui.small_button("Open").clicked() {
+                        actions.push(UserAction::OpenFolder(snapshot.clone()));
+                    }
+                }
+                None if !folder.is_reachable => {
+                    ui.weak("not available right now");
+                }
+                None => {
+                    ui.weak("no finished backup yet");
+                }
+            }
+        });
+    }
+    if ui.small_button("Close").clicked() {
+        actions.push(UserAction::CloseBackupFolders(plan_id));
+    }
 }

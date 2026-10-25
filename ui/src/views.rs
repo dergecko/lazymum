@@ -4,16 +4,18 @@ pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod wizard;
 
+use std::path::PathBuf;
+
 use api::ids::BackupPlanId;
 
 /// Something the user did, applied to the view model by the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UserAction {
     /// Pressed the plan's main button.
     PressPlanButton(BackupPlanId),
     /// Chose to throw away the plan's unfinished backup.
     StartOver(BackupPlanId),
-    /// Closed the message about the engine's refusal.
+    /// Closed the message about what went wrong.
     DismissRejection,
     /// Opened the new-plan wizard.
     OpenWizard,
@@ -29,6 +31,12 @@ pub(crate) enum UserAction {
     CloseHistory,
     /// Asked for the next page of the history.
     LoadOlderRuns,
+    /// Asked to see the plan's backups in the file manager.
+    OpenBackupFolder(BackupPlanId),
+    /// Closed the plan's list of backup folders.
+    CloseBackupFolders(BackupPlanId),
+    /// Chose a backup folder from the list.
+    OpenFolder(PathBuf),
 }
 
 /// Which wizard list a picked folder goes into.

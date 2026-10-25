@@ -1,12 +1,13 @@
 //! What the screens show, kept up to date from the engine's answers and events.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use api::ids::BackupPlanId;
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
-use api::views::{HistoryEntryView, PlanView, ProgressView};
+use api::views::{BackupFolderView, HistoryEntryView, PlanView, ProgressView};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::history::{HISTORY_PAGE_SIZE, History};
@@ -58,6 +59,8 @@ pub struct PlanCard {
     pub progress: Option<ProgressView>,
     /// The most recent history entry, for "last backup" and "Resume".
     pub latest_entry: Option<HistoryEntryView>,
+    /// The backup folders to choose from, while the list is open.
+    pub backup_folders: Option<Vec<BackupFolderView>>,
     /// The user discarded the unfinished backup since the latest entry.
     unfinished_backup_discarded: bool,
 }
@@ -89,6 +92,7 @@ impl PlanCard {
             run_state: RunState::Idle,
             progress: None,
             latest_entry: None,
+            backup_folders: None,
             unfinished_backup_discarded: false,
         }
     }
@@ -107,6 +111,7 @@ enum Pending {
         plan_id: BackupPlanId,
         page_number: u32,
     },
+    BackupFolders(BackupPlanId),
 }
 
 /// The state behind every screen.
@@ -121,6 +126,10 @@ pub struct ViewModel {
     pub wizard: Option<Wizard>,
     /// The history screen, while it is open.
     pub history: Option<History>,
+    /// A folder to show in the system file manager, taken by the app.
+    folder_to_open: Option<PathBuf>,
+    /// A folder the system file manager couldn't show, until the user dismisses it.
+    pub unopened_folder: Option<PathBuf>,
 }
 
 impl ViewModel {
@@ -235,6 +244,31 @@ impl ViewModel {
         self.history = None;
     }
 
+    /// Asks where the plan's backups are, to open the only one or list them.
+    pub fn open_backup_folder(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        vec![self.ask(
+            Query::ListBackupFolders { plan_id },
+            Pending::BackupFolders(plan_id),
+        )]
+    }
+
+    /// Closes the plan's list of backup folders.
+    pub fn close_backup_folders(&mut self, plan_id: BackupPlanId) {
+        if let Some(card) = self.card_mut(plan_id) {
+            card.backup_folders = None;
+        }
+    }
+
+    /// Shows a folder in the system file manager.
+    pub fn open_folder(&mut self, folder: PathBuf) {
+        self.folder_to_open = Some(folder);
+    }
+
+    /// The folder to show in the system file manager, once.
+    pub fn take_folder_to_open(&mut self) -> Option<PathBuf> {
+        self.folder_to_open.take()
+    }
+
     /// Throws away the plan's unfinished backup, so the next run starts over.
     pub fn start_over(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
         vec![self.command(
@@ -262,6 +296,22 @@ impl ViewModel {
             ) => {
                 if let Some(history) = self.history_mut(plan_id) {
                     history.receive_page(page_number, entries);
+                }
+                Vec::new()
+            }
+            (Some(Pending::BackupFolders(plan_id)), QueryResult::BackupFolders(folders)) => {
+                match folders.as_slice() {
+                    [
+                        BackupFolderView {
+                            latest_snapshot: Some(folder),
+                            ..
+                        },
+                    ] => self.folder_to_open = Some(folder.clone()),
+                    _ => {
+                        if let Some(card) = self.card_mut(plan_id) {
+                            card.backup_folders = Some(folders);
+                        }
+                    }
                 }
                 Vec::new()
             }

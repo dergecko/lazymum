@@ -624,3 +624,91 @@ fn should_close_the_history() {
 
     assert_eq!(view_model.history, None);
 }
+
+fn backup_folder(
+    destination: &str,
+    is_reachable: bool,
+    latest_snapshot: Option<&str>,
+) -> BackupFolderView {
+    BackupFolderView {
+        destination: DestinationView::LocalFolder {
+            path: destination.into(),
+        },
+        is_reachable,
+        latest_snapshot: latest_snapshot.map(Into::into),
+    }
+}
+
+fn answer_backup_folders(view_model: &mut ViewModel, folders: Vec<BackupFolderView>) {
+    let outgoing = view_model.open_backup_folder(plan_id(1));
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::BackupFolders(folders),
+    });
+}
+
+fn listed_backup_folders(view_model: &ViewModel) -> Option<Vec<BackupFolderView>> {
+    view_model.plans()[0].backup_folders.clone()
+}
+
+#[test]
+fn should_ask_where_the_backups_are_when_opening_the_backup_folder() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    let outgoing = view_model.open_backup_folder(plan_id(1));
+
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::ListBackupFolders {
+            plan_id: plan_id(1)
+        }]
+    );
+}
+
+#[test]
+fn should_open_the_only_backup_folder_directly() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    answer_backup_folders(
+        &mut view_model,
+        vec![backup_folder(
+            "/mnt/nas",
+            true,
+            Some("/mnt/nas/lazymum/1/latest"),
+        )],
+    );
+
+    assert_eq!(
+        view_model.take_folder_to_open(),
+        Some("/mnt/nas/lazymum/1/latest".into())
+    );
+    assert_eq!(view_model.take_folder_to_open(), None);
+    assert_eq!(listed_backup_folders(&view_model), None);
+}
+
+#[test_case(vec![backup_folder("/mnt/nas", true, Some("/mnt/nas/a")), backup_folder("/mnt/usb", true, Some("/mnt/usb/b"))] ; "several destinations")]
+#[test_case(vec![backup_folder("/mnt/nas", false, None)] ; "the only destination is not available")]
+#[test_case(vec![backup_folder("/mnt/nas", true, None)] ; "no finished backup yet")]
+fn should_list_the_backup_folders_when_there_is_no_single_one_to_open(
+    folders: Vec<BackupFolderView>,
+) {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    answer_backup_folders(&mut view_model, folders.clone());
+
+    assert_eq!(view_model.take_folder_to_open(), None);
+    assert_eq!(listed_backup_folders(&view_model), Some(folders));
+}
+
+#[test]
+fn should_close_the_list_of_backup_folders() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    answer_backup_folders(
+        &mut view_model,
+        vec![backup_folder("/mnt/nas", false, None)],
+    );
+
+    view_model.close_backup_folders(plan_id(1));
+
+    assert_eq!(listed_backup_folders(&view_model), None);
+}
