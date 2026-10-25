@@ -5,6 +5,7 @@ pub mod connection;
 pub mod text;
 pub mod view_model;
 mod views;
+pub mod wizard;
 
 use connection::{Connection, Repainter};
 

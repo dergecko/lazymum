@@ -354,3 +354,86 @@ fn should_keep_a_running_plan_running_when_the_plans_are_reloaded() {
     assert_eq!(view_model.plans()[0].plan.settings.name, "Daily renamed");
     assert_eq!(button(&view_model, 1), PlanButton::Stop);
 }
+
+fn view_model_with_complete_wizard() -> ViewModel {
+    let mut view_model = showing(Vec::new());
+    view_model.open_wizard();
+    let wizard = view_model.wizard.as_mut().unwrap();
+    wizard.add_source_folder("/home/anna/Documents".into());
+    wizard.add_destination("/mnt/nas".into());
+    for _ in 0..4 {
+        wizard.next();
+    }
+    view_model
+}
+
+#[test]
+fn should_open_and_close_the_wizard() {
+    let mut view_model = showing(Vec::new());
+
+    view_model.open_wizard();
+    let opened = view_model.wizard.is_some();
+    view_model.close_wizard();
+
+    assert!(opened);
+    assert!(view_model.wizard.is_none());
+}
+
+#[test]
+fn should_send_the_new_plan_and_wait_for_the_engine() {
+    let mut view_model = view_model_with_complete_wizard();
+
+    let outgoing = view_model.create_plan();
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::CreatePlanWithNewGroups { new_plan }, .. }]
+            if new_plan.name == "Documents"
+    ));
+    assert!(view_model.wizard.as_ref().unwrap().is_creating);
+}
+
+#[test]
+fn should_send_nothing_while_the_wizard_is_incomplete() {
+    let mut view_model = showing(Vec::new());
+    view_model.open_wizard();
+
+    assert_eq!(view_model.create_plan(), Vec::new());
+}
+
+#[test]
+fn should_close_the_wizard_once_the_plan_is_created() {
+    let mut view_model = view_model_with_complete_wizard();
+    let outgoing = view_model.create_plan();
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::PlanCreated(plan_id(1))),
+    });
+
+    assert!(view_model.wizard.is_none());
+}
+
+#[test]
+fn should_show_a_refused_plan_on_the_wizard_step_it_concerns() {
+    let mut view_model = view_model_with_complete_wizard();
+    let outgoing = view_model.create_plan();
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::NestedSourceFolder {
+                outer: "/home".into(),
+                inner: "/home/anna/Documents".into(),
+            },
+        }),
+    });
+
+    let wizard = view_model.wizard.as_ref().unwrap();
+    assert_eq!(wizard.step, crate::wizard::WizardStep::SourceFolders);
+    assert!(wizard.rejection.is_some());
+    assert!(
+        view_model.rejection.is_none(),
+        "shown in the wizard, not on the plan list"
+    );
+}

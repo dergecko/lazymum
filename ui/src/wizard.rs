@@ -1,0 +1,256 @@
+//! The new-plan wizard's state: what the user entered, which step is shown and when they may go on.
+
+use std::path::PathBuf;
+
+use api::messages::RejectionReason;
+use api::views::{DestinationView, NewPlanView, ScheduleView, TimeOfDayView, WeekdayView};
+
+/// Most versions the wizard lets the user keep.
+pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
+
+/// The wizard's steps in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WizardStep {
+    /// What should be backed up?
+    SourceFolders,
+    /// Where should the backup go?
+    Destinations,
+    /// When should it run?
+    Schedule,
+    /// How many versions should be kept?
+    VersionsToKeep,
+    /// Name and check.
+    Summary,
+}
+
+/// The kinds of schedules the wizard offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduleChoice {
+    /// Only when the user clicks "Backup Now".
+    Manual,
+    /// Every day at a time.
+    Daily,
+    /// On chosen weekdays at a time.
+    Weekly,
+    /// Every few hours.
+    EveryNumberOfHours,
+}
+
+/// Everything the user entered so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wizard {
+    /// The step shown.
+    pub step: WizardStep,
+    /// Folders to back up, in the order they were added.
+    pub source_folders: Vec<PathBuf>,
+    /// Folders to back up to, in the order they were added.
+    pub destinations: Vec<PathBuf>,
+    /// Which kind of schedule is chosen.
+    pub schedule_choice: ScheduleChoice,
+    /// Time of day for daily and weekly schedules.
+    pub time_of_day: TimeOfDayView,
+    /// Days for weekly schedules.
+    pub weekdays: Vec<WeekdayView>,
+    /// Hours between runs for interval schedules.
+    pub hours: u8,
+    /// How many versions to keep.
+    pub versions_to_keep: u8,
+    /// The engine's refusal, shown on the step it concerns.
+    pub rejection: Option<RejectionReason>,
+    /// The plan is being created and the wizard waits for the engine.
+    pub is_creating: bool,
+    /// The name the user typed. `None` while the suggestion is used.
+    typed_name: Option<String>,
+}
+
+impl Default for Wizard {
+    fn default() -> Self {
+        Self {
+            step: WizardStep::SourceFolders,
+            source_folders: Vec::new(),
+            destinations: Vec::new(),
+            schedule_choice: ScheduleChoice::Manual,
+            time_of_day: TimeOfDayView { hour: 8, minute: 0 },
+            weekdays: vec![
+                WeekdayView::Monday,
+                WeekdayView::Tuesday,
+                WeekdayView::Wednesday,
+                WeekdayView::Thursday,
+                WeekdayView::Friday,
+            ],
+            hours: 6,
+            versions_to_keep: 3,
+            rejection: None,
+            is_creating: false,
+            typed_name: None,
+        }
+    }
+}
+
+impl WizardStep {
+    fn following(self) -> Option<Self> {
+        match self {
+            Self::SourceFolders => Some(Self::Destinations),
+            Self::Destinations => Some(Self::Schedule),
+            Self::Schedule => Some(Self::VersionsToKeep),
+            Self::VersionsToKeep => Some(Self::Summary),
+            Self::Summary => None,
+        }
+    }
+
+    fn preceding(self) -> Option<Self> {
+        match self {
+            Self::SourceFolders => None,
+            Self::Destinations => Some(Self::SourceFolders),
+            Self::Schedule => Some(Self::Destinations),
+            Self::VersionsToKeep => Some(Self::Schedule),
+            Self::Summary => Some(Self::VersionsToKeep),
+        }
+    }
+}
+
+impl Wizard {
+    /// Adds a folder to back up, unless it is already listed.
+    pub fn add_source_folder(&mut self, folder: PathBuf) {
+        if !self.source_folders.contains(&folder) {
+            self.source_folders.push(folder);
+        }
+    }
+
+    /// Adds a folder to back up to, unless it is already listed.
+    pub fn add_destination(&mut self, folder: PathBuf) {
+        if !self.destinations.contains(&folder) {
+            self.destinations.push(folder);
+        }
+    }
+
+    /// Whether the current step is complete enough to go on.
+    pub fn can_go_next(&self) -> bool {
+        match self.step {
+            WizardStep::SourceFolders => !self.source_folders.is_empty(),
+            WizardStep::Destinations => !self.destinations.is_empty(),
+            WizardStep::Schedule => match self.schedule_choice {
+                ScheduleChoice::Weekly => !self.weekdays.is_empty(),
+                ScheduleChoice::EveryNumberOfHours => self.hours > 0,
+                ScheduleChoice::Manual | ScheduleChoice::Daily => true,
+            },
+            WizardStep::VersionsToKeep => {
+                (1..=MAXIMUM_VERSIONS_TO_KEEP).contains(&self.versions_to_keep)
+            }
+            WizardStep::Summary => !self.name().trim().is_empty() && !self.is_creating,
+        }
+    }
+
+    /// Goes to the next step if the current one is complete.
+    pub fn next(&mut self) {
+        if self.can_go_next()
+            && let Some(following) = self.step.following()
+        {
+            self.step = following;
+            self.rejection = None;
+        }
+    }
+
+    /// Goes to the previous step.
+    pub fn back(&mut self) {
+        if let Some(preceding) = self.step.preceding() {
+            self.step = preceding;
+        }
+    }
+
+    /// The plan's name: what the user typed, otherwise a suggestion from the folder names.
+    pub fn name(&self) -> String {
+        match &self.typed_name {
+            Some(typed_name) => typed_name.clone(),
+            None => self.suggested_name(),
+        }
+    }
+
+    /// Replaces the suggested name with the user's own.
+    pub fn set_name(&mut self, name: String) {
+        self.typed_name = Some(name);
+    }
+
+    /// What the wizard collected, as the engine command expects it.
+    pub fn new_plan(&self) -> NewPlanView {
+        let schedule = match self.schedule_choice {
+            ScheduleChoice::Manual => None,
+            ScheduleChoice::Daily => Some(ScheduleView::Daily {
+                time_of_day: self.time_of_day,
+            }),
+            ScheduleChoice::Weekly => Some(ScheduleView::Weekly {
+                weekdays: self.weekdays.clone(),
+                time_of_day: self.time_of_day,
+            }),
+            ScheduleChoice::EveryNumberOfHours => {
+                Some(ScheduleView::EveryNumberOfHours { hours: self.hours })
+            }
+        };
+        NewPlanView {
+            name: self.name().trim().to_string(),
+            source_folders: self.source_folders.clone(),
+            destinations: self
+                .destinations
+                .iter()
+                .map(|folder| DestinationView::LocalFolder {
+                    path: folder.clone(),
+                })
+                .collect(),
+            schedule,
+            versions_to_keep: self.versions_to_keep,
+        }
+    }
+
+    /// Shows why the engine refused the plan, on the step the reason concerns.
+    pub fn show_rejection(&mut self, reason: RejectionReason) {
+        self.is_creating = false;
+        self.step = self.step_concerned_by(&reason).unwrap_or(self.step);
+        self.rejection = Some(reason);
+    }
+
+    fn step_concerned_by(&self, reason: &RejectionReason) -> Option<WizardStep> {
+        Some(match reason {
+            RejectionReason::NoSourceFolders
+            | RejectionReason::DuplicateSourceFolder { .. }
+            | RejectionReason::NestedSourceFolder { .. } => WizardStep::SourceFolders,
+            RejectionReason::PathNotAbsolute { path }
+            | RejectionReason::PathContainsParentComponent { path } => {
+                if self.source_folders.contains(path) {
+                    WizardStep::SourceFolders
+                } else {
+                    WizardStep::Destinations
+                }
+            }
+            RejectionReason::NoDestinations
+            | RejectionReason::DuplicateDestination { .. }
+            | RejectionReason::DestinationInsideSource { .. }
+            | RejectionReason::InvalidSubfolder { .. } => WizardStep::Destinations,
+            RejectionReason::NoWeekdaysSelected
+            | RejectionReason::InvalidTimeOfDay { .. }
+            | RejectionReason::ZeroHourInterval => WizardStep::Schedule,
+            RejectionReason::ZeroVersionsToKeep => WizardStep::VersionsToKeep,
+            RejectionReason::EmptyName
+            | RejectionReason::NameTooLong { .. }
+            | RejectionReason::NameTaken { .. } => WizardStep::Summary,
+            _ => return None,
+        })
+    }
+
+    /// The folder names, e.g. `Documents, Pictures and Music`.
+    fn suggested_name(&self) -> String {
+        let names: Vec<String> = self
+            .source_folders
+            .iter()
+            .filter_map(|folder| folder.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        match names.as_slice() {
+            [] => String::new(),
+            [only] => only.clone(),
+            [all_but_last @ .., last] => format!("{} and {last}", all_but_last.join(", ")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

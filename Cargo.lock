@@ -4202,6 +4202,7 @@ dependencies = [
  "api",
  "eframe",
  "jiff",
+ "test-case",
  "tokio",
  "uuid",
 ]

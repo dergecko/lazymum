@@ -10,6 +10,7 @@ jiff.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
+test-case.workspace = true
 uuid.workspace = true
 
 [lints]

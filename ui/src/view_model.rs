@@ -9,6 +9,7 @@ use api::messages::{
 use api::views::{HistoryEntryView, PlanView, ProgressView};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
+use crate::wizard::{Wizard, WizardStep};
 
 /// Whether a plan is running, as far as the user interface knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +101,7 @@ enum Pending {
     RunPlan(BackupPlanId),
     StopRun(BackupPlanId),
     DiscardUnfinishedBackup(BackupPlanId),
+    CreatePlan,
 }
 
 /// The state behind every screen.
@@ -110,6 +112,8 @@ pub struct ViewModel {
     next_request_id: u64,
     /// The engine's latest refusal, shown until the user dismisses it.
     pub rejection: Option<RejectionReason>,
+    /// The new-plan wizard, while it is open.
+    pub wizard: Option<Wizard>,
 }
 
 impl ViewModel {
@@ -157,6 +161,33 @@ impl ViewModel {
             }
             PlanButton::Starting | PlanButton::Stopping => Vec::new(),
         }
+    }
+
+    /// Opens an empty new-plan wizard.
+    pub fn open_wizard(&mut self) {
+        self.wizard = Some(Wizard::default());
+    }
+
+    /// Closes the wizard without creating anything.
+    pub fn close_wizard(&mut self) {
+        self.wizard = None;
+    }
+
+    /// Sends the plan the wizard collected, if it is complete.
+    pub fn create_plan(&mut self) -> Vec<Outgoing> {
+        let Some(wizard) = self.wizard.as_mut() else {
+            return Vec::new();
+        };
+        if wizard.step != WizardStep::Summary || !wizard.can_go_next() {
+            return Vec::new();
+        }
+        wizard.is_creating = true;
+        wizard.rejection = None;
+        let new_plan = wizard.new_plan();
+        vec![self.command(
+            Command::CreatePlanWithNewGroups { new_plan },
+            Pending::CreatePlan,
+        )]
     }
 
     /// Throws away the plan's unfinished backup, so the next run starts over.
@@ -213,6 +244,11 @@ impl ViewModel {
                     self.rejection = Some(rejected.reason);
                 }
             }
+            (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::CreatePlan), Err(rejected)) => match self.wizard.as_mut() {
+                Some(wizard) => wizard.show_rejection(rejected.reason),
+                None => self.rejection = Some(rejected.reason),
+            },
             (Some(Pending::DiscardUnfinishedBackup(plan_id)), Ok(_)) => {
                 if let Some(card) = self.card_mut(plan_id) {
                     card.unfinished_backup_discarded = true;
