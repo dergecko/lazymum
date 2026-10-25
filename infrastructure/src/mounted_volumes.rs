@@ -30,8 +30,14 @@ fn mounted_volume(disk: &Disk) -> Option<MountedVolume> {
     Some(MountedVolume {
         label: label(disk.name().to_string_lossy().as_ref(), disk.mount_point()),
         mount_path,
-        is_removable: disk.is_removable(),
+        is_removable: disk.is_removable() || is_mounted_by_the_desktop(disk.mount_point()),
     })
+}
+
+/// Linux desktops mount plugged-in drives below these folders, also external hard drives that
+/// the kernel doesn't call removable.
+fn is_mounted_by_the_desktop(mount_point: &Path) -> bool {
+    mount_point.starts_with("/media") || mount_point.starts_with("/run/media")
 }
 
 /// Windows reports the volume's label as its name, Linux the device like `/dev/sdb1`.
@@ -61,6 +67,14 @@ mod tests {
         expected: &str,
     ) {
         assert_eq!(label(name, Path::new(mount_point)), expected);
+    }
+
+    #[test_case("/run/media/anna/DISK", true ; "fedora and arch")]
+    #[test_case("/media/anna/DISK", true ; "debian and ubuntu")]
+    #[test_case("/home", false ; "a partition of the computer")]
+    #[test_case("/mediathek", false ; "a folder only starting like media")]
+    fn should_treat_drives_the_desktop_mounted_as_removable(mount_point: &str, expected: bool) {
+        assert_eq!(is_mounted_by_the_desktop(Path::new(mount_point)), expected);
     }
 
     #[tokio::test]
