@@ -7,7 +7,7 @@ use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
 use domain::configuration::source_group::SourceGroup;
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
-use domain::name::{MAXIMUM_NAME_LENGTH, Name};
+use domain::name::{EveryNumberTaken, Name};
 
 use super::{Configuration, ConfigurationError, Named, ensure_name_is_free};
 use crate::ports::Ports;
@@ -85,40 +85,21 @@ impl<P: Ports> Configuration<P> {
     }
 }
 
-/// Highest number appended to a taken group name before giving up.
-const HIGHEST_GROUP_NUMBER: u32 = 999;
-
 /// `<plan> (<kind>)`, numbered when taken. Deleting a plan keeps its groups, so old names linger.
 async fn free_group_name<T: Aggregate + Named>(
     repository: &impl Repository<T>,
     plan_name: &Name,
     kind: &str,
 ) -> Result<Name, ConfigurationError> {
-    let taken: Vec<String> = repository
+    let taken: Vec<Name> = repository
         .list()
         .await?
         .iter()
-        .map(|group| group.name().as_str().to_lowercase())
+        .map(|group| group.name().clone())
         .collect();
-    let suffix = format!(" ({kind})");
-    let room_for_number = format!(" {HIGHEST_GROUP_NUMBER}").len();
-    let shortened: String = plan_name
-        .as_str()
-        .chars()
-        .take(MAXIMUM_NAME_LENGTH - suffix.len() - room_for_number)
-        .collect();
-    let base = format!("{}{suffix}", shortened.trim_end());
-    let candidates = std::iter::once(base.clone())
-        .chain((2..=HIGHEST_GROUP_NUMBER).map(|number| format!("{base} {number}")));
-    for candidate in candidates {
-        if !taken.contains(&candidate.to_lowercase()) {
-            return Ok(Name::new(&candidate)
-                .expect("a shortened plan name with suffix and number is a valid name"));
-        }
-    }
-    Err(ConfigurationError::NameTaken(Name::new(&base).expect(
-        "a shortened plan name with suffix is a valid name",
-    )))
+    plan_name
+        .with_free_number(&format!(" ({kind})"), &taken)
+        .map_err(|EveryNumberTaken(name)| ConfigurationError::NameTaken(name))
 }
 
 #[cfg(test)]
@@ -127,6 +108,7 @@ mod tests {
 
     use domain::configuration::backup_plan::DestinationInsideSource;
     use domain::configuration::source_group::SourceGroupError;
+    use domain::name::MAXIMUM_NAME_LENGTH;
     use jiff::civil::time;
 
     use super::*;

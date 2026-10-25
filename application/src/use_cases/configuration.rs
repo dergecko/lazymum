@@ -107,7 +107,7 @@ async fn ensure_name_is_free<T: Aggregate + Named>(
         .list()
         .await?
         .iter()
-        .any(|aggregate| Some(aggregate.id()) != except && names_match(aggregate.name(), name));
+        .any(|aggregate| Some(aggregate.id()) != except && aggregate.name().is_same_as(name));
     if is_taken {
         return Err(ConfigurationError::NameTaken(name.clone()));
     }
@@ -130,11 +130,6 @@ impl ConfigurationError {
         plan_names.sort();
         Self::InUse { plan_names }
     }
-}
-
-/// Whether two names count as the same, ignoring case.
-fn names_match(first: &Name, second: &Name) -> bool {
-    first.as_str().to_lowercase() == second.as_str().to_lowercase()
 }
 
 #[cfg(test)]

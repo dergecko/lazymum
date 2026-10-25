@@ -226,7 +226,7 @@ impl<P: Ports> Engine<P> {
     }
 
     async fn try_answer(&self, query: Query) -> Result<QueryResult, RejectionReason> {
-        let by_name = |name: &Name| name.as_str().to_lowercase();
+        let by_name = Name::case_insensitive_key;
         Ok(match query {
             Query::ListSourceGroups => {
                 let mut groups = self

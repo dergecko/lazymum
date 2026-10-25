@@ -5,6 +5,9 @@ use std::fmt;
 /// Longest allowed name, in characters.
 pub const MAXIMUM_NAME_LENGTH: usize = 100;
 
+/// Highest number appended to a taken name before giving up.
+const HIGHEST_NUMBER: u32 = 999;
+
 /// A trimmed, non-empty name of at most [`MAXIMUM_NAME_LENGTH`] characters.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name(String);
@@ -19,6 +22,11 @@ pub enum NameError {
     #[error("name is longer than {MAXIMUM_NAME_LENGTH} characters")]
     TooLong,
 }
+
+/// Every numbered variant of a name is taken. Holds the name without a number.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("every numbered variant of `{0}` is taken")]
+pub struct EveryNumberTaken(pub Name);
 
 impl Name {
     /// Trims surrounding whitespace and validates the result.
@@ -37,6 +45,36 @@ impl Name {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether both names count as the same, which ignores case.
+    pub fn is_same_as(&self, other: &Name) -> bool {
+        self.case_insensitive_key() == other.case_insensitive_key()
+    }
+
+    /// The name in lower case, for sorting regardless of case.
+    pub fn case_insensitive_key(&self) -> String {
+        self.0.to_lowercase()
+    }
+
+    /// `<name><suffix>` that is not among `taken`, numbered " 2", " 3"… if needed.
+    ///
+    /// The name is shortened so that the suffix and the highest number still fit.
+    pub fn with_free_number(&self, suffix: &str, taken: &[Name]) -> Result<Name, EveryNumberTaken> {
+        let room_for_number = format!(" {HIGHEST_NUMBER}").len();
+        let shortened: String = self
+            .0
+            .chars()
+            .take(MAXIMUM_NAME_LENGTH - suffix.chars().count() - room_for_number)
+            .collect();
+        let base = format!("{}{suffix}", shortened.trim_end());
+        let valid =
+            |text: &str| Name::new(text).expect("a shortened name with suffix and number fits");
+        std::iter::once(base.clone())
+            .chain((2..=HIGHEST_NUMBER).map(|number| format!("{base} {number}")))
+            .map(|candidate| valid(&candidate))
+            .find(|candidate| !taken.iter().any(|name| name.is_same_as(candidate)))
+            .ok_or_else(|| EveryNumberTaken(valid(&base)))
+    }
 }
 
 impl fmt::Display for Name {
@@ -49,6 +87,55 @@ impl fmt::Display for Name {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    fn names(texts: &[&str]) -> Vec<Name> {
+        texts.iter().map(|text| name(text)).collect()
+    }
+
+    #[test_case("Photos", "photos", true ; "different case")]
+    #[test_case("Fotos für Oma", "FOTOS FÜR OMA", true ; "letters beyond ascii")]
+    #[test_case("Photos", "Photos 2", false ; "different names")]
+    fn should_compare_names_ignoring_case(first: &str, second: &str, expected: bool) {
+        assert_eq!(name(first).is_same_as(&name(second)), expected);
+    }
+
+    #[test_case(&[], "Photos (folders)" ; "nothing taken")]
+    #[test_case(&["Photos (folders)"], "Photos (folders) 2" ; "the plain name taken")]
+    #[test_case(&["PHOTOS (FOLDERS)"], "Photos (folders) 2" ; "taken in another case")]
+    #[test_case(&["Photos (folders)", "Photos (folders) 2"], "Photos (folders) 3" ; "the first free number")]
+    fn should_number_a_name_while_it_is_taken(taken: &[&str], expected: &str) {
+        let free = name("Photos").with_free_number(" (folders)", &names(taken));
+
+        assert_eq!(free, Ok(name(expected)));
+    }
+
+    #[test]
+    fn should_shorten_a_long_name_so_suffix_and_number_fit() {
+        let long = name(&"x".repeat(MAXIMUM_NAME_LENGTH));
+
+        let free = long.with_free_number(" (folders)", &[]).unwrap();
+
+        assert!(free.as_str().ends_with(" (folders)"));
+        assert_eq!(
+            free.as_str().chars().count(),
+            MAXIMUM_NAME_LENGTH - " 999".len()
+        );
+    }
+
+    #[test]
+    fn should_give_up_when_every_number_is_taken() {
+        let mut taken = names(&["Photos (folders)"]);
+        taken
+            .extend((2..=HIGHEST_NUMBER).map(|number| name(&format!("Photos (folders) {number}"))));
+
+        let free = name("Photos").with_free_number(" (folders)", &taken);
+
+        assert_eq!(free, Err(EveryNumberTaken(name("Photos (folders)"))));
+    }
 
     #[test_case("Photos", "Photos" ; "plain name")]
     #[test_case("  Family Photos \n", "Family Photos" ; "surrounding whitespace is trimmed")]
