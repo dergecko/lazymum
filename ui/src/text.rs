@@ -1,9 +1,12 @@
 //! The words the user reads. Engine messages carry no text, so translations only touch this module.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::{FailureView, FileProblemView, OutcomeView, SkipReasonView};
-use jiff::Timestamp;
+use api::views::{
+    DestinationView, FailureView, FileProblemView, OutcomeView, SkipReasonView, StatisticsView,
+    TriggerView,
+};
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan};
 
 /// Turns an engine value into a sentence for the user.
 pub trait Describe {
@@ -127,6 +130,51 @@ impl Describe for EntityKind {
     }
 }
 
+impl Describe for TriggerView {
+    fn describe(&self) -> String {
+        match self {
+            Self::Manual => "Manual",
+            Self::Schedule => "Schedule",
+            Self::UsbDrive => "USB drive",
+        }
+        .to_string()
+    }
+}
+
+impl Describe for DestinationView {
+    fn describe(&self) -> String {
+        match self {
+            Self::LocalFolder { path } => path.display().to_string(),
+            Self::UsbDrive {
+                subfolder: Some(subfolder),
+                ..
+            } => format!("USB drive, {subfolder}"),
+            Self::UsbDrive {
+                subfolder: None, ..
+            } => "USB drive".to_string(),
+        }
+    }
+}
+
+impl Describe for StatisticsView {
+    fn describe(&self) -> String {
+        let counts: Vec<String> = [
+            (self.files_added, "new"),
+            (self.files_changed, "changed"),
+            (self.files_deleted, "deleted"),
+        ]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, label)| format!("{count} {label}"))
+        .collect();
+        if counts.is_empty() {
+            "no changes".to_string()
+        } else {
+            counts.join(", ")
+        }
+    }
+}
+
 /// A byte count in the largest fitting unit, e.g. `1.5 GB`.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
@@ -152,6 +200,36 @@ pub fn remaining(seconds: u64) -> String {
     }
 }
 
+/// How long something took, e.g. `12 s`, `4 min` or `1 h 5 min`.
+pub fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds} s"),
+        60..3600 => format!("{} min", seconds / 60),
+        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
+/// A recent point in time in the user's time zone, e.g. `Today 14:02` or `2026-05-12 10:03`.
+pub fn day_and_time(timestamp: Timestamp, now: Timestamp) -> String {
+    day_and_time_in(timestamp, now, &TimeZone::system())
+}
+
+fn day_and_time_in(timestamp: Timestamp, now: Timestamp, time_zone: &TimeZone) -> String {
+    let zoned = timestamp.to_zoned(time_zone.clone());
+    let today = now.to_zoned(time_zone.clone()).date();
+    let time = zoned.strftime("%H:%M");
+    if zoned.date() == today {
+        format!("Today {time}")
+    } else if today
+        .checked_sub(1.day())
+        .is_ok_and(|yesterday| zoned.date() == yesterday)
+    {
+        format!("Yesterday {time}")
+    } else {
+        zoned.strftime("%Y-%m-%d %H:%M").to_string()
+    }
+}
+
 /// A point in time in the user's time zone, e.g. `2026-05-12 10:03`.
 pub fn moment(timestamp: Timestamp) -> String {
     timestamp
@@ -162,7 +240,44 @@ pub fn moment(timestamp: Timestamp) -> String {
 
 #[cfg(test)]
 mod tests {
+    use test_case::test_case;
+
     use super::*;
+
+    fn statistics(files_added: u64, files_changed: u64, files_deleted: u64) -> StatisticsView {
+        StatisticsView {
+            files_added,
+            files_changed,
+            files_deleted,
+            files_unchanged: 100,
+            bytes_copied: 0,
+        }
+    }
+
+    #[test_case(12, "12 s" ; "seconds under a minute")]
+    #[test_case(245, "4 min" ; "whole minutes under an hour")]
+    #[test_case(3_930, "1 h 5 min" ; "hours and minutes")]
+    fn should_show_durations_in_whole_units(seconds: u64, expected: &str) {
+        assert_eq!(duration(seconds), expected);
+    }
+
+    #[test_case("2026-05-12T14:02:00Z", "Today 14:02" ; "today")]
+    #[test_case("2026-05-11T20:00:00Z", "Yesterday 20:00" ; "yesterday")]
+    #[test_case("2026-05-10T09:30:00Z", "2026-05-10 09:30" ; "older days with their date")]
+    fn should_name_today_and_yesterday(timestamp: &str, expected: &str) {
+        let now: Timestamp = "2026-05-12T18:00:00Z".parse().unwrap();
+
+        let text = day_and_time_in(timestamp.parse().unwrap(), now, &TimeZone::UTC);
+
+        assert_eq!(text, expected);
+    }
+
+    #[test_case(statistics(12, 3, 0), "12 new, 3 changed" ; "only counts above zero")]
+    #[test_case(statistics(0, 0, 1), "1 deleted" ; "deleted files")]
+    #[test_case(statistics(0, 0, 0), "no changes" ; "nothing changed")]
+    fn should_list_only_the_files_that_changed(statistics: StatisticsView, expected: &str) {
+        assert_eq!(statistics.describe(), expected);
+    }
 
     #[test]
     fn should_show_sizes_in_the_largest_fitting_unit() {
