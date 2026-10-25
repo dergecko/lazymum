@@ -41,6 +41,24 @@ pub enum ScheduleChoice {
     EveryNumberOfHours,
 }
 
+/// A registered drive chosen as a destination, with the folder on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenDrive {
+    /// The drive.
+    pub drive: UsbDeviceView,
+    /// Folder on the drive as typed, empty for the drive itself.
+    pub subfolder: String,
+}
+
+impl ChosenDrive {
+    /// The folder on the drive, `/`-separated whatever the user typed, `None` for the drive itself.
+    pub fn subfolder(&self) -> Option<String> {
+        let subfolder = self.subfolder.trim().replace('\\', "/");
+        let subfolder = subfolder.trim_matches('/');
+        (!subfolder.is_empty()).then(|| subfolder.to_string())
+    }
+}
+
 /// Everything the user entered so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wizard {
@@ -51,7 +69,7 @@ pub struct Wizard {
     /// Folders to back up to, in the order they were added.
     pub destinations: Vec<PathBuf>,
     /// Registered drives to back up to, in the order they were added.
-    pub drives: Vec<UsbDeviceView>,
+    pub drives: Vec<ChosenDrive>,
     /// The registered drives to choose from.
     pub available_drives: Vec<UsbDeviceView>,
     /// What the plan does when one of its drives is plugged in.
@@ -140,8 +158,11 @@ impl Wizard {
 
     /// Adds a registered drive to back up to, unless it is already listed.
     pub fn add_drive(&mut self, drive: UsbDeviceView) {
-        if !self.drives.iter().any(|chosen| chosen.id == drive.id) {
-            self.drives.push(drive);
+        if !self.drives.iter().any(|chosen| chosen.drive.id == drive.id) {
+            self.drives.push(ChosenDrive {
+                drive,
+                subfolder: String::new(),
+            });
         }
     }
 
@@ -149,7 +170,7 @@ impl Wizard {
     pub fn drives_to_add(&self) -> Vec<UsbDeviceView> {
         self.available_drives
             .iter()
-            .filter(|drive| !self.drives.iter().any(|chosen| chosen.id == drive.id))
+            .filter(|drive| !self.drives.iter().any(|chosen| chosen.drive.id == drive.id))
             .cloned()
             .collect()
     }
@@ -225,9 +246,9 @@ impl Wizard {
                 .map(|folder| DestinationView::LocalFolder {
                     path: folder.clone(),
                 })
-                .chain(self.drives.iter().map(|drive| DestinationView::UsbDrive {
-                    device_id: drive.id,
-                    subfolder: None,
+                .chain(self.drives.iter().map(|chosen| DestinationView::UsbDrive {
+                    device_id: chosen.drive.id,
+                    subfolder: chosen.subfolder(),
                 }))
                 .collect(),
             schedule,

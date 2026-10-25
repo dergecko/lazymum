@@ -218,7 +218,8 @@ fn should_offer_only_the_drives_not_chosen_yet() {
     wizard.add_drive(blue_stick());
     wizard.add_drive(blue_stick());
 
-    assert_eq!(wizard.drives, vec![blue_stick()]);
+    assert_eq!(wizard.drives.len(), 1);
+    assert_eq!(wizard.drives[0].drive, blue_stick());
     assert_eq!(wizard.drives_to_add(), vec![red_disk]);
 }
 
@@ -252,5 +253,25 @@ fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
             .new_plan(&Localization::default())
             .usb_trigger_mode,
         UsbTriggerModeView::StartAtOnce
+    );
+}
+
+#[test_case("", None ; "the drive itself")]
+#[test_case("  Backups ", Some("Backups") ; "spaces around")]
+#[test_case("Backups\\Photos", Some("Backups/Photos") ; "windows separators")]
+#[test_case("/Backups/", Some("Backups") ; "slashes around")]
+fn should_send_the_folder_on_the_drive(typed: &str, expected: Option<&str>) {
+    let mut wizard = wizard_with_folders();
+    wizard.add_drive(blue_stick());
+    wizard.drives[0].subfolder = typed.to_string();
+
+    let new_plan = wizard.new_plan(&Localization::default());
+
+    assert_eq!(
+        new_plan.destinations.last(),
+        Some(&DestinationView::UsbDrive {
+            device_id: blue_stick().id,
+            subfolder: expected.map(str::to_string),
+        })
     );
 }

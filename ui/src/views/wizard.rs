@@ -149,13 +149,20 @@ fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>) {
     }
 }
 
-/// Lists the chosen drives, each with a button removing it.
+/// Lists the chosen drives with the folder on each, and a button removing it.
 fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
     let mut removed = None;
-    for (index, drive) in wizard.drives.iter().enumerate() {
+    for (index, chosen) in wizard.drives.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(
-                localization.text_with("wizard-drive", &[("drive", drive.label.clone().into())]),
+            ui.label(localization.text_with(
+                "wizard-drive",
+                &[("drive", chosen.drive.label.clone().into())],
+            ));
+            ui.label(localization.text("wizard-drive-subfolder"));
+            ui.add(
+                egui::TextEdit::singleline(&mut chosen.subfolder)
+                    .hint_text(localization.text("wizard-drive-subfolder-hint"))
+                    .desired_width(160.0),
             );
             if ui.small_button("×").clicked() {
                 removed = Some(index);
@@ -294,8 +301,15 @@ fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) 
         ui.label(join(&wizard.source_folders));
         ui.end_row();
         ui.label(localization.text("wizard-summary-to"));
-        let drives = wizard.drives.iter().map(|drive| {
-            localization.text_with("wizard-drive", &[("drive", drive.label.clone().into())])
+        let drives = wizard.drives.iter().map(|chosen| {
+            let drive = ("drive", chosen.drive.label.clone().into());
+            match chosen.subfolder() {
+                Some(subfolder) => localization.text_with(
+                    "wizard-drive-with-subfolder",
+                    &[drive, ("subfolder", subfolder.into())],
+                ),
+                None => localization.text_with("wizard-drive", &[drive]),
+            }
         });
         let destinations: Vec<String> = wizard
             .destinations
