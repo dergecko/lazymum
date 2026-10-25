@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use crate::views::{
-    DestinationGroupView, DestinationView, HistoryEntryView, PlanSettingsView, PlanView,
-    ProgressView, SourceGroupView,
+    DestinationGroupView, DestinationView, HistoryEntryView, NewPlanView, PlanSettingsView,
+    PlanView, ProgressView, SourceGroupView,
 };
 
 /// A change the user asks for.
@@ -59,6 +59,11 @@ pub enum Command {
     CreatePlan {
         /// The user's choices.
         settings: PlanSettingsView,
+    },
+    /// Creates a plan with its own new source and destination group, or nothing when anything fails.
+    CreatePlanWithNewGroups {
+        /// What the wizard collected.
+        new_plan: NewPlanView,
     },
     /// Replaces a plan's settings.
     UpdatePlan {
@@ -368,6 +373,17 @@ mod tests {
             ],
         });
         assert_round_trips(Command::StopRun { plan_id: plan_id() });
+        assert_round_trips(Command::CreatePlanWithNewGroups {
+            new_plan: NewPlanView {
+                name: "Photos".to_string(),
+                source_folders: vec![PathBuf::from("/home/anna/photos")],
+                destinations: vec![DestinationView::LocalFolder {
+                    path: PathBuf::from("/mnt/nas"),
+                }],
+                schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
+                versions_to_keep: 5,
+            },
+        });
     }
 
     #[test]

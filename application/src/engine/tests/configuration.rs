@@ -1,7 +1,7 @@
 //! Configuration commands, queries and the startup check.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::OutcomeView;
+use api::views::{NewPlanView, OutcomeView};
 use domain::configuration::destination_group::Destination;
 use domain::ids::ExecutionRecordId;
 use domain::run::execution_record::{ExecutionRecord, RunTrigger};
@@ -74,6 +74,41 @@ async fn should_reject_deleting_a_group_a_plan_uses() {
             }
         })
     );
+}
+
+#[tokio::test]
+async fn should_create_a_plan_with_its_own_groups_in_one_command() {
+    let mut fixture = Fixture::new();
+
+    let result = fixture
+        .command(Command::CreatePlanWithNewGroups {
+            new_plan: NewPlanView {
+                name: "Photos".to_string(),
+                source_folders: vec![path("/home/anna")],
+                destinations: vec![DestinationView::LocalFolder {
+                    path: path("/mnt/nas"),
+                }],
+                schedule: None,
+                versions_to_keep: 3,
+            },
+        })
+        .await;
+
+    let Ok(CommandAccepted::PlanCreated(plan_id)) = result else {
+        panic!("plan not created: {result:?}");
+    };
+    assert_eq!(
+        fixture.published_events(),
+        vec![Event::ConfigurationChanged]
+    );
+    match fixture.query(Query::ListPlans).await {
+        QueryResult::Plans(plans) => assert_eq!(plans[0].id, plan_id),
+        other => panic!("unexpected answer {other:?}"),
+    }
+    match fixture.query(Query::ListSourceGroups).await {
+        QueryResult::SourceGroups(groups) => assert_eq!(groups[0].name, "Photos (folders)"),
+        other => panic!("unexpected answer {other:?}"),
+    }
 }
 
 #[tokio::test]

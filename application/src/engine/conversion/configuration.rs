@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationGroupView, DestinationView, PlanSettingsView, PlanView, SourceGroupView,
+    DestinationGroupView, DestinationView, NewPlanView, PlanSettingsView, PlanView, SourceGroupView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
@@ -15,7 +15,7 @@ use domain::configuration::source_group::SourceGroup;
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 
-use crate::use_cases::configuration::PlanSettings;
+use crate::use_cases::configuration::{NewPlan, PlanSettings};
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 
@@ -122,6 +122,25 @@ impl TryIntoDomain for PlanSettingsView {
             name: self.name.try_into_domain()?,
             source_group_id: self.source_group_id.into_domain(),
             destination_group_id: self.destination_group_id.into_domain(),
+            schedule: self
+                .schedule
+                .map(TryIntoDomain::try_into_domain)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+        })
+    }
+}
+
+impl TryIntoDomain for NewPlanView {
+    type Domain = NewPlan;
+
+    fn try_into_domain(self) -> Result<NewPlan, RejectionReason> {
+        let versions_to_keep =
+            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+        Ok(NewPlan {
+            name: self.name.try_into_domain()?,
+            source_folders: self.source_folders.try_into_domain()?,
+            destinations: self.destinations.try_into_domain()?,
             schedule: self
                 .schedule
                 .map(TryIntoDomain::try_into_domain)
@@ -266,5 +285,43 @@ mod tests {
         for destination in destinations {
             assert_eq!(destination.to_view().try_into_domain(), Ok(destination));
         }
+    }
+
+    fn new_plan() -> NewPlanView {
+        NewPlanView {
+            name: "Photos".to_string(),
+            source_folders: vec![path("/home/anna/photos")],
+            destinations: vec![DestinationView::LocalFolder {
+                path: path("/mnt/nas"),
+            }],
+            schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
+            versions_to_keep: 5,
+        }
+    }
+
+    #[test]
+    fn should_convert_a_new_plan_into_domain_values() {
+        let converted = new_plan().try_into_domain().unwrap();
+
+        assert_eq!(converted.name, Name::new("Photos").unwrap());
+        assert_eq!(
+            converted.source_folders,
+            vec![absolute_path("/home/anna/photos")]
+        );
+        assert_eq!(
+            converted.destinations,
+            vec![Destination::LocalFolder {
+                path: absolute_path("/mnt/nas")
+            }]
+        );
+        assert!(converted.schedule.is_some());
+        assert_eq!(converted.retention_policy.versions_to_keep().get(), 5);
+    }
+
+    #[test_case(NewPlanView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
+    #[test_case(NewPlanView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
+    #[test_case(NewPlanView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    fn should_reject_an_invalid_new_plan(new_plan: NewPlanView, expected: RejectionReason) {
+        assert_eq!(new_plan.try_into_domain().map(|_| ()), Err(expected));
     }
 }

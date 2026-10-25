@@ -146,6 +146,12 @@ impl<P: Ports> Engine<P> {
                 let result = configuration.create_plan(settings.try_into_domain()?).await;
                 self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
             }
+            Command::CreatePlanWithNewGroups { new_plan } => {
+                let result = configuration
+                    .create_plan_with_new_groups(new_plan.try_into_domain()?)
+                    .await;
+                self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
+            }
             Command::UpdatePlan { id, settings } => {
                 let result = configuration
                     .update_plan(id.into_domain(), settings.try_into_domain()?)

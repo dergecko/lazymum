@@ -105,6 +105,21 @@ pub struct PlanSettingsView {
     pub versions_to_keep: u8,
 }
 
+/// Everything the new-plan wizard collects. The engine creates the plan's groups with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewPlanView {
+    /// The plan's name.
+    pub name: String,
+    /// The folders to back up.
+    pub source_folders: Vec<PathBuf>,
+    /// Where to back them up to.
+    pub destinations: Vec<DestinationView>,
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<ScheduleView>,
+    /// How many versions are kept, at least 1.
+    pub versions_to_keep: u8,
+}
+
 /// A backup plan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanView {
