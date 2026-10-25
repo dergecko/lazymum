@@ -41,6 +41,8 @@ pub async fn check_file_system_contract<F: FileSystemFixture>(create_fixture: im
     should_replace_existing_file_when_copying(&create_fixture()).await;
     should_fail_to_copy_missing_file(&create_fixture()).await;
     should_hard_link_file_with_same_contents_and_time(&create_fixture()).await;
+    should_keep_hard_linked_file_when_the_folder_it_was_linked_from_is_removed(&create_fixture())
+        .await;
     should_create_symbolic_link_with_target(&create_fixture()).await;
     should_rename_folder_with_its_contents(&create_fixture()).await;
     should_refuse_to_rename_onto_existing_entry(&create_fixture()).await;
@@ -239,6 +241,45 @@ async fn should_hard_link_file_with_same_contents_and_time<F: FileSystemFixture>
     assert_eq!(
         walked.files,
         vec![regular_file("docs/notes.txt", 5, at_second(60))]
+    );
+}
+
+/// Pruning the oldest snapshot must not take the files newer snapshots share with it.
+async fn should_keep_hard_linked_file_when_the_folder_it_was_linked_from_is_removed<
+    F: FileSystemFixture,
+>(
+    fixture: &F,
+) {
+    let root = fixture.root();
+    fixture.add_file(&path(&root, "oldest/notes.txt"), b"notes", at_second(60));
+    fixture
+        .file_system()
+        .hard_link(
+            &path(&root, "oldest/notes.txt"),
+            &path(&root, "newest/notes.txt"),
+        )
+        .await
+        .expect("hard link succeeds");
+
+    fixture
+        .file_system()
+        .remove_directory_recursively(&path(&root, "oldest"))
+        .await
+        .expect("removing the oldest folder succeeds");
+
+    assert_eq!(fixture.read_file(&path(&root, "oldest/notes.txt")), None);
+    assert_eq!(
+        fixture.read_file(&path(&root, "newest/notes.txt")),
+        Some(b"notes".to_vec())
+    );
+    let walked = fixture
+        .file_system()
+        .walk(&path(&root, "newest"))
+        .await
+        .expect("walk succeeds");
+    assert_eq!(
+        walked.files,
+        vec![regular_file("notes.txt", 5, at_second(60))]
     );
 }
 
