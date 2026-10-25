@@ -3,6 +3,7 @@
 mod actor;
 mod conversion;
 mod runs;
+mod scheduler;
 
 use std::sync::Arc;
 
@@ -30,6 +31,8 @@ enum Request {
     },
     /// A run task ended, so its plan may run again.
     RunEnded { plan_id: BackupPlanId },
+    /// The plan's schedule is due.
+    ScheduledRunDue { plan_id: BackupPlanId },
 }
 
 /// The user interface's connection to the engine. Cheap to clone.

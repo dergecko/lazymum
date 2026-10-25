@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use api::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
-use api::views::{DestinationView, HistoryEntryView, PlanSettingsView};
+use api::views::{DestinationView, HistoryEntryView, PlanSettingsView, ScheduleView};
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
@@ -84,6 +84,14 @@ impl Fixture {
     }
 
     async fn create_plan(&self, name: &str) -> BackupPlanId {
+        self.create_scheduled_plan(name, None).await
+    }
+
+    async fn create_scheduled_plan(
+        &self,
+        name: &str,
+        schedule: Option<ScheduleView>,
+    ) -> BackupPlanId {
         let source_group_id = self
             .create_source_group(&format!("{name} sources"), "/home/anna")
             .await;
@@ -96,7 +104,7 @@ impl Fixture {
                     name: name.to_string(),
                     source_group_id,
                     destination_group_id,
-                    schedule: None,
+                    schedule,
                     versions_to_keep: 3,
                 },
             })
@@ -149,3 +157,4 @@ impl Fixture {
 
 mod configuration;
 mod runs;
+mod schedules;

@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use api::messages::{CommandAccepted, Event, RejectionReason};
-use domain::ids::BackupPlanId;
-use domain::run::execution_record::RunTrigger;
+use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::run::execution_record::{ExecutionRecord, RunTrigger, SkipReason};
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -15,6 +15,8 @@ use super::actor::Engine;
 use super::conversion::{IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
+use crate::ports::id_generator::IdGenerator;
+use crate::ports::repository::Repository;
 use crate::use_cases::backup_run::{BackupRun, RunEvent};
 use crate::use_cases::{EntityKind, find_existing};
 
@@ -49,6 +51,23 @@ impl<P: Ports> Engine<P> {
         };
         tokio::spawn(run.execute(plan_id, trigger, stop));
         Ok(CommandAccepted::Done)
+    }
+
+    /// Starts a plan whose schedule is due. A plan that is already running gets a skipped run in its history.
+    pub(super) async fn start_scheduled_run(&mut self, plan_id: BackupPlanId) {
+        let result = self.start_run(plan_id, RunTrigger::Schedule).await;
+        if result != Err(RejectionReason::AlreadyRunning) {
+            return;
+        }
+        let skipped = ExecutionRecord::skipped(
+            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+            plan_id,
+            RunTrigger::Schedule,
+            self.ports.clock().now().timestamp(),
+            SkipReason::AlreadyRunning,
+        );
+        // Without the record the slot only looks missed, and the next slot comes anyway.
+        let _ = self.ports.history().save(&skipped).await;
     }
 
     /// Stops a running plan. What it wrote so far stays for the next run.

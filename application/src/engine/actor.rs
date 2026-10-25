@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::Request;
 use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
+use super::scheduler::Scheduler;
 use crate::ports::Ports;
 use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::repository::Repository;
@@ -56,6 +57,13 @@ impl<P: Ports> Engine<P> {
         let _ = InterruptedRuns::new(Arc::clone(&self.ports))
             .mark_interrupted_runs()
             .await;
+        // Started only now, so a run missed while the app was closed resumes an interrupted snapshot.
+        let scheduler = Scheduler::new(
+            Arc::clone(&self.ports),
+            self.requests.clone(),
+            self.events.subscribe(),
+        );
+        tokio::spawn(scheduler.run());
         while let Some(request) = requests.recv().await {
             match request {
                 Request::Command { command, reply } => {
@@ -71,6 +79,9 @@ impl<P: Ports> Engine<P> {
                 }
                 Request::RunEnded { plan_id } => {
                     self.running_plans.remove(&plan_id);
+                }
+                Request::ScheduledRunDue { plan_id } => {
+                    self.start_scheduled_run(plan_id).await;
                 }
             }
         }
