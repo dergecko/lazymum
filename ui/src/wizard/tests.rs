@@ -110,7 +110,7 @@ fn should_suggest_a_name_from_the_folder_names(folders: &[&str], expected: &str)
         wizard.add_source_folder(PathBuf::from(folder));
     }
 
-    assert_eq!(wizard.name(), expected);
+    assert_eq!(wizard.name(&Localization::default()), expected);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn should_keep_the_typed_name_when_folders_change() {
 
     wizard.add_source_folder(PathBuf::from("/home/anna/Pictures"));
 
-    assert_eq!(wizard.name(), "Work");
+    assert_eq!(wizard.name(&Localization::default()), "Work");
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn should_build_the_new_plan_from_everything_entered() {
     wizard.versions_to_keep = 7;
 
     assert_eq!(
-        wizard.new_plan(),
+        wizard.new_plan(&Localization::default()),
         NewPlanView {
             name: "Documents".to_string(),
             source_folders: vec![PathBuf::from("/home/anna/Documents")],
@@ -151,8 +151,8 @@ fn should_build_the_new_plan_from_everything_entered() {
             }),
             versions_to_keep: 7,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-            source_group_suffix: text::SOURCE_GROUP_SUFFIX.to_string(),
-            destination_group_suffix: text::DESTINATION_GROUP_SUFFIX.to_string(),
+            source_group_suffix: " (folders)".to_string(),
+            destination_group_suffix: " (destinations)".to_string(),
         }
     );
 }
@@ -166,7 +166,7 @@ fn should_build_the_chosen_schedule(choice: ScheduleChoice, expected: Option<Sch
         ..wizard_with_folders()
     };
 
-    assert_eq!(wizard.new_plan().schedule, expected);
+    assert_eq!(wizard.new_plan(&Localization::default()).schedule, expected);
 }
 
 #[test_case(RejectionReason::NestedSourceFolder { outer: "/home/anna".into(), inner: "/home/anna/Documents".into() }, WizardStep::SourceFolders ; "nested folder")]
@@ -228,7 +228,7 @@ fn should_send_drives_with_the_chosen_trigger_mode() {
     wizard.add_drive(blue_stick());
     wizard.usb_trigger_mode = UsbTriggerModeView::AskFirst;
 
-    let new_plan = wizard.new_plan();
+    let new_plan = wizard.new_plan(&Localization::default());
 
     assert_eq!(
         new_plan.destinations,
@@ -248,7 +248,9 @@ fn should_send_drives_with_the_chosen_trigger_mode() {
 #[test]
 fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
     assert_eq!(
-        Wizard::default().new_plan().usb_trigger_mode,
+        Wizard::default()
+            .new_plan(&Localization::default())
+            .usb_trigger_mode,
         UsbTriggerModeView::StartAtOnce
     );
 }

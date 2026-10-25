@@ -6,6 +6,7 @@ use api::views::{UsbTriggerModeView, WeekdayView};
 use eframe::egui::{self, DragValue, RichText};
 
 use super::{FolderKind, UserAction};
+use crate::localization::Localization;
 use crate::text::Describe;
 use crate::wizard::{MAXIMUM_VERSIONS_TO_KEEP, ScheduleChoice, Wizard, WizardStep};
 
@@ -20,7 +21,11 @@ const WEEKDAYS: [(WeekdayView, &str); 7] = [
 ];
 
 /// Draws the current step. Form fields change the wizard directly, the rest is returned as actions.
-pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
+pub(crate) fn show(
+    ui: &mut egui::Ui,
+    wizard: &mut Wizard,
+    localization: &Localization,
+) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.heading("New backup plan");
     let (number, title) = match wizard.step {
@@ -73,12 +78,15 @@ pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
             });
             ui.label("Older ones are deleted automatically. Files that didn't change take no extra space.");
         }
-        WizardStep::Summary => summary(ui, wizard),
+        WizardStep::Summary => summary(ui, wizard, localization),
     }
 
     if let Some(rejection) = &wizard.rejection {
         ui.add_space(8.0);
-        ui.colored_label(ui.visuals().error_fg_color, rejection.describe());
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            rejection.describe(localization),
+        );
     }
 
     ui.add_space(16.0);
@@ -226,8 +234,8 @@ fn time_of_day(ui: &mut egui::Ui, wizard: &mut Wizard) {
     );
 }
 
-fn summary(ui: &mut egui::Ui, wizard: &mut Wizard) {
-    let mut name = wizard.name();
+fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
+    let mut name = wizard.name(localization);
     ui.horizontal(|ui| {
         ui.label("Name:");
         if ui.text_edit_singleline(&mut name).changed() {

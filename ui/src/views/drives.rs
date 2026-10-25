@@ -5,10 +5,15 @@ use eframe::egui::{self, RichText};
 
 use super::UserAction;
 use crate::drives::DrivesScreen;
+use crate::localization::Localization;
 use crate::text::{Describe, size};
 
 /// Draws the drives screen. The name field changes the screen directly, the rest is returned as actions.
-pub(crate) fn show(ui: &mut egui::Ui, screen: &mut DrivesScreen) -> Vec<UserAction> {
+pub(crate) fn show(
+    ui: &mut egui::Ui,
+    screen: &mut DrivesScreen,
+    localization: &Localization,
+) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
         ui.heading("Drives");
@@ -28,7 +33,7 @@ pub(crate) fn show(ui: &mut egui::Ui, screen: &mut DrivesScreen) -> Vec<UserActi
     let drives = screen.connected().to_vec();
     for drive in &drives {
         egui::Frame::group(ui.style()).show(ui, |ui| {
-            show_drive(ui, drive, screen, &mut actions);
+            show_drive(ui, drive, screen, &mut actions, localization);
         });
         ui.add_space(4.0);
     }
@@ -40,6 +45,7 @@ fn show_drive(
     drive: &ConnectedDriveView,
     screen: &mut DrivesScreen,
     actions: &mut Vec<UserAction>,
+    localization: &Localization,
 ) {
     let name = drive
         .registered
@@ -49,7 +55,7 @@ fn show_drive(
         ui.label(RichText::new(name).strong());
         ui.weak(drive.mount_path.display().to_string());
     });
-    for warning in warnings(drive.capabilities) {
+    for warning in warnings(drive.capabilities, localization) {
         ui.colored_label(ui.visuals().warn_fg_color, warning);
     }
 
@@ -65,7 +71,10 @@ fn show_drive(
             });
         }
         if let Some(rejection) = &screen.rejection {
-            ui.colored_label(ui.visuals().error_fg_color, rejection.describe());
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                rejection.describe(localization),
+            );
         }
         ui.horizontal(|ui| {
             let label = if screen.is_registering {
@@ -100,7 +109,10 @@ fn show_drive(
 }
 
 /// What the user should know before backing up to the drive.
-fn warnings(capabilities: Option<DestinationCapabilitiesView>) -> Vec<String> {
+fn warnings(
+    capabilities: Option<DestinationCapabilitiesView>,
+    localization: &Localization,
+) -> Vec<String> {
     let Some(capabilities) = capabilities else {
         return vec!["lazymum can't write to this drive.".to_string()];
     };
@@ -109,7 +121,10 @@ fn warnings(capabilities: Option<DestinationCapabilitiesView>) -> Vec<String> {
         warnings.push("Each version is a full copy, so this drive fills up faster.".to_string());
     }
     if let Some(maximum) = capabilities.maximum_file_size_in_bytes {
-        warnings.push(format!("Files over {} can't be stored.", size(maximum)));
+        warnings.push(format!(
+            "Files over {} can't be stored.",
+            size(maximum, localization)
+        ));
     }
     warnings
 }
@@ -139,6 +154,6 @@ mod tests {
         capabilities: Option<DestinationCapabilitiesView>,
         expected: &[&str],
     ) {
-        assert_eq!(warnings(capabilities), expected);
+        assert_eq!(warnings(capabilities, &Localization::default()), expected);
     }
 }

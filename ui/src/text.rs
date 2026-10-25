@@ -1,4 +1,4 @@
-//! The words the user reads. Engine messages carry no text, so translations only touch this module.
+//! Turning engine values into sentences, in the language of the given [`Localization`].
 
 use api::messages::{EntityKind, RejectionReason};
 use api::views::{
@@ -8,209 +8,226 @@ use api::views::{
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 
-/// Appended to a plan's name to name the group of its folders.
-pub const SOURCE_GROUP_SUFFIX: &str = " (folders)";
-
-/// Appended to a plan's name to name the group of its backup locations.
-pub const DESTINATION_GROUP_SUFFIX: &str = " (destinations)";
+use crate::localization::Localization;
 
 /// Turns an engine value into a sentence for the user.
 pub trait Describe {
-    /// The sentence.
-    fn describe(&self) -> String;
+    /// The sentence in the localization's language.
+    fn describe(&self, localization: &Localization) -> String;
 }
 
 impl Describe for OutcomeView {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
         match self {
-            Self::Success => "Backed up".to_string(),
-            Self::PartialFailure { failed_files } => match failed_files.len() {
-                1 => "Backed up, but 1 file couldn't be copied".to_string(),
-                count => format!("Backed up, but {count} files couldn't be copied"),
-            },
-            Self::Failed { reason } => format!("Failed: {}", reason.describe()),
-            Self::Stopped => "Stopped, continues where it left off next time".to_string(),
-            Self::Interrupted => {
-                "Interrupted because lazymum was closed, continues where it left off next time"
-                    .to_string()
-            }
+            Self::Success => localization.text("outcome-success"),
+            Self::PartialFailure { failed_files } => localization.text_with(
+                "outcome-partial-failure",
+                &[("count", failed_files.len().into())],
+            ),
+            Self::Failed { reason } => localization.text_with(
+                "outcome-failed",
+                &[("reason", reason.describe(localization).into())],
+            ),
+            Self::Stopped => localization.text("outcome-stopped"),
+            Self::Interrupted => localization.text("outcome-interrupted"),
             Self::Skipped {
                 reason: SkipReasonView::AlreadyRunning,
-            } => "Skipped, it was already running".to_string(),
+            } => localization.text("outcome-skipped-already-running"),
         }
     }
 }
 
 impl Describe for FailureView {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
         match self {
             Self::InsufficientSpace {
                 required_bytes,
                 available_bytes,
-            } => format!(
-                "not enough space. It needs {}, but only {} are free. Free up space or use a bigger drive",
-                size(*required_bytes),
-                size(*available_bytes)
+            } => localization.text_with(
+                "failure-insufficient-space",
+                &[
+                    ("required", size(*required_bytes, localization).into()),
+                    ("available", size(*available_bytes, localization).into()),
+                ],
             ),
-            Self::DestinationUnreachable => {
-                "the backup location isn't available. Check that the drive is plugged in or the network folder is connected".to_string()
-            }
-            Self::DeviceRemoved => {
-                "the drive was unplugged. Plug it in again to continue the backup".to_string()
-            }
-            Self::DestinationInsideSource { destination, .. } => format!(
-                "{} is inside a folder that is backed up. Choose a place outside the backed up folders",
-                destination.display()
+            Self::DestinationUnreachable => localization.text("failure-destination-unreachable"),
+            Self::DeviceRemoved => localization.text("failure-device-removed"),
+            Self::DestinationInsideSource { destination, .. } => localization.text_with(
+                "failure-destination-inside-source",
+                &[("destination", destination.display().to_string().into())],
             ),
-            Self::FileSystem { path, problem } => {
-                format!("couldn't write {}, {}", path.display(), problem.describe())
-            }
+            Self::FileSystem { path, problem } => localization.text_with(
+                "failure-file-system",
+                &[
+                    ("path", path.display().to_string().into()),
+                    ("problem", problem.describe(localization).into()),
+                ],
+            ),
         }
     }
 }
 
 impl Describe for FileProblemView {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
         match self {
-            Self::PermissionDenied => {
-                "lazymum isn't allowed to read or write it, or another program has it open"
-                    .to_string()
-            }
-            Self::NotFound => "it no longer exists".to_string(),
-            Self::NoSpaceLeft => "the drive is full".to_string(),
-            Self::AlreadyExists => "something with the same name is in the way".to_string(),
+            Self::PermissionDenied => localization.text("problem-permission-denied"),
+            Self::NotFound => localization.text("problem-not-found"),
+            Self::NoSpaceLeft => localization.text("problem-no-space-left"),
+            Self::AlreadyExists => localization.text("problem-already-exists"),
             Self::CannotStore {
                 reason:
                     CannotStoreReasonView::ExceedsMaximumFileSize {
                         maximum_file_size_in_bytes,
                     },
-            } => format!(
-                "it's too large for this drive, which stores at most {} per file",
-                size(*maximum_file_size_in_bytes)
+            } => localization.text_with(
+                "problem-too-large",
+                &[(
+                    "maximum",
+                    size(*maximum_file_size_in_bytes, localization).into(),
+                )],
             ),
             Self::CannotStore {
                 reason: CannotStoreReasonView::SymbolicLinksNotSupported,
-            } => "it's a link, and this drive can't store links".to_string(),
-            Self::Other { message } => format!("the system reported: {message}"),
+            } => localization.text("problem-symbolic-links-not-supported"),
+            Self::Other { message } => {
+                localization.text_with("problem-other", &[("message", message.clone().into())])
+            }
         }
     }
 }
 
 impl Describe for RejectionReason {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
+        let with_path = |key: &str, path: &std::path::Path| {
+            localization.text_with(key, &[("path", path.display().to_string().into())])
+        };
         match self {
-            Self::EmptyName => "Please enter a name.".to_string(),
-            Self::NameTooLong { maximum_length } => {
-                format!("The name can have at most {maximum_length} characters.")
-            }
+            Self::EmptyName => localization.text("rejection-empty-name"),
+            Self::NameTooLong { maximum_length } => localization.text_with(
+                "rejection-name-too-long",
+                &[("maximum", (*maximum_length).into())],
+            ),
             Self::PathNotAbsolute { path } | Self::PathContainsParentComponent { path } => {
-                format!("{} is not a valid folder.", path.display())
+                with_path("rejection-invalid-folder", path)
             }
-            Self::InvalidSubfolder { subfolder } => {
-                format!("{subfolder} is not a valid folder on the drive.")
+            Self::InvalidSubfolder { subfolder } => localization.text_with(
+                "rejection-invalid-subfolder",
+                &[("subfolder", subfolder.clone().into())],
+            ),
+            Self::NoSourceFolders => localization.text("rejection-no-source-folders"),
+            Self::DuplicateSourceFolder { path } => {
+                with_path("rejection-duplicate-source-folder", path)
             }
-            Self::NoSourceFolders => "Please choose at least one folder to back up.".to_string(),
-            Self::DuplicateSourceFolder { path } => format!("{} is chosen twice.", path.display()),
-            Self::NestedSourceFolder { outer, inner } => format!(
-                "{} is already backed up as part of {}.",
-                inner.display(),
-                outer.display()
+            Self::NestedSourceFolder { outer, inner } => localization.text_with(
+                "rejection-nested-source-folder",
+                &[
+                    ("inner", inner.display().to_string().into()),
+                    ("outer", outer.display().to_string().into()),
+                ],
             ),
-            Self::NoDestinations => "Please choose where to back up to.".to_string(),
-            Self::DuplicateDestination { .. } => "A destination is chosen twice.".to_string(),
-            Self::NoWeekdaysSelected => "Please choose at least one weekday.".to_string(),
-            Self::InvalidTimeOfDay { .. } => "Please enter a valid time.".to_string(),
-            Self::ZeroHourInterval => {
-                "Please choose at least one hour between backups.".to_string()
+            Self::NoDestinations => localization.text("rejection-no-destinations"),
+            Self::DuplicateDestination { .. } => {
+                localization.text("rejection-duplicate-destination")
             }
-            Self::ZeroVersionsToKeep => "Please keep at least one version.".to_string(),
-            Self::NotFound { kind } => format!("The {} no longer exists.", kind.describe()),
-            Self::StorageUnavailable { message } => format!(
-                "lazymum can't open its settings right now. Close other lazymum windows and try again. (Details: {message})"
+            Self::NoWeekdaysSelected => localization.text("rejection-no-weekdays"),
+            Self::InvalidTimeOfDay { .. } => localization.text("rejection-invalid-time"),
+            Self::ZeroHourInterval => localization.text("rejection-zero-hours"),
+            Self::ZeroVersionsToKeep => localization.text("rejection-zero-versions"),
+            Self::NotFound { kind } => localization.text_with(
+                "rejection-not-found",
+                &[("kind", kind.describe(localization).into())],
             ),
-            Self::StorageCorrupt { message } => format!(
-                "lazymum's settings file is damaged and can't be read. (Details: {message})"
+            Self::StorageUnavailable { message } => localization.text_with(
+                "rejection-storage-unavailable",
+                &[("message", message.clone().into())],
             ),
-            Self::NameTaken { name } => format!("The name {name} is already used."),
-            Self::InUse { plan_names } => {
-                format!("It is still used by {}.", plan_names.join(", "))
+            Self::StorageCorrupt { message } => localization.text_with(
+                "rejection-storage-corrupt",
+                &[("message", message.clone().into())],
+            ),
+            Self::NameTaken { name } => {
+                localization.text_with("rejection-name-taken", &[("name", name.clone().into())])
             }
-            Self::DestinationInsideSource { destination, .. } => format!(
-                "{} lies inside a folder that is backed up.",
-                destination.display()
+            Self::InUse { plan_names } => localization.text_with(
+                "rejection-in-use",
+                &[("plans", plan_names.join(", ").into())],
             ),
-            Self::AlreadyRunning => "This backup is already running.".to_string(),
-            Self::NotRunning => "This backup is not running.".to_string(),
+            Self::DestinationInsideSource { destination, .. } => localization.text_with(
+                "rejection-destination-inside-source",
+                &[("destination", destination.display().to_string().into())],
+            ),
+            Self::AlreadyRunning => localization.text("rejection-already-running"),
+            Self::NotRunning => localization.text("rejection-not-running"),
             Self::DriveNotMounted { mount_path } => {
-                format!(
-                    "No drive is plugged in at {} anymore.",
-                    mount_path.display()
-                )
+                with_path("rejection-drive-not-mounted", mount_path)
             }
             Self::DriveCannotBeMarked {
                 mount_path,
                 problem,
-            } => format!(
-                "The drive at {} can't be used for backups: {}.",
-                mount_path.display(),
-                problem.describe()
+            } => localization.text_with(
+                "rejection-drive-cannot-be-marked",
+                &[
+                    ("path", mount_path.display().to_string().into()),
+                    ("problem", problem.describe(localization).into()),
+                ],
             ),
-            Self::ZeroPageSize => "Nothing to show.".to_string(),
-            Self::EngineStopped => "lazymum stopped working. Please restart it.".to_string(),
+            Self::ZeroPageSize => localization.text("rejection-zero-page-size"),
+            Self::EngineStopped => localization.text("rejection-engine-stopped"),
         }
     }
 }
 
 impl Describe for EntityKind {
-    fn describe(&self) -> String {
-        match self {
-            Self::SourceGroup => "list of folders to back up",
-            Self::DestinationGroup => "list of backup locations",
-            Self::Plan => "backup plan",
-        }
-        .to_string()
+    fn describe(&self, localization: &Localization) -> String {
+        localization.text(match self {
+            Self::SourceGroup => "entity-source-group",
+            Self::DestinationGroup => "entity-destination-group",
+            Self::Plan => "entity-plan",
+        })
     }
 }
 
 impl Describe for TriggerView {
-    fn describe(&self) -> String {
-        match self {
-            Self::Manual => "Manual",
-            Self::Schedule => "Schedule",
-            Self::UsbDrive => "USB drive",
-        }
-        .to_string()
+    fn describe(&self, localization: &Localization) -> String {
+        localization.text(match self {
+            Self::Manual => "trigger-manual",
+            Self::Schedule => "trigger-schedule",
+            Self::UsbDrive => "trigger-usb-drive",
+        })
     }
 }
 
 impl Describe for DestinationView {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
         match self {
             Self::LocalFolder { path } => path.display().to_string(),
             Self::UsbDrive {
                 subfolder: Some(subfolder),
                 ..
-            } => format!("USB drive, {subfolder}"),
+            } => localization.text_with(
+                "destination-usb-drive-subfolder",
+                &[("subfolder", subfolder.clone().into())],
+            ),
             Self::UsbDrive {
                 subfolder: None, ..
-            } => "USB drive".to_string(),
+            } => localization.text("destination-usb-drive"),
         }
     }
 }
 
 impl Describe for StatisticsView {
-    fn describe(&self) -> String {
+    fn describe(&self, localization: &Localization) -> String {
         let counts: Vec<String> = [
-            (self.files_added, "new"),
-            (self.files_changed, "changed"),
-            (self.files_deleted, "deleted"),
+            (self.files_added, "statistics-new"),
+            (self.files_changed, "statistics-changed"),
+            (self.files_deleted, "statistics-deleted"),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
-        .map(|(count, label)| format!("{count} {label}"))
+        .map(|(count, key)| localization.text_with(key, &[("count", count.into())]))
         .collect();
         if counts.is_empty() {
-            "no changes".to_string()
+            localization.text("statistics-no-changes")
         } else {
             counts.join(", ")
         }
@@ -218,85 +235,116 @@ impl Describe for StatisticsView {
 }
 
 /// Which files couldn't be copied and why, at most `limit` lines and a line counting the rest.
-pub fn failed_files(failed_files: &[FailedFileView], limit: usize) -> String {
+pub fn failed_files(
+    failed_files: &[FailedFileView],
+    limit: usize,
+    localization: &Localization,
+) -> String {
     let mut lines: Vec<String> = failed_files
         .iter()
         .take(limit)
-        .map(|file| format!("{}: {}", file.relative_path, file.problem.describe()))
+        .map(|file| {
+            format!(
+                "{}: {}",
+                file.relative_path,
+                file.problem.describe(localization)
+            )
+        })
         .collect();
     let rest = failed_files.len().saturating_sub(limit);
-    match rest {
-        0 => {}
-        1 => lines.push("and 1 more file".to_string()),
-        rest => lines.push(format!("and {rest} more files")),
+    if rest > 0 {
+        lines.push(localization.text_with("failed-files-more", &[("count", rest.into())]));
     }
     lines.join("\n")
 }
 
 /// A byte count in the largest fitting unit, e.g. `1.5 GB`.
-pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
+pub fn size(bytes: u64, localization: &Localization) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1000 {
+        return localization.text_with("size-bytes", &[("count", bytes.into())]);
+    }
+    let mut value = bytes as f64 / 1000.0;
     let mut unit = 0;
     while value >= 1000.0 && unit < UNITS.len() - 1 {
         value /= 1000.0;
         unit += 1;
     }
-    if unit == 0 {
-        format!("{bytes} bytes")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
+    format!("{value:.1} {}", UNITS[unit])
 }
 
 /// A rough duration like `about 3 minutes`, for estimated times.
-pub fn remaining(seconds: u64) -> String {
+pub fn remaining(seconds: u64, localization: &Localization) -> String {
     match seconds {
-        0..60 => "less than a minute".to_string(),
-        60..3600 => format!("about {} minutes", seconds.div_ceil(60)),
-        _ => format!("about {} hours", seconds.div_ceil(3600)),
+        0..60 => localization.text("remaining-under-a-minute"),
+        60..3600 => localization.text_with(
+            "remaining-minutes",
+            &[("count", seconds.div_ceil(60).into())],
+        ),
+        _ => localization.text_with(
+            "remaining-hours",
+            &[("count", seconds.div_ceil(3600).into())],
+        ),
     }
 }
 
 /// How long something took, e.g. `12 s`, `4 min` or `1 h 5 min`.
-pub fn duration(seconds: u64) -> String {
+pub fn duration(seconds: u64, localization: &Localization) -> String {
     match seconds {
-        0..60 => format!("{seconds} s"),
-        60..3600 => format!("{} min", seconds / 60),
-        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
+        0..60 => localization.text_with("duration-seconds", &[("seconds", seconds.into())]),
+        60..3600 => {
+            localization.text_with("duration-minutes", &[("minutes", (seconds / 60).into())])
+        }
+        _ => localization.text_with(
+            "duration-hours",
+            &[
+                ("hours", (seconds / 3600).into()),
+                ("minutes", (seconds % 3600 / 60).into()),
+            ],
+        ),
     }
 }
 
 /// A point in time near now in the user's time zone, e.g. `Today 14:02` or `2026-05-12 10:03`.
-pub fn day_and_time(timestamp: Timestamp, now: Timestamp) -> String {
-    day_and_time_in(timestamp, now, &TimeZone::system())
+pub fn day_and_time(timestamp: Timestamp, now: Timestamp, localization: &Localization) -> String {
+    day_and_time_in(timestamp, now, &TimeZone::system(), localization)
 }
 
-fn day_and_time_in(timestamp: Timestamp, now: Timestamp, time_zone: &TimeZone) -> String {
+fn day_and_time_in(
+    timestamp: Timestamp,
+    now: Timestamp,
+    time_zone: &TimeZone,
+    localization: &Localization,
+) -> String {
     let zoned = timestamp.to_zoned(time_zone.clone());
     let today = now.to_zoned(time_zone.clone()).date();
-    let time = zoned.strftime("%H:%M");
+    let time = zoned.strftime("%H:%M").to_string();
     let is_days_away = |days: i64| {
         today
             .checked_add(days.days())
             .is_ok_and(|date| zoned.date() == date)
     };
-    if is_days_away(0) {
-        format!("Today {time}")
+    let key = if is_days_away(0) {
+        "day-today"
     } else if is_days_away(-1) {
-        format!("Yesterday {time}")
+        "day-yesterday"
     } else if is_days_away(1) {
-        format!("Tomorrow {time}")
+        "day-tomorrow"
     } else {
-        zoned.strftime("%Y-%m-%d %H:%M").to_string()
-    }
+        return moment_in(timestamp, time_zone, localization);
+    };
+    localization.text_with(key, &[("time", time.into())])
 }
 
 /// A point in time in the user's time zone, e.g. `2026-05-12 10:03`.
-pub fn moment(timestamp: Timestamp) -> String {
+pub fn moment(timestamp: Timestamp, localization: &Localization) -> String {
+    moment_in(timestamp, &TimeZone::system(), localization)
+}
+
+fn moment_in(timestamp: Timestamp, time_zone: &TimeZone, localization: &Localization) -> String {
     timestamp
-        .to_zoned(TimeZone::system())
-        .strftime("%Y-%m-%d %H:%M")
+        .to_zoned(time_zone.clone())
+        .strftime(&localization.text("date-and-time-format"))
         .to_string()
 }
 
@@ -305,6 +353,10 @@ mod tests {
     use test_case::test_case;
 
     use super::*;
+
+    fn english() -> Localization {
+        Localization::default()
+    }
 
     fn statistics(files_added: u64, files_changed: u64, files_deleted: u64) -> StatisticsView {
         StatisticsView {
@@ -320,7 +372,7 @@ mod tests {
     #[test_case(245, "4 min" ; "whole minutes under an hour")]
     #[test_case(3_930, "1 h 5 min" ; "hours and minutes")]
     fn should_show_durations_in_whole_units(seconds: u64, expected: &str) {
-        assert_eq!(duration(seconds), expected);
+        assert_eq!(duration(seconds, &english()), expected);
     }
 
     #[test_case("2026-05-12T14:02:00Z", "Today 14:02" ; "today")]
@@ -330,7 +382,7 @@ mod tests {
     fn should_name_today_yesterday_and_tomorrow(timestamp: &str, expected: &str) {
         let now: Timestamp = "2026-05-12T18:00:00Z".parse().unwrap();
 
-        let text = day_and_time_in(timestamp.parse().unwrap(), now, &TimeZone::UTC);
+        let text = day_and_time_in(timestamp.parse().unwrap(), now, &TimeZone::UTC, &english());
 
         assert_eq!(text, expected);
     }
@@ -339,20 +391,21 @@ mod tests {
     #[test_case(statistics(0, 0, 1), "1 deleted" ; "deleted files")]
     #[test_case(statistics(0, 0, 0), "no changes" ; "nothing changed")]
     fn should_list_only_the_files_that_changed(statistics: StatisticsView, expected: &str) {
-        assert_eq!(statistics.describe(), expected);
+        assert_eq!(statistics.describe(&english()), expected);
     }
 
     #[test]
     fn should_show_sizes_in_the_largest_fitting_unit() {
-        assert_eq!(size(512), "512 bytes");
-        assert_eq!(size(1_500_000_000), "1.5 GB");
+        assert_eq!(size(512, &english()), "512 bytes");
+        assert_eq!(size(1_500_000_000, &english()), "1.5 GB");
     }
 
-    #[test]
-    fn should_round_remaining_time_up_to_whole_minutes_or_hours() {
-        assert_eq!(remaining(42), "less than a minute");
-        assert_eq!(remaining(61), "about 2 minutes");
-        assert_eq!(remaining(3601), "about 2 hours");
+    #[test_case(42, "less than a minute" ; "under a minute")]
+    #[test_case(60, "about 1 minute" ; "one minute")]
+    #[test_case(61, "about 2 minutes" ; "rounded up to whole minutes")]
+    #[test_case(3601, "about 2 hours" ; "rounded up to whole hours")]
+    fn should_round_remaining_time_up_to_whole_minutes_or_hours(seconds: u64, expected: &str) {
+        assert_eq!(remaining(seconds, &english()), expected);
     }
 
     #[test]
@@ -365,7 +418,7 @@ mod tests {
         };
 
         assert_eq!(
-            outcome.describe(),
+            outcome.describe(&english()),
             "Failed: not enough space. It needs 120.0 GB, but only 80.0 GB are free. Free up space or use a bigger drive"
         );
     }
@@ -386,7 +439,7 @@ mod tests {
                 .collect(),
         };
 
-        assert_eq!(outcome.describe(), expected);
+        assert_eq!(outcome.describe(&english()), expected);
     }
 
     #[test]
@@ -398,7 +451,7 @@ mod tests {
         };
 
         assert_eq!(
-            problem.describe(),
+            problem.describe(&english()),
             "it's too large for this drive, which stores at most 4.3 GB per file"
         );
     }
@@ -410,7 +463,7 @@ mod tests {
             .map(failed_file)
             .collect();
 
-        let text = failed_files(&files, 2);
+        let text = failed_files(&files, 2, &english());
 
         let reason = "lazymum isn't allowed to read or write it, or another program has it open";
         assert_eq!(

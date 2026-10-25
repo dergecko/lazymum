@@ -6,10 +6,13 @@ edition.workspace = true
 [dependencies]
 api.workspace = true
 eframe.workspace = true
+fluent-bundle.workspace = true
 jiff.workspace = true
 open.workspace = true
 rfd.workspace = true
+sys-locale.workspace = true
 tokio = { workspace = true, features = ["sync"] }
+unic-langid.workspace = true
 
 [dev-dependencies]
 test-case.workspace = true

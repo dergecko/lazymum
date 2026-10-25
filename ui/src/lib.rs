@@ -4,6 +4,7 @@ mod app;
 pub mod connection;
 pub mod drives;
 pub mod history;
+pub mod localization;
 pub mod text;
 pub mod view_model;
 mod views;

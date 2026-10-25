@@ -7,6 +7,7 @@ use jiff::Timestamp;
 
 use super::UserAction;
 use crate::history::History;
+use crate::localization::Localization;
 use crate::text::{self, Describe, day_and_time, duration, size};
 
 /// Failed files listed when pointing at a partly failed run, so the list fits on the screen.
@@ -18,6 +19,7 @@ pub(crate) fn show(
     history: &History,
     rejection: Option<&RejectionReason>,
     now: Timestamp,
+    localization: &Localization,
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
     ui.horizontal(|ui| {
@@ -28,7 +30,10 @@ pub(crate) fn show(
     });
     if let Some(rejection) = rejection {
         ui.horizontal(|ui| {
-            ui.colored_label(ui.visuals().error_fg_color, rejection.describe());
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                rejection.describe(localization),
+            );
             if ui.small_button("Dismiss").clicked() {
                 actions.push(UserAction::DismissRejection);
             }
@@ -61,7 +66,7 @@ pub(crate) fn show(
                 }
                 ui.end_row();
                 for entry in history.entries() {
-                    show_entry(ui, entry, now);
+                    show_entry(ui, entry, now, localization);
                 }
             });
         ui.add_space(8.0);
@@ -75,20 +80,32 @@ pub(crate) fn show(
     actions
 }
 
-fn show_entry(ui: &mut egui::Ui, entry: &HistoryEntryView, now: Timestamp) {
-    ui.label(day_and_time(entry.started_at, now));
-    ui.label(entry.trigger.describe());
+fn show_entry(
+    ui: &mut egui::Ui,
+    entry: &HistoryEntryView,
+    now: Timestamp,
+    localization: &Localization,
+) {
+    ui.label(day_and_time(entry.started_at, now, localization));
+    ui.label(entry.trigger.describe(localization));
     ui.label(
         entry
             .destination
             .as_ref()
-            .map_or_else(String::new, Describe::describe),
+            .map_or_else(String::new, |destination| {
+                destination.describe(localization)
+            }),
     );
     match &entry.outcome {
         Some(outcome) => {
-            let result = ui.colored_label(outcome_color(ui, outcome), outcome.describe());
+            let result =
+                ui.colored_label(outcome_color(ui, outcome), outcome.describe(localization));
             if let OutcomeView::PartialFailure { failed_files } = outcome {
-                result.on_hover_text(text::failed_files(failed_files, FAILED_FILES_SHOWN));
+                result.on_hover_text(text::failed_files(
+                    failed_files,
+                    FAILED_FILES_SHOWN,
+                    localization,
+                ));
             }
         }
         None => {
@@ -97,8 +114,8 @@ fn show_entry(ui: &mut egui::Ui, entry: &HistoryEntryView, now: Timestamp) {
     }
     match &entry.statistics {
         Some(statistics) => {
-            ui.label(statistics.describe());
-            ui.label(size(statistics.bytes_copied));
+            ui.label(statistics.describe(localization));
+            ui.label(size(statistics.bytes_copied, localization));
         }
         None => {
             ui.label("");
@@ -107,7 +124,7 @@ fn show_entry(ui: &mut egui::Ui, entry: &HistoryEntryView, now: Timestamp) {
     }
     let took = entry.finished_at.map_or_else(String::new, |finished_at| {
         let seconds = finished_at.duration_since(entry.started_at).as_secs();
-        duration(u64::try_from(seconds).unwrap_or(0))
+        duration(u64::try_from(seconds).unwrap_or(0), localization)
     });
     ui.label(took);
     ui.end_row();

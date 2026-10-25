@@ -125,12 +125,13 @@ impl eframe::App for LazymumApp {
         let actions = egui::CentralPanel::default()
             .show(ui, |ui| {
                 if let Some(wizard) = view_model.wizard.as_mut() {
-                    views::wizard::show(ui, wizard)
+                    views::wizard::show(ui, wizard, &view_model.localization)
                 } else if let Some(history) = &view_model.history {
                     let rejection = view_model.rejection.as_ref();
-                    views::history::show(ui, history, rejection, Timestamp::now())
+                    let localization = &view_model.localization;
+                    views::history::show(ui, history, rejection, Timestamp::now(), localization)
                 } else if let Some(drives) = view_model.drives.as_mut() {
-                    views::drives::show(ui, drives)
+                    views::drives::show(ui, drives, &view_model.localization)
                 } else {
                     views::home::show(ui, view_model, Timestamp::now())
                 }

@@ -8,7 +8,7 @@ use api::views::{
     WeekdayView,
 };
 
-use crate::text;
+use crate::localization::Localization;
 
 /// Most versions the wizard lets the user keep.
 pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
@@ -167,7 +167,7 @@ impl Wizard {
             WizardStep::VersionsToKeep => {
                 (1..=MAXIMUM_VERSIONS_TO_KEEP).contains(&self.versions_to_keep)
             }
-            WizardStep::Summary => !self.name().trim().is_empty() && !self.is_creating,
+            WizardStep::Summary => self.has_name() && !self.is_creating,
         }
     }
 
@@ -189,10 +189,10 @@ impl Wizard {
     }
 
     /// The plan's name: what the user typed, otherwise a suggestion from the folder names.
-    pub fn name(&self) -> String {
+    pub fn name(&self, localization: &Localization) -> String {
         match &self.typed_name {
             Some(typed_name) => typed_name.clone(),
-            None => self.suggested_name(),
+            None => self.suggested_name(localization),
         }
     }
 
@@ -202,7 +202,7 @@ impl Wizard {
     }
 
     /// What the wizard collected, as the engine command expects it.
-    pub fn new_plan(&self) -> NewPlanView {
+    pub fn new_plan(&self, localization: &Localization) -> NewPlanView {
         let schedule = match self.schedule_choice {
             ScheduleChoice::Manual => None,
             ScheduleChoice::Daily => Some(ScheduleView::Daily {
@@ -217,7 +217,7 @@ impl Wizard {
             }
         };
         NewPlanView {
-            name: self.name().trim().to_string(),
+            name: self.name(localization).trim().to_string(),
             source_folders: self.source_folders.clone(),
             destinations: self
                 .destinations
@@ -233,8 +233,8 @@ impl Wizard {
             schedule,
             versions_to_keep: self.versions_to_keep,
             usb_trigger_mode: self.usb_trigger_mode,
-            source_group_suffix: text::SOURCE_GROUP_SUFFIX.to_string(),
-            destination_group_suffix: text::DESTINATION_GROUP_SUFFIX.to_string(),
+            source_group_suffix: localization.text("group-suffix-source"),
+            destination_group_suffix: localization.text("group-suffix-destination"),
         }
     }
 
@@ -274,18 +274,34 @@ impl Wizard {
     }
 
     /// The folder names, e.g. `Documents, Pictures and Music`.
-    fn suggested_name(&self) -> String {
-        let names: Vec<String> = self
-            .source_folders
+    /// Whether the plan has a name, typed or suggested from the folders.
+    fn has_name(&self) -> bool {
+        match &self.typed_name {
+            Some(typed_name) => !typed_name.trim().is_empty(),
+            None => !self.folder_names().is_empty(),
+        }
+    }
+
+    fn suggested_name(&self, localization: &Localization) -> String {
+        match self.folder_names().as_slice() {
+            [] => String::new(),
+            [only] => only.clone(),
+            [all_but_last @ .., last] => localization.text_with(
+                "plan-name-list",
+                &[
+                    ("all-but-last", all_but_last.join(", ").into()),
+                    ("last", last.clone().into()),
+                ],
+            ),
+        }
+    }
+
+    fn folder_names(&self) -> Vec<String> {
+        self.source_folders
             .iter()
             .filter_map(|folder| folder.file_name())
             .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        match names.as_slice() {
-            [] => String::new(),
-            [only] => only.clone(),
-            [all_but_last @ .., last] => format!("{} and {last}", all_but_last.join(", ")),
-        }
+            .collect()
     }
 }
 

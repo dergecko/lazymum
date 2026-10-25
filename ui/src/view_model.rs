@@ -14,6 +14,7 @@ use api::views::{
 use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::drives::DrivesScreen;
 use crate::history::{HISTORY_PAGE_SIZE, History};
+use crate::localization::Localization;
 use crate::wizard::{Wizard, WizardStep};
 
 /// Whether a plan is running, as far as the user interface knows.
@@ -150,6 +151,8 @@ pub struct ViewModel {
     pub drives: Option<DrivesScreen>,
     /// What the user chose for lazymum itself.
     pub preferences: PreferencesView,
+    /// The texts in the chosen language.
+    pub localization: Localization,
     /// A folder to show in the system file manager, taken by the app.
     folder_to_open: Option<PathBuf>,
     /// A folder the system file manager couldn't show, until the user dismisses it.
@@ -227,7 +230,7 @@ impl ViewModel {
         }
         wizard.is_creating = true;
         wizard.rejection = None;
-        let new_plan = wizard.new_plan();
+        let new_plan = wizard.new_plan(&self.localization);
         vec![self.command(
             Command::CreatePlanWithNewGroups { new_plan },
             Pending::CreatePlan,
@@ -275,7 +278,7 @@ impl ViewModel {
     /// Chooses the language the window is shown in, `None` to follow the system.
     pub fn choose_language(&mut self, language: Option<LanguageView>) -> Vec<Outgoing> {
         let preferences = PreferencesView { language };
-        self.preferences = preferences.clone();
+        self.follow_preferences(preferences.clone());
         vec![self.command(
             Command::SetPreferences { preferences },
             Pending::SetPreferences,
@@ -387,7 +390,7 @@ impl ViewModel {
                 Vec::new()
             }
             (Some(Pending::Preferences), QueryResult::Preferences(preferences)) => {
-                self.preferences = preferences;
+                self.follow_preferences(preferences);
                 Vec::new()
             }
             (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
@@ -536,7 +539,7 @@ impl ViewModel {
                 }
             }
             Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
-            Event::PreferencesChanged { preferences } => self.preferences = preferences,
+            Event::PreferencesChanged { preferences } => self.follow_preferences(preferences),
         }
         Vec::new()
     }
@@ -574,6 +577,15 @@ impl ViewModel {
 
     fn card_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut PlanCard> {
         self.plans.iter_mut().find(|card| card.plan.id == plan_id)
+    }
+
+    /// Takes over the preferences and shows the texts in their language.
+    fn follow_preferences(&mut self, preferences: PreferencesView) {
+        let language = preferences.language.unwrap_or(LanguageView::English);
+        if language != self.localization.language() {
+            self.localization = Localization::new(language);
+        }
+        self.preferences = preferences;
     }
 
     fn reload_connected_drives_if_shown(&mut self) -> Vec<Outgoing> {
