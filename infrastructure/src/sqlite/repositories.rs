@@ -143,10 +143,10 @@ mod tests {
     use application::testing::repository_contract::check_repository_contract;
     use std::num::NonZeroU8;
 
+    use domain::configuration::backup_plan::UsbTriggerMode;
     use domain::configuration::destination_group::Destination;
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::{Schedule, Weekdays};
-    use domain::configuration::usb_device::UsbTriggerMode;
     use domain::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
     use domain::name::Name;
     use domain::relative_path::RelativePath;
@@ -210,11 +210,10 @@ mod tests {
         plan
     }
 
-    fn usb_device(id: u128, label: &str, trigger_mode: UsbTriggerMode) -> UsbDevice {
+    fn usb_device(id: u128, label: &str) -> UsbDevice {
         UsbDevice::new(
             DeviceId::from_uuid(Uuid::from_u128(id)),
             Name::new(label).unwrap(),
-            trigger_mode,
         )
     }
 
@@ -265,15 +264,24 @@ mod tests {
             plan(1, "Manual only renamed", None, true),
         )
         .await;
+        let mut asks_first = plan(1, "Stick", None, true);
+        asks_first.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+        check_repository_contract(
+            database,
+            plan(1, "Stick", None, true),
+            plan(2, "Other", None, true),
+            asks_first,
+        )
+        .await;
     }
 
     #[tokio::test]
     async fn should_satisfy_the_repository_contract_for_usb_devices() {
         check_repository_contract(
             database,
-            usb_device(1, "Blue stick", UsbTriggerMode::AutoStart),
-            usb_device(2, "Red drive", UsbTriggerMode::AwaitConfirmation),
-            usb_device(1, "Blue stick", UsbTriggerMode::AwaitConfirmation),
+            usb_device(1, "Blue stick"),
+            usb_device(2, "Red drive"),
+            usb_device(1, "Photos stick"),
         )
         .await;
     }
@@ -296,5 +304,29 @@ mod tests {
             matches!(result, Err(RepositoryError::Corrupt(_))),
             "{result:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn should_start_at_once_for_plans_stored_without_a_usb_trigger_mode() {
+        let database = database().await;
+        let id = Uuid::from_u128(1);
+        let document = format!(
+            r#"{{"id":"{id}","name":"Daily","source_group_id":"{source}","destination_group_id":"{destination}","schedule":null,"versions_to_keep":3,"is_enabled":true}}"#,
+            source = Uuid::from_u128(10),
+            destination = Uuid::from_u128(20),
+        );
+        sqlx::query("INSERT INTO plans (id, document) VALUES (?, ?)")
+            .bind(id.to_string())
+            .bind(document)
+            .execute(&database.pool)
+            .await
+            .unwrap();
+
+        let plan = Repository::<BackupPlan>::find(&database, BackupPlanId::from_uuid(id))
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::StartAtOnce);
     }
 }

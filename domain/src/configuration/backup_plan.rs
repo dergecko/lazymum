@@ -20,6 +20,17 @@ pub struct BackupPlan {
     schedule: Option<Schedule>,
     retention_policy: RetentionPolicy,
     is_enabled: bool,
+    usb_trigger_mode: UsbTriggerMode,
+}
+
+/// What a plan does when one of its USB drives is plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UsbTriggerMode {
+    /// Back up to the drive at once.
+    #[default]
+    StartAtOnce,
+    /// Show the plan as ready and wait for "Backup Now".
+    AskFirst,
 }
 
 /// A destination lies inside a source, so each backup would also back up the previous ones.
@@ -50,6 +61,7 @@ impl BackupPlan {
             schedule,
             retention_policy,
             is_enabled: true,
+            usb_trigger_mode: UsbTriggerMode::default(),
         }
     }
 
@@ -121,6 +133,16 @@ impl BackupPlan {
     /// Stops schedules and USB triggers from starting the plan. Manual runs still work.
     pub fn disable(&mut self) {
         self.is_enabled = false;
+    }
+
+    /// What the plan does when one of its USB drives is plugged in.
+    pub fn usb_trigger_mode(&self) -> UsbTriggerMode {
+        self.usb_trigger_mode
+    }
+
+    /// Changes what the plan does when one of its USB drives is plugged in.
+    pub fn change_usb_trigger_mode(&mut self, usb_trigger_mode: UsbTriggerMode) {
+        self.usb_trigger_mode = usb_trigger_mode;
     }
 
     /// Next scheduled run after `reference`. `None` when disabled or without a schedule.
@@ -210,6 +232,16 @@ mod tests {
     #[test]
     fn should_be_enabled_when_created() {
         assert!(plan(None).is_enabled());
+    }
+
+    #[test]
+    fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
+        let mut plan = plan(None);
+        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::StartAtOnce);
+
+        plan.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+
+        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::AskFirst);
     }
 
     #[test]

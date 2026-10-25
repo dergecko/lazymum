@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU8;
 
-use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::{Schedule, Weekdays};
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
@@ -131,6 +131,16 @@ pub(in crate::sqlite) struct PlanDocument {
     schedule: Option<ScheduleDocument>,
     versions_to_keep: u8,
     is_enabled: bool,
+    /// Missing in plans stored before the mode moved from the drive to the plan.
+    #[serde(default)]
+    usb_trigger_mode: UsbTriggerModeDocument,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+enum UsbTriggerModeDocument {
+    #[default]
+    StartAtOnce,
+    AskFirst,
 }
 
 impl Document for PlanDocument {
@@ -145,6 +155,10 @@ impl Document for PlanDocument {
             schedule: plan.schedule().map(ScheduleDocument::from_schedule),
             versions_to_keep: plan.retention_policy().versions_to_keep().get(),
             is_enabled: plan.is_enabled(),
+            usb_trigger_mode: match plan.usb_trigger_mode() {
+                UsbTriggerMode::StartAtOnce => UsbTriggerModeDocument::StartAtOnce,
+                UsbTriggerMode::AskFirst => UsbTriggerModeDocument::AskFirst,
+            },
         }
     }
 
@@ -164,6 +178,10 @@ impl Document for PlanDocument {
         if !self.is_enabled {
             plan.disable();
         }
+        plan.change_usb_trigger_mode(match self.usb_trigger_mode {
+            UsbTriggerModeDocument::StartAtOnce => UsbTriggerMode::StartAtOnce,
+            UsbTriggerModeDocument::AskFirst => UsbTriggerMode::AskFirst,
+        });
         Ok(plan)
     }
 }
