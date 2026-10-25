@@ -207,6 +207,7 @@ async fn should_store_preferences_and_announce_them() {
     let mut fixture = Fixture::new();
     let german = api::views::PreferencesView {
         language: Some(api::views::LanguageView::German),
+        ..Default::default()
     };
     assert_eq!(
         fixture.query(Query::GetPreferences).await,
@@ -230,5 +231,59 @@ async fn should_store_preferences_and_announce_them() {
             .contains(&Event::PreferencesChanged {
                 preferences: german
             })
+    );
+}
+
+#[tokio::test]
+async fn should_let_the_system_start_lazymum_at_login_when_asked() {
+    let fixture = Fixture::new();
+    let preferences = api::views::PreferencesView {
+        starts_with_computer: true,
+        ..Default::default()
+    };
+
+    let result = fixture
+        .command(Command::SetPreferences {
+            preferences: preferences.clone(),
+        })
+        .await;
+
+    assert_eq!(result, Ok(CommandAccepted::Done));
+    assert_eq!(
+        crate::ports::autostart::Autostart::is_enabled(&fixture.ports.autostart),
+        Ok(true)
+    );
+    assert_eq!(
+        fixture.query(Query::GetPreferences).await,
+        QueryResult::Preferences(preferences)
+    );
+}
+
+#[tokio::test]
+async fn should_change_nothing_when_the_system_refuses_to_start_lazymum_at_login() {
+    let fixture = Fixture::new();
+    fixture.ports.autostart.fail_with("access denied");
+
+    let result = fixture
+        .command(Command::SetPreferences {
+            preferences: api::views::PreferencesView {
+                language: Some(api::views::LanguageView::German),
+                starts_with_computer: true,
+            },
+        })
+        .await;
+
+    assert_eq!(
+        result,
+        Err(CommandRejected {
+            reason: RejectionReason::AutostartFailed {
+                message: "access denied".to_string()
+            }
+        })
+    );
+    assert_eq!(
+        fixture.query(Query::GetPreferences).await,
+        QueryResult::Preferences(api::views::PreferencesView::default()),
+        "the language wasn't stored either, and the start with the computer reads as off"
     );
 }

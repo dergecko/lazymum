@@ -6,6 +6,7 @@ use domain::run::execution_record::RunTrigger;
 use super::Engine;
 use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 use crate::ports::Ports;
+use crate::ports::autostart::Autostart;
 use crate::ports::preferences_repository::PreferencesRepository;
 use crate::use_cases::backup_run::RunScope;
 use crate::use_cases::configuration::ConfigurationError;
@@ -117,6 +118,13 @@ impl<P: Ports> Engine<P> {
                     .await
             }
             Command::SetPreferences { preferences } => {
+                // First the part the system may refuse, so a refusal leaves everything as it was.
+                let autostart = self.ports.autostart();
+                if autostart.is_enabled().ok() != Some(preferences.starts_with_computer) {
+                    autostart
+                        .set_enabled(preferences.starts_with_computer)
+                        .map_err(|error| RejectionReason::AutostartFailed { message: error.0 })?;
+                }
                 self.ports
                     .preferences()
                     .save(&preferences.clone().into_domain())

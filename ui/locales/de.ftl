@@ -53,6 +53,7 @@ rejection-storage-unavailable = lazymum kann seine Einstellungen gerade nicht ö
 rejection-storage-corrupt = Die Einstellungsdatei von lazymum ist beschädigt und kann nicht gelesen werden. (Details: { $message })
 rejection-drive-not-mounted = Unter { $path } ist kein Laufwerk mehr angesteckt.
 rejection-drive-cannot-be-marked = Das Laufwerk unter { $path } kann nicht für Sicherungen verwendet werden: { $problem }.
+rejection-autostart-failed = lazymum konnte nicht ändern, ob es mit dem Computer startet. (Details: { $message })
 rejection-zero-page-size = Nichts anzuzeigen.
 rejection-engine-stopped = lazymum funktioniert nicht mehr. Bitte neu starten.
 

@@ -289,9 +289,25 @@ impl ViewModel {
         self.history = None;
     }
 
+    /// Starts lazymum with the computer, or stops that.
+    pub fn set_starts_with_computer(&mut self, starts_with_computer: bool) -> Vec<Outgoing> {
+        let preferences = PreferencesView {
+            starts_with_computer,
+            ..self.preferences.clone()
+        };
+        self.preferences = preferences.clone();
+        vec![self.command(
+            Command::SetPreferences { preferences },
+            Pending::SetPreferences,
+        )]
+    }
+
     /// Chooses the language the window is shown in, `None` to follow the system.
     pub fn choose_language(&mut self, language: Option<LanguageView>) -> Vec<Outgoing> {
-        let preferences = PreferencesView { language };
+        let preferences = PreferencesView {
+            language,
+            ..self.preferences.clone()
+        };
         // A click is the user's latest decision, so it also wins over the command line.
         self.forced_language = None;
         self.follow_preferences(preferences.clone());

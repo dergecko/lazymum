@@ -324,6 +324,8 @@ pub enum LanguageView {
 pub struct PreferencesView {
     /// The chosen language. `None` follows the system's language.
     pub language: Option<LanguageView>,
+    /// Whether the operating system starts lazymum at login. The system keeps this, not lazymum.
+    pub starts_with_computer: bool,
 }
 
 /// A registered USB drive.

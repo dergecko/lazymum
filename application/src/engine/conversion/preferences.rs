@@ -14,6 +14,8 @@ impl ToView for UserPreferences {
                 Language::English => LanguageView::English,
                 Language::German => LanguageView::German,
             }),
+            // The operating system keeps this, so the engine asks it and fills it in.
+            starts_with_computer: false,
         }
     }
 }
@@ -41,7 +43,10 @@ mod tests {
     #[test_case(Some(LanguageView::English) ; "english")]
     #[test_case(Some(LanguageView::German) ; "german")]
     fn should_convert_preferences_both_ways(language: Option<LanguageView>) {
-        let view = PreferencesView { language };
+        let view = PreferencesView {
+            language,
+            starts_with_computer: false,
+        };
 
         assert_eq!(view.clone().into_domain().to_view(), view);
     }

@@ -134,6 +134,7 @@ fn should_follow_the_stored_and_changed_preferences() {
     let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
     let german = PreferencesView {
         language: Some(LanguageView::German),
+        ..Default::default()
     };
 
     view_model.receive(Incoming::QueryAnswered {
@@ -159,6 +160,7 @@ fn should_send_a_chosen_language_and_show_it_at_once() {
 
     let german = PreferencesView {
         language: Some(LanguageView::German),
+        ..Default::default()
     };
     assert_eq!(view_model.preferences, german);
     assert!(matches!(
@@ -1039,7 +1041,10 @@ fn started_with(
     let (mut view_model, outgoing) = ViewModel::start(forced_language, system_language);
     view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &Query::GetPreferences),
-        result: QueryResult::Preferences(PreferencesView { language: stored }),
+        result: QueryResult::Preferences(PreferencesView {
+            language: stored,
+            ..Default::default()
+        }),
     });
     view_model
 }
@@ -1065,4 +1070,22 @@ fn should_let_a_click_on_the_flag_win_over_the_command_line() {
     view_model.choose_language(Some(LanguageView::English));
 
     assert_eq!(view_model.localization.language(), LanguageView::English);
+}
+
+#[test]
+fn should_send_the_start_with_the_computer_together_with_the_chosen_language() {
+    let mut view_model = showing(Vec::new());
+    view_model.choose_language(Some(LanguageView::German));
+
+    let outgoing = view_model.set_starts_with_computer(true);
+
+    let expected = PreferencesView {
+        language: Some(LanguageView::German),
+        starts_with_computer: true,
+    };
+    assert_eq!(view_model.preferences, expected);
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::SetPreferences { preferences }, .. }] if *preferences == expected
+    ));
 }

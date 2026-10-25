@@ -171,6 +171,10 @@ impl Describe for RejectionReason {
                     ("problem", problem.describe(localization).into()),
                 ],
             ),
+            Self::AutostartFailed { message } => localization.text_with(
+                "rejection-autostart-failed",
+                &[("message", message.clone().into())],
+            ),
             Self::ZeroPageSize => localization.text("rejection-zero-page-size"),
             Self::EngineStopped => localization.text("rejection-engine-stopped"),
         }

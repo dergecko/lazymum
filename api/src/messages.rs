@@ -254,6 +254,11 @@ pub enum RejectionReason {
         /// What went wrong.
         problem: FileProblemView,
     },
+    /// The operating system refused to start lazymum at login, or to stop that.
+    AutostartFailed {
+        /// The system's message.
+        message: String,
+    },
     /// A history page was asked for with zero entries per page.
     ZeroPageSize,
     /// The engine is no longer running.
@@ -579,6 +584,7 @@ mod tests {
         assert_round_trips(Event::DrivesChanged);
         let preferences = PreferencesView {
             language: Some(LanguageView::German),
+            starts_with_computer: true,
         };
         assert_round_trips(Event::PreferencesChanged {
             preferences: preferences.clone(),

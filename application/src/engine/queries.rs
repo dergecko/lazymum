@@ -3,11 +3,13 @@
 use std::num::NonZeroU32;
 
 use api::messages::{Query, QueryResult, RejectionReason};
+use api::views::PreferencesView;
 use domain::name::Name;
 
 use super::Engine;
 use super::conversion::{IntoDomain, IntoRejection, ToView};
 use crate::ports::Ports;
+use crate::ports::autostart::Autostart;
 use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::preferences_repository::PreferencesRepository;
 use crate::ports::repository::Repository;
@@ -104,7 +106,12 @@ impl<P: Ports> Engine<P> {
                     .load()
                     .await
                     .map_err(IntoRejection::into_rejection)?;
-                QueryResult::Preferences(preferences.to_view())
+                // A system that can't tell is treated as not starting lazymum, the language still loads.
+                let starts_with_computer = self.ports.autostart().is_enabled().unwrap_or(false);
+                QueryResult::Preferences(PreferencesView {
+                    starts_with_computer,
+                    ..preferences.to_view()
+                })
             }
             Query::ListRegisteredDrives => {
                 let mut drives = self
