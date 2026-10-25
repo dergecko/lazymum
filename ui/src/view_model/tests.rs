@@ -1089,3 +1089,26 @@ fn should_send_the_start_with_the_computer_together_with_the_chosen_language() {
         [Outgoing::Command { command: Command::SetPreferences { preferences }, .. }] if *preferences == expected
     ));
 }
+
+#[test]
+fn should_put_the_settings_back_when_the_system_refuses() {
+    let mut view_model = showing(Vec::new());
+    let outgoing = view_model.set_starts_with_computer(true);
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::AutostartFailed {
+                message: "access denied".to_string(),
+            },
+        }),
+    });
+
+    assert!(!view_model.preferences.starts_with_computer);
+    assert_eq!(
+        view_model.rejection,
+        Some(RejectionReason::AutostartFailed {
+            message: "access denied".to_string()
+        })
+    );
+}

@@ -96,6 +96,18 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::RegisterDrive => self.view_model.register_drive(),
+            UserAction::OpenSettings => {
+                self.view_model.is_settings_open = true;
+                Vec::new()
+            }
+            UserAction::CloseSettings => {
+                self.view_model.is_settings_open = false;
+                Vec::new()
+            }
+            UserAction::SetStartsWithComputer(starts_with_computer) => self
+                .view_model
+                .set_starts_with_computer(starts_with_computer),
+            UserAction::ChooseLanguage(language) => self.view_model.choose_language(language),
             UserAction::SwitchLanguage => {
                 let language = self.view_model.localization.language();
                 self.view_model
@@ -152,6 +164,13 @@ impl eframe::App for LazymumApp {
                     views::history::show(ui, history, rejection, Timestamp::now(), localization)
                 } else if let Some(drives) = view_model.drives.as_mut() {
                     views::drives::show(ui, drives, &view_model.localization)
+                } else if view_model.is_settings_open {
+                    views::settings::show(
+                        ui,
+                        &view_model.preferences,
+                        view_model.rejection.as_ref(),
+                        &view_model.localization,
+                    )
                 } else {
                     views::home::show(ui, view_model, Timestamp::now())
                 }

@@ -115,7 +115,7 @@ pub struct ReadyDrive {
 }
 
 /// A request the view model waits for an answer to.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Pending {
     ListPlans,
     LatestEntry(BackupPlanId),
@@ -132,7 +132,10 @@ enum Pending {
     RegisterDrive,
     RegisteredDrives,
     Preferences,
-    SetPreferences,
+    /// Changed preferences, shown at once and put back to `previous` if the engine refuses.
+    SetPreferences {
+        previous: PreferencesView,
+    },
 }
 
 /// The state behind every screen.
@@ -151,6 +154,8 @@ pub struct ViewModel {
     pub drives: Option<DrivesScreen>,
     /// What the user chose for lazymum itself.
     pub preferences: PreferencesView,
+    /// Whether the settings are shown.
+    pub is_settings_open: bool,
     /// The texts in the chosen language.
     pub localization: Localization,
     /// The language from the command line or environment, which wins over the stored choice.
@@ -291,29 +296,31 @@ impl ViewModel {
 
     /// Starts lazymum with the computer, or stops that.
     pub fn set_starts_with_computer(&mut self, starts_with_computer: bool) -> Vec<Outgoing> {
+        let previous = self.preferences.clone();
         let preferences = PreferencesView {
             starts_with_computer,
-            ..self.preferences.clone()
+            ..previous.clone()
         };
         self.preferences = preferences.clone();
         vec![self.command(
             Command::SetPreferences { preferences },
-            Pending::SetPreferences,
+            Pending::SetPreferences { previous },
         )]
     }
 
     /// Chooses the language the window is shown in, `None` to follow the system.
     pub fn choose_language(&mut self, language: Option<LanguageView>) -> Vec<Outgoing> {
+        let previous = self.preferences.clone();
         let preferences = PreferencesView {
             language,
-            ..self.preferences.clone()
+            ..previous.clone()
         };
         // A click is the user's latest decision, so it also wins over the command line.
         self.forced_language = None;
         self.follow_preferences(preferences.clone());
         vec![self.command(
             Command::SetPreferences { preferences },
-            Pending::SetPreferences,
+            Pending::SetPreferences { previous },
         )]
     }
 
@@ -479,6 +486,10 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::SetPreferences { previous }), Err(rejected)) => {
+                self.follow_preferences(previous);
+                self.rejection = Some(rejected.reason);
+            }
             (Some(Pending::RegisterDrive), result) => {
                 if let Some(screen) = self.drives.as_mut() {
                     screen.is_registering = false;

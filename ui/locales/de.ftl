@@ -225,3 +225,14 @@ weekday-sunday = So
 ## Sprache
 
 language-switch = Deutsch. Klicken für Englisch (English).
+
+## Einstellungen
+
+home-settings = Einstellungen
+settings-heading = Einstellungen
+settings-starts-with-computer = lazymum mit dem Computer starten
+settings-starts-with-computer-explanation = lazymum öffnet sich dann bei der Anmeldung, so laufen geplante Sicherungen und Laufwerke, die Sicherungen starten, ohne dass man es selbst öffnet.
+settings-language = Sprache
+settings-language-system = Wie der Computer
+settings-language-english = English
+settings-language-german = Deutsch

@@ -226,3 +226,14 @@ weekday-sunday = Su
 ## Language
 
 language-switch = English. Click for German (Deutsch).
+
+## Settings
+
+home-settings = Settings
+settings-heading = Settings
+settings-starts-with-computer = Start lazymum with the computer
+settings-starts-with-computer-explanation = lazymum then opens when you log in, so scheduled backups and drives that start backups work without opening it yourself.
+settings-language = Language
+settings-language-system = Same as the computer
+settings-language-english = English
+settings-language-german = Deutsch

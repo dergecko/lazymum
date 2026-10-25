@@ -23,6 +23,9 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
         if ui.button(localization.text("home-drives")).clicked() {
             actions.push(UserAction::OpenDrives);
         }
+        if ui.button(localization.text("home-settings")).clicked() {
+            actions.push(UserAction::OpenSettings);
+        }
     });
     let problem = view_model
         .rejection
