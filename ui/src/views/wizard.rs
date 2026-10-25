@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use api::views::WeekdayView;
+use api::views::{UsbTriggerModeView, WeekdayView};
 use eframe::egui::{self, DragValue, RichText};
 
 use super::{FolderKind, UserAction};
@@ -42,11 +42,24 @@ pub(crate) fn show(ui: &mut egui::Ui, wizard: &mut Wizard) -> Vec<UserAction> {
         }
         WizardStep::Destinations => {
             folder_list(ui, &mut wizard.destinations);
-            if ui.button("+ Add folder…").clicked() {
-                actions.push(UserAction::PickFolder(FolderKind::Destination));
-            }
-            ui.label("A folder, a mounted network share or a drive.");
-            ui.weak("USB drives that start backups when plugged in come in a later version.");
+            drive_list(ui, wizard);
+            ui.horizontal(|ui| {
+                if ui.button("+ Add folder…").clicked() {
+                    actions.push(UserAction::PickFolder(FolderKind::Destination));
+                }
+                let drives_to_add = wizard.drives_to_add();
+                ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
+                    ui.menu_button("+ Add drive", |ui| {
+                        for drive in drives_to_add {
+                            if ui.button(&drive.label).clicked() {
+                                wizard.add_drive(drive);
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+            });
+            ui.label("A folder, a mounted network share, or a USB drive set up under \"Drives\".");
         }
         WizardStep::Schedule => schedule(ui, wizard),
         WizardStep::VersionsToKeep => {
@@ -115,7 +128,39 @@ fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>) {
     }
 }
 
+/// Lists the chosen drives, each with a button removing it.
+fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard) {
+    let mut removed = None;
+    for (index, drive) in wizard.drives.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(format!("{} (USB drive)", drive.label));
+            if ui.small_button("×").clicked() {
+                removed = Some(index);
+            }
+        });
+    }
+    if let Some(index) = removed {
+        wizard.drives.remove(index);
+    }
+}
+
 fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard) {
+    if !wizard.drives.is_empty() {
+        ui.label("When the drive is plugged in:");
+        ui.horizontal(|ui| {
+            ui.radio_value(
+                &mut wizard.usb_trigger_mode,
+                UsbTriggerModeView::StartAtOnce,
+                "Start the backup",
+            );
+            ui.radio_value(
+                &mut wizard.usb_trigger_mode,
+                UsbTriggerModeView::AskFirst,
+                "Ask me first",
+            );
+        });
+        ui.separator();
+    }
     ui.radio_value(
         &mut wizard.schedule_choice,
         ScheduleChoice::Manual,
@@ -215,7 +260,17 @@ fn summary(ui: &mut egui::Ui, wizard: &mut Wizard) {
         ui.label(join(&wizard.source_folders));
         ui.end_row();
         ui.label("To");
-        ui.label(join(&wizard.destinations));
+        let drives = wizard
+            .drives
+            .iter()
+            .map(|drive| format!("{} (USB drive)", drive.label));
+        let destinations: Vec<String> = wizard
+            .destinations
+            .iter()
+            .map(|folder| folder.display().to_string())
+            .chain(drives)
+            .collect();
+        ui.label(destinations.join(", "));
         ui.end_row();
         ui.label("When");
         ui.label(when);

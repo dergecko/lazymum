@@ -4,7 +4,8 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationView, NewPlanView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
+    DestinationView, NewPlanView, ScheduleView, TimeOfDayView, UsbDeviceView, UsbTriggerModeView,
+    WeekdayView,
 };
 
 /// Most versions the wizard lets the user keep.
@@ -47,6 +48,12 @@ pub struct Wizard {
     pub source_folders: Vec<PathBuf>,
     /// Folders to back up to, in the order they were added.
     pub destinations: Vec<PathBuf>,
+    /// Registered drives to back up to, in the order they were added.
+    pub drives: Vec<UsbDeviceView>,
+    /// The registered drives to choose from.
+    pub available_drives: Vec<UsbDeviceView>,
+    /// What the plan does when one of its drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerModeView,
     /// Which kind of schedule is chosen.
     pub schedule_choice: ScheduleChoice,
     /// Time of day for daily and weekly schedules.
@@ -71,6 +78,9 @@ impl Default for Wizard {
             step: WizardStep::SourceFolders,
             source_folders: Vec::new(),
             destinations: Vec::new(),
+            drives: Vec::new(),
+            available_drives: Vec::new(),
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
             schedule_choice: ScheduleChoice::Manual,
             time_of_day: TimeOfDayView { hour: 8, minute: 0 },
             weekdays: vec![
@@ -126,11 +136,27 @@ impl Wizard {
         }
     }
 
+    /// Adds a registered drive to back up to, unless it is already listed.
+    pub fn add_drive(&mut self, drive: UsbDeviceView) {
+        if !self.drives.iter().any(|chosen| chosen.id == drive.id) {
+            self.drives.push(drive);
+        }
+    }
+
+    /// The registered drives not chosen yet.
+    pub fn drives_to_add(&self) -> Vec<UsbDeviceView> {
+        self.available_drives
+            .iter()
+            .filter(|drive| !self.drives.iter().any(|chosen| chosen.id == drive.id))
+            .cloned()
+            .collect()
+    }
+
     /// Whether the current step is complete enough to go on.
     pub fn can_go_next(&self) -> bool {
         match self.step {
             WizardStep::SourceFolders => !self.source_folders.is_empty(),
-            WizardStep::Destinations => !self.destinations.is_empty(),
+            WizardStep::Destinations => !self.destinations.is_empty() || !self.drives.is_empty(),
             WizardStep::Schedule => match self.schedule_choice {
                 ScheduleChoice::Weekly => !self.weekdays.is_empty(),
                 ScheduleChoice::EveryNumberOfHours => self.hours > 0,
@@ -197,10 +223,14 @@ impl Wizard {
                 .map(|folder| DestinationView::LocalFolder {
                     path: folder.clone(),
                 })
+                .chain(self.drives.iter().map(|drive| DestinationView::UsbDrive {
+                    device_id: drive.id,
+                    subfolder: None,
+                }))
                 .collect(),
             schedule,
             versions_to_keep: self.versions_to_keep,
-            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            usb_trigger_mode: self.usb_trigger_mode,
         }
     }
 

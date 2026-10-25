@@ -127,6 +127,7 @@ enum Pending {
     NewestSnapshots(BackupPlanId),
     ConnectedDrives,
     RegisterDrive,
+    RegisteredDrives,
 }
 
 /// The state behind every screen.
@@ -196,9 +197,10 @@ impl ViewModel {
         }
     }
 
-    /// Opens an empty new-plan wizard.
-    pub fn open_wizard(&mut self) {
+    /// Opens an empty new-plan wizard and asks for the drives it can back up to.
+    pub fn open_wizard(&mut self) -> Vec<Outgoing> {
         self.wizard = Some(Wizard::default());
+        vec![self.ask(Query::ListRegisteredDrives, Pending::RegisteredDrives)]
     }
 
     /// Closes the wizard without creating anything.
@@ -362,6 +364,12 @@ impl ViewModel {
                             card.newest_snapshots = Some(folders);
                         }
                     }
+                }
+                Vec::new()
+            }
+            (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
+                if let Some(wizard) = self.wizard.as_mut() {
+                    wizard.available_drives = drives;
                 }
                 Vec::new()
             }

@@ -944,3 +944,24 @@ fn should_not_ask_for_drives_while_the_drives_screen_is_closed() {
 
     assert!(outgoing.is_empty());
 }
+
+#[test]
+fn should_offer_the_registered_drives_in_the_wizard() {
+    let mut view_model = showing(Vec::new());
+    let blue_stick = UsbDeviceView {
+        id: device_id(7),
+        label: "Blue stick".to_string(),
+    };
+
+    let outgoing = view_model.open_wizard();
+    assert_eq!(queries(&outgoing), vec![Query::ListRegisteredDrives]);
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::RegisteredDrives(vec![blue_stick.clone()]),
+    });
+
+    assert_eq!(
+        view_model.wizard.as_ref().unwrap().available_drives,
+        vec![blue_stick]
+    );
+}

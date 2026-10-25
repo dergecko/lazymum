@@ -186,3 +186,67 @@ fn should_show_a_rejection_on_the_step_it_concerns(reason: RejectionReason, expe
     assert_eq!(wizard.rejection, Some(reason));
     assert!(!wizard.is_creating);
 }
+
+fn blue_stick() -> UsbDeviceView {
+    UsbDeviceView {
+        id: api::ids::DeviceId(uuid::Uuid::from_u128(7)),
+        label: "Blue stick".to_string(),
+    }
+}
+
+#[test]
+fn should_go_on_with_only_a_drive_to_back_up_to() {
+    let mut wizard = at_step(WizardStep::Destinations);
+    wizard.destinations.clear();
+
+    wizard.add_drive(blue_stick());
+
+    assert!(wizard.can_go_next());
+}
+
+#[test]
+fn should_offer_only_the_drives_not_chosen_yet() {
+    let mut wizard = Wizard::default();
+    let red_disk = UsbDeviceView {
+        id: api::ids::DeviceId(uuid::Uuid::from_u128(8)),
+        label: "Red disk".to_string(),
+    };
+    wizard.available_drives = vec![blue_stick(), red_disk.clone()];
+
+    wizard.add_drive(blue_stick());
+    wizard.add_drive(blue_stick());
+
+    assert_eq!(wizard.drives, vec![blue_stick()]);
+    assert_eq!(wizard.drives_to_add(), vec![red_disk]);
+}
+
+#[test]
+fn should_send_drives_with_the_chosen_trigger_mode() {
+    let mut wizard = wizard_with_folders();
+    wizard.add_drive(blue_stick());
+    wizard.usb_trigger_mode = UsbTriggerModeView::AskFirst;
+
+    let new_plan = wizard.new_plan();
+
+    assert_eq!(
+        new_plan.destinations,
+        vec![
+            DestinationView::LocalFolder {
+                path: PathBuf::from("/mnt/nas")
+            },
+            DestinationView::UsbDrive {
+                device_id: blue_stick().id,
+                subfolder: None
+            },
+        ]
+    );
+    assert_eq!(new_plan.usb_trigger_mode, UsbTriggerModeView::AskFirst);
+}
+
+#[test]
+fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
+    assert_eq!(
+        Wizard::default().new_plan().usb_trigger_mode,
+        UsbTriggerModeView::StartAtOnce
+    );
+}

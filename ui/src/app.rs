@@ -74,10 +74,7 @@ impl LazymumApp {
                 self.view_model.unopened_folder = None;
                 Vec::new()
             }
-            UserAction::OpenWizard => {
-                self.view_model.open_wizard();
-                Vec::new()
-            }
+            UserAction::OpenWizard => self.view_model.open_wizard(),
             UserAction::CloseWizard => {
                 self.view_model.close_wizard();
                 Vec::new()
