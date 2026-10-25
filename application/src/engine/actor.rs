@@ -29,7 +29,7 @@ pub(super) struct Engine<P: Ports> {
     pub(super) ports: Arc<P>,
     configuration: Configuration<P>,
     pub(super) backup_run: Arc<BackupRun<P>>,
-    scheduled_runs: Arc<ScheduledRuns<P>>,
+    pub(super) scheduled_runs: Arc<ScheduledRuns<P>>,
     pub(super) events: broadcast::Sender<Event>,
     pub(super) requests: mpsc::WeakUnboundedSender<Request>,
     /// Plans currently running, with the token that stops them.

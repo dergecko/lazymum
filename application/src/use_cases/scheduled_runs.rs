@@ -4,12 +4,14 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
-use domain::ids::BackupPlanId;
+use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::run::execution_record::{ExecutionRecord, RunTrigger, SkipReason};
 use jiff::{Timestamp, Zoned};
 
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
 use crate::ports::history_repository::{HistoryRepository, Page};
+use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
 
 /// Records read at a time while looking for the run a schedule counts from.
@@ -64,6 +66,22 @@ impl<P: Ports> ScheduledRuns<P> {
         }
         due_plans.sort_by_key(|due_plan| due_plan.due_at.timestamp());
         Ok(due_plans)
+    }
+
+    /// Records that the plan's schedule was due while it was already running.
+    pub async fn record_skipped_run(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<ExecutionRecord, RepositoryError> {
+        let skipped = ExecutionRecord::skipped(
+            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+            plan_id,
+            RunTrigger::Schedule,
+            self.ports.clock().now().timestamp(),
+            SkipReason::AlreadyRunning,
+        );
+        self.ports.history().save(&skipped).await?;
+        Ok(skipped)
     }
 
     fn first_seen(&self, plan_id: BackupPlanId, now: &Zoned) -> Zoned {
@@ -321,23 +339,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_record_a_skipped_scheduled_run_at_the_current_time() {
+        let fixture = Fixture::new();
+
+        let skipped = fixture
+            .scheduled_runs
+            .record_skipped_run(plan_id(1))
+            .await
+            .unwrap();
+
+        assert_eq!(skipped.trigger(), RunTrigger::Schedule);
+        assert_eq!(skipped.started_at(), zoned(NOW).timestamp());
+        assert_eq!(
+            skipped.outcome(),
+            Some(&RunOutcome::Skipped(SkipReason::AlreadyRunning))
+        );
+        assert_eq!(
+            fixture.ports.history.find(skipped.id()).await.unwrap(),
+            Some(skipped)
+        );
+    }
+
+    #[tokio::test]
     async fn should_count_from_a_skipped_scheduled_run() {
         let fixture = Fixture::new();
         fixture.store_plan(1, Some(every_six_hours())).await;
-        let skipped = ExecutionRecord::skipped(
-            ExecutionRecordId::from_uuid(Uuid::from_u128(1)),
-            plan_id(1),
-            RunTrigger::Schedule,
-            zoned("2026-05-12T09:00[Europe/Berlin]").timestamp(),
-            SkipReason::AlreadyRunning,
-        );
-        fixture.ports.history.save(&skipped).await.unwrap();
+        fixture
+            .scheduled_runs
+            .record_skipped_run(plan_id(1))
+            .await
+            .unwrap();
 
         let due_plans = fixture.due_plans().await;
 
         assert_eq!(
             due_plans,
-            vec![(plan_id(1), zoned("2026-05-12T15:00[Europe/Berlin]"))]
+            vec![(plan_id(1), zoned("2026-05-12T16:00[Europe/Berlin]"))]
         );
     }
 
