@@ -4,7 +4,6 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-domain.workspace = true
 application.workspace = true
 api.workspace = true
 infrastructure.workspace = true
@@ -17,6 +16,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 
 [dev-dependencies]
+domain.workspace = true
 dunce.workspace = true
 figment = { workspace = true, features = ["test"] }
 filetime.workspace = true
