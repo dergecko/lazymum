@@ -334,7 +334,7 @@ mod tests {
     use crate::ids::{DeviceId, ExecutionRecordId};
     use crate::views::{
         CannotStoreReasonView, FailedFileView, FailureView, FileProblemView, OutcomeView,
-        ScheduleView, StatisticsView, TimeOfDayView, TriggerView, WeekdayView,
+        ScheduleView, StatisticsView, TimeOfDayView, TriggerView, UsbTriggerModeView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -365,6 +365,7 @@ mod tests {
                     },
                 }),
                 versions_to_keep: 3,
+                usb_trigger_mode: UsbTriggerModeView::AskFirst,
             },
         });
         assert_round_trips(Command::CreateDestinationGroup {
@@ -389,6 +390,7 @@ mod tests {
                 }],
                 schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
                 versions_to_keep: 5,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
             },
         });
     }

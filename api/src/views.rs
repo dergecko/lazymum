@@ -103,6 +103,18 @@ pub struct PlanSettingsView {
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
     pub versions_to_keep: u8,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerModeView,
+}
+
+/// What a plan does when one of its USB drives is plugged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum UsbTriggerModeView {
+    /// Back up to the drive at once.
+    #[default]
+    StartAtOnce,
+    /// Show the plan as ready and wait for "Backup Now".
+    AskFirst,
 }
 
 /// Everything the new-plan wizard collects. The engine creates the plan's groups with it.
@@ -118,6 +130,8 @@ pub struct NewPlanView {
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
     pub versions_to_keep: u8,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerModeView,
 }
 
 /// A backup plan.

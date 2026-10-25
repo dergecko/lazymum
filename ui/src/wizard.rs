@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use api::messages::RejectionReason;
-use api::views::{DestinationView, NewPlanView, ScheduleView, TimeOfDayView, WeekdayView};
+use api::views::{
+    DestinationView, NewPlanView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
+};
 
 /// Most versions the wizard lets the user keep.
 pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
@@ -198,6 +200,7 @@ impl Wizard {
                 .collect(),
             schedule,
             versions_to_keep: self.versions_to_keep,
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
         }
     }
 

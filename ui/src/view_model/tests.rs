@@ -1,5 +1,5 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
-use api::views::{DestinationView, OutcomeView, PlanSettingsView, TriggerView};
+use api::views::{DestinationView, OutcomeView, PlanSettingsView, TriggerView, UsbTriggerModeView};
 use test_case::test_case;
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ fn plan(number: u128, name: &str) -> PlanView {
             destination_group_id: DestinationGroupId(Uuid::from_u128(200)),
             schedule: None,
             versions_to_keep: 3,
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
         },
         is_enabled: true,
         next_scheduled_run_at: None,

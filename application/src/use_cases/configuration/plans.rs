@@ -1,6 +1,8 @@
 //! Use cases for backup plans.
 
-use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
+use domain::configuration::backup_plan::{
+    BackupPlan, UsbTriggerMode, check_destinations_outside_sources,
+};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
 use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
@@ -25,6 +27,8 @@ pub struct PlanSettings {
     pub schedule: Option<Schedule>,
     /// How many versions are kept.
     pub retention_policy: RetentionPolicy,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerMode,
 }
 
 impl<P: Ports> Configuration<P> {
@@ -36,7 +40,7 @@ impl<P: Ports> Configuration<P> {
         ensure_name_is_free(self.ports.plans(), &settings.name, None).await?;
         self.check_groups_fit_together(&settings).await?;
         let id = BackupPlanId::from_uuid(self.ports.id_generator().new_uuid());
-        let plan = BackupPlan::new(
+        let mut plan = BackupPlan::new(
             id,
             settings.name,
             settings.source_group_id,
@@ -44,6 +48,7 @@ impl<P: Ports> Configuration<P> {
             settings.schedule,
             settings.retention_policy,
         );
+        plan.change_usb_trigger_mode(settings.usb_trigger_mode);
         self.ports.plans().save(&plan).await?;
         Ok(id)
     }
@@ -62,6 +67,7 @@ impl<P: Ports> Configuration<P> {
         plan.change_destination_group(settings.destination_group_id);
         plan.change_schedule(settings.schedule);
         plan.change_retention_policy(settings.retention_policy);
+        plan.change_usb_trigger_mode(settings.usb_trigger_mode);
         self.ports.plans().save(&plan).await?;
         Ok(())
     }
@@ -139,6 +145,7 @@ mod tests {
                 time_of_day: time(8, 0, 0, 0),
             }),
             retention_policy: RetentionPolicy::new(NonZeroU8::new(5).unwrap()),
+            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
         }
     }
 
@@ -252,9 +259,14 @@ mod tests {
             .store_plan(300, "Daily", source_group, destination_group)
             .await;
 
+        let settings = PlanSettings {
+            usb_trigger_mode: UsbTriggerMode::AskFirst,
+            ..settings("Nightly", source_group, other_destination)
+        };
+
         fixture
             .configuration
-            .update_plan(id, settings("Nightly", source_group, other_destination))
+            .update_plan(id, settings)
             .await
             .unwrap();
 
@@ -263,6 +275,7 @@ mod tests {
         assert_eq!(stored.destination_group_id(), other_destination);
         assert_eq!(stored.retention_policy().versions_to_keep().get(), 5);
         assert!(stored.schedule().is_some());
+        assert_eq!(stored.usb_trigger_mode(), UsbTriggerMode::AskFirst);
     }
 
     #[tokio::test]

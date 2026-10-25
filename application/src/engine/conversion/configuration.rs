@@ -5,10 +5,11 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationGroupView, DestinationView, NewPlanView, PlanSettingsView, PlanView, SourceGroupView,
+    DestinationGroupView, DestinationView, NewPlanView, PlanSettingsView, PlanView,
+    SourceGroupView, UsbTriggerModeView,
 };
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::source_group::SourceGroup;
@@ -127,7 +128,30 @@ impl TryIntoDomain for PlanSettingsView {
                 .map(TryIntoDomain::try_into_domain)
                 .transpose()?,
             retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
+    }
+}
+
+impl IntoDomain for UsbTriggerModeView {
+    type Domain = UsbTriggerMode;
+
+    fn into_domain(self) -> UsbTriggerMode {
+        match self {
+            UsbTriggerModeView::StartAtOnce => UsbTriggerMode::StartAtOnce,
+            UsbTriggerModeView::AskFirst => UsbTriggerMode::AskFirst,
+        }
+    }
+}
+
+impl ToView for UsbTriggerMode {
+    type View = UsbTriggerModeView;
+
+    fn to_view(&self) -> UsbTriggerModeView {
+        match self {
+            UsbTriggerMode::StartAtOnce => UsbTriggerModeView::StartAtOnce,
+            UsbTriggerMode::AskFirst => UsbTriggerModeView::AskFirst,
+        }
     }
 }
 
@@ -146,6 +170,7 @@ impl TryIntoDomain for NewPlanView {
                 .map(TryIntoDomain::try_into_domain)
                 .transpose()?,
             retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
     }
 }
@@ -162,6 +187,7 @@ impl ToView for BackupPlan {
                 destination_group_id: self.destination_group_id().to_view(),
                 schedule: self.schedule().map(ToView::to_view),
                 versions_to_keep: self.retention_policy().versions_to_keep().get(),
+                usb_trigger_mode: self.usb_trigger_mode().to_view(),
             },
             is_enabled: self.is_enabled(),
             // Depends on the history and the time, so the engine fills it in.
@@ -206,6 +232,7 @@ mod tests {
                 },
             }),
             versions_to_keep: 3,
+            usb_trigger_mode: UsbTriggerModeView::AskFirst,
         }
     }
 
@@ -224,6 +251,13 @@ mod tests {
             })
         );
         assert_eq!(converted.retention_policy.versions_to_keep().get(), 3);
+        assert_eq!(converted.usb_trigger_mode, UsbTriggerMode::AskFirst);
+    }
+
+    #[test_case(UsbTriggerMode::StartAtOnce ; "start at once")]
+    #[test_case(UsbTriggerMode::AskFirst ; "ask first")]
+    fn should_convert_the_usb_trigger_mode_both_ways(usb_trigger_mode: UsbTriggerMode) {
+        assert_eq!(usb_trigger_mode.to_view().into_domain(), usb_trigger_mode);
     }
 
     #[test_case(PlanSettingsView { name: "  ".to_string(), ..settings() }, RejectionReason::EmptyName ; "empty name")]
@@ -298,6 +332,7 @@ mod tests {
             }],
             schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
             versions_to_keep: 5,
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
         }
     }
 

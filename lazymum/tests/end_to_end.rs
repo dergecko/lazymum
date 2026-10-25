@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
-use api::views::{DestinationView, HistoryEntryView, OutcomeView, PlanSettingsView};
+use api::views::{
+    DestinationView, HistoryEntryView, OutcomeView, PlanSettingsView, UsbTriggerModeView,
+};
 use application::engine::{EngineHandle, start_engine};
 use domain::absolute_path::AbsolutePath;
 use filetime::FileTime;
@@ -110,6 +112,7 @@ impl App {
                     destination_group_id,
                     schedule: None,
                     versions_to_keep,
+                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
                 },
             })
             .await

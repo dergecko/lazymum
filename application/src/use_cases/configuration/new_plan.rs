@@ -1,7 +1,9 @@
 //! Creating a plan together with its own source and destination group, as the new-plan wizard does.
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
+use domain::configuration::backup_plan::{
+    BackupPlan, UsbTriggerMode, check_destinations_outside_sources,
+};
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
@@ -27,6 +29,8 @@ pub struct NewPlan {
     pub schedule: Option<Schedule>,
     /// How many versions are kept.
     pub retention_policy: RetentionPolicy,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerMode,
 }
 
 impl<P: Ports> Configuration<P> {
@@ -52,7 +56,7 @@ impl<P: Ports> Configuration<P> {
             new_plan.destinations,
         )?;
         check_destinations_outside_sources(&source_group, &destination_group)?;
-        let plan = BackupPlan::new(
+        let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.ports.id_generator().new_uuid()),
             new_plan.name,
             source_group.id(),
@@ -60,6 +64,7 @@ impl<P: Ports> Configuration<P> {
             new_plan.schedule,
             new_plan.retention_policy,
         );
+        plan.change_usb_trigger_mode(new_plan.usb_trigger_mode);
 
         // Everything is valid now. Only the storage can still fail, and then nothing may remain.
         self.ports.source_groups().save(&source_group).await?;
@@ -127,6 +132,7 @@ mod tests {
                 time_of_day: time(8, 0, 0, 0),
             }),
             retention_policy: RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
+            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
         }
     }
 
@@ -142,9 +148,14 @@ mod tests {
     async fn should_create_the_plan_with_its_own_groups() {
         let fixture = Fixture::new();
 
+        let new_plan = NewPlan {
+            usb_trigger_mode: UsbTriggerMode::AskFirst,
+            ..new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"])
+        };
+
         let plan_id = fixture
             .configuration
-            .create_plan_with_new_groups(new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"]))
+            .create_plan_with_new_groups(new_plan)
             .await
             .unwrap();
 
@@ -165,6 +176,7 @@ mod tests {
             .unwrap();
         assert_eq!(plan.name(), &name("Photos"));
         assert!(plan.schedule().is_some());
+        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::AskFirst);
         assert_eq!(source_group.name(), &name("Photos (folders)"));
         assert_eq!(
             source_group.source_folders(),

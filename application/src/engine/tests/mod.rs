@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use api::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
-use api::views::{DestinationView, HistoryEntryView, PlanSettingsView, ScheduleView};
+use api::views::{
+    DestinationView, HistoryEntryView, PlanSettingsView, ScheduleView, UsbTriggerModeView,
+};
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
@@ -106,6 +108,7 @@ impl Fixture {
                     destination_group_id,
                     schedule,
                     versions_to_keep: 3,
+                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
                 },
             })
             .await

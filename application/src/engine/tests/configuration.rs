@@ -1,7 +1,7 @@
 //! Configuration commands, queries and the startup check.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::{NewPlanView, OutcomeView};
+use api::views::{NewPlanView, OutcomeView, UsbTriggerModeView};
 use domain::configuration::destination_group::Destination;
 use domain::ids::ExecutionRecordId;
 use domain::run::execution_record::{ExecutionRecord, RunTrigger};
@@ -90,6 +90,7 @@ async fn should_create_a_plan_with_its_own_groups_in_one_command() {
                 }],
                 schedule: None,
                 versions_to_keep: 3,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
             },
         })
         .await;
