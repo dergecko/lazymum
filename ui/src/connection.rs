@@ -57,7 +57,7 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Joins the two channels the bridge to the engine works with.
+    /// Joins the two channels that carry messages to and from the engine.
     pub fn new(outgoing: UnboundedSender<Outgoing>, incoming: Receiver<Incoming>) -> Self {
         Self { outgoing, incoming }
     }

@@ -39,7 +39,7 @@ fn main() -> ExitCode {
     let _runtime_context = runtime.enter();
     let engine = start_engine(Arc::new(LocalPorts::new(database)));
     let repainter = Repainter::default();
-    let connection = lazymum::bridge::connect(engine, runtime.handle(), repainter.clone());
+    let connection = lazymum::ui_connection::connect(engine, runtime.handle(), repainter.clone());
     match ui::run(connection, repainter) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&format!("the window failed: {error}")),
