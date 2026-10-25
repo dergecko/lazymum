@@ -289,6 +289,17 @@ pub struct HistoryEntryView {
     pub leaves_resumable_snapshot: bool,
 }
 
+/// Where a destination keeps a plan's backups.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupFolderView {
+    /// The destination.
+    pub destination: DestinationView,
+    /// Whether the destination is available right now.
+    pub is_reachable: bool,
+    /// The newest finished snapshot on the destination.
+    pub latest_snapshot: Option<PathBuf>,
+}
+
 /// How far a run on one destination is.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ProgressView {

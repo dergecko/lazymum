@@ -1,8 +1,8 @@
-//! Conversions of history entries, outcomes, file problems and progress.
+//! Conversions of history entries, outcomes, file problems, progress and backup folders.
 
 use api::views::{
-    CannotStoreReasonView, FailedFileView, FailureView, FileProblemView, HistoryEntryView,
-    OutcomeView, ProgressView, SkipReasonView, StatisticsView, TriggerView,
+    BackupFolderView, CannotStoreReasonView, FailedFileView, FailureView, FileProblemView,
+    HistoryEntryView, OutcomeView, ProgressView, SkipReasonView, StatisticsView, TriggerView,
 };
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger,
@@ -12,6 +12,19 @@ use domain::run::progress::Progress;
 use domain::snapshot::change_plan::CannotStoreReason;
 
 use super::ToView;
+use crate::use_cases::backup_run::BackupFolder;
+
+impl ToView for BackupFolder {
+    type View = BackupFolderView;
+
+    fn to_view(&self) -> BackupFolderView {
+        BackupFolderView {
+            destination: self.destination.to_view(),
+            is_reachable: self.is_reachable,
+            latest_snapshot: self.latest_snapshot.as_ref().map(ToView::to_view),
+        }
+    }
+}
 
 impl ToView for RunTrigger {
     type View = TriggerView;
