@@ -310,9 +310,10 @@ pub struct HistoryEntryView {
 }
 
 /// A language the window can be shown in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LanguageView {
     /// English.
+    #[default]
     English,
     /// German.
     German,

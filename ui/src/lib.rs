@@ -10,10 +10,17 @@ pub mod view_model;
 mod views;
 pub mod wizard;
 
+use api::views::LanguageView;
 use connection::{Connection, Repainter};
 
 /// Opens the window and runs until the user closes it.
-pub fn run(connection: Connection, repainter: Repainter) -> eframe::Result {
+///
+/// `forced_language` comes from the command line or environment and wins over the stored choice.
+pub fn run(
+    connection: Connection,
+    repainter: Repainter,
+    forced_language: Option<LanguageView>,
+) -> eframe::Result {
     eframe::run_native(
         "lazymum",
         eframe::NativeOptions::default(),
@@ -22,6 +29,7 @@ pub fn run(connection: Connection, repainter: Repainter) -> eframe::Result {
                 creation_context,
                 connection,
                 &repainter,
+                forced_language,
             )))
         }),
     )

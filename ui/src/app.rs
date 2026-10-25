@@ -6,7 +6,10 @@ use std::sync::mpsc;
 use eframe::egui;
 use jiff::Timestamp;
 
+use api::views::LanguageView;
+
 use crate::connection::{Connection, Repainter};
+use crate::localization::system_language;
 use crate::view_model::ViewModel;
 use crate::views::{self, FolderKind, UserAction};
 
@@ -22,9 +25,10 @@ impl LazymumApp {
         creation_context: &eframe::CreationContext<'_>,
         connection: Connection,
         repainter: &Repainter,
+        forced_language: Option<LanguageView>,
     ) -> Self {
         repainter.attach(creation_context.egui_ctx.clone());
-        let (view_model, outgoing) = ViewModel::start();
+        let (view_model, outgoing) = ViewModel::start(forced_language, system_language());
         connection.send(outgoing);
         Self {
             connection,
@@ -92,6 +96,11 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::RegisterDrive => self.view_model.register_drive(),
+            UserAction::SwitchLanguage => {
+                let language = self.view_model.localization.language();
+                self.view_model
+                    .choose_language(Some(views::language::other_language(language)))
+            }
             UserAction::OpenBackupFolder(plan_id) => self.view_model.open_backup_folder(plan_id),
             UserAction::CloseBackupFolders(plan_id) => {
                 self.view_model.close_backup_folders(plan_id);
@@ -121,6 +130,17 @@ impl eframe::App for LazymumApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let switches_language = egui::Panel::top("language")
+            .show(ui, |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    views::language::flag_button(ui, &self.view_model.localization)
+                })
+                .inner
+            })
+            .inner;
+        if switches_language {
+            self.apply(UserAction::SwitchLanguage, ui.ctx());
+        }
         let view_model = &mut self.view_model;
         let actions = egui::CentralPanel::default()
             .show(ui, |ui| {

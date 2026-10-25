@@ -3,6 +3,7 @@
 pub(crate) mod drives;
 pub(crate) mod history;
 pub(crate) mod home;
+pub(crate) mod language;
 pub(crate) mod wizard;
 
 use std::path::PathBuf;
@@ -44,6 +45,8 @@ pub(crate) enum UserAction {
     CloseDrives,
     /// Saved the name of the drive being named.
     RegisterDrive,
+    /// Clicked the flag to switch to the other language.
+    SwitchLanguage,
 }
 
 /// Which wizard list a picked folder goes into.

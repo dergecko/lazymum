@@ -153,6 +153,10 @@ pub struct ViewModel {
     pub preferences: PreferencesView,
     /// The texts in the chosen language.
     pub localization: Localization,
+    /// The language from the command line or environment, which wins over the stored choice.
+    forced_language: Option<LanguageView>,
+    /// The computer's language, used while no language is chosen.
+    system_language: LanguageView,
     /// A folder to show in the system file manager, taken by the app.
     folder_to_open: Option<PathBuf>,
     /// A folder the system file manager couldn't show, until the user dismisses it.
@@ -161,8 +165,18 @@ pub struct ViewModel {
 
 impl ViewModel {
     /// An empty view model and the requests that fill it.
-    pub fn start() -> (Self, Vec<Outgoing>) {
-        let mut view_model = Self::default();
+    ///
+    /// The texts are in `forced_language` if given, otherwise in the stored choice or `system_language`.
+    pub fn start(
+        forced_language: Option<LanguageView>,
+        system_language: LanguageView,
+    ) -> (Self, Vec<Outgoing>) {
+        let mut view_model = Self {
+            localization: Localization::new(forced_language.unwrap_or(system_language)),
+            forced_language,
+            system_language,
+            ..Self::default()
+        };
         let outgoing = vec![
             view_model.ask(Query::ListPlans, Pending::ListPlans),
             view_model.ask(Query::GetPreferences, Pending::Preferences),
@@ -278,6 +292,8 @@ impl ViewModel {
     /// Chooses the language the window is shown in, `None` to follow the system.
     pub fn choose_language(&mut self, language: Option<LanguageView>) -> Vec<Outgoing> {
         let preferences = PreferencesView { language };
+        // A click is the user's latest decision, so it also wins over the command line.
+        self.forced_language = None;
         self.follow_preferences(preferences.clone());
         vec![self.command(
             Command::SetPreferences { preferences },
@@ -581,7 +597,10 @@ impl ViewModel {
 
     /// Takes over the preferences and shows the texts in their language.
     fn follow_preferences(&mut self, preferences: PreferencesView) {
-        let language = preferences.language.unwrap_or(LanguageView::English);
+        let language = self
+            .forced_language
+            .or(preferences.language)
+            .unwrap_or(self.system_language);
         if language != self.localization.language() {
             self.localization = Localization::new(language);
         }

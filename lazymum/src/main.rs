@@ -23,6 +23,13 @@ fn main() -> ExitCode {
         Ok(settings) => settings,
         Err(error) => return fail(&format!("has invalid settings: {error}")),
     };
+    let forced_language = match settings.language.as_deref() {
+        None => None,
+        Some(code) => match ui::localization::language_for_code(code) {
+            Some(language) => Some(language),
+            None => return fail(&format!("has no language `{code}`, use `en` or `de`")),
+        },
+    };
     let database_path = settings.database;
     if let Some(folder) = database_path.parent()
         && let Err(error) = std::fs::create_dir_all(folder)
@@ -40,7 +47,7 @@ fn main() -> ExitCode {
     let engine = start_engine(Arc::new(LocalPorts::new(database)));
     let repainter = Repainter::default();
     let connection = lazymum::ui_connection::connect(engine, runtime.handle(), repainter.clone());
-    match ui::run(connection, repainter) {
+    match ui::run(connection, repainter, forced_language) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&format!("the window failed: {error}")),
     }

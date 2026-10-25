@@ -221,3 +221,7 @@ weekday-thursday = Th
 weekday-friday = Fr
 weekday-saturday = Sa
 weekday-sunday = Su
+
+## Language
+
+language-switch = English. Click for German (Deutsch).

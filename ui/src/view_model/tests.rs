@@ -92,7 +92,7 @@ fn request_for(outgoing: &[Outgoing], wanted: &Query) -> RequestId {
 }
 
 fn showing(plans: Vec<(PlanView, Option<HistoryEntryView>)>) -> ViewModel {
-    let (mut view_model, outgoing) = ViewModel::start();
+    let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
     let follow_ups = view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &Query::ListPlans),
         result: QueryResult::Plans(plans.iter().map(|(plan, _)| plan.clone()).collect()),
@@ -121,7 +121,7 @@ fn event(view_model: &mut ViewModel, event: Event) {
 
 #[test]
 fn should_ask_for_the_plans_and_the_preferences_when_starting() {
-    let (_, outgoing) = ViewModel::start();
+    let (_, outgoing) = ViewModel::start(None, LanguageView::English);
 
     assert_eq!(
         queries(&outgoing),
@@ -131,7 +131,7 @@ fn should_ask_for_the_plans_and_the_preferences_when_starting() {
 
 #[test]
 fn should_follow_the_stored_and_changed_preferences() {
-    let (mut view_model, outgoing) = ViewModel::start();
+    let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
     let german = PreferencesView {
         language: Some(LanguageView::German),
     };
@@ -169,7 +169,7 @@ fn should_send_a_chosen_language_and_show_it_at_once() {
 
 #[test]
 fn should_show_the_plans_and_ask_for_each_latest_history_entry() {
-    let (mut view_model, outgoing) = ViewModel::start();
+    let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
 
     let follow_ups = view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &Query::ListPlans),
@@ -1029,4 +1029,40 @@ fn should_show_the_texts_in_the_chosen_language() {
         view_model.localization.text("plan-backup-now"),
         "Jetzt sichern"
     );
+}
+
+fn started_with(
+    forced_language: Option<LanguageView>,
+    system_language: LanguageView,
+    stored: Option<LanguageView>,
+) -> ViewModel {
+    let (mut view_model, outgoing) = ViewModel::start(forced_language, system_language);
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &Query::GetPreferences),
+        result: QueryResult::Preferences(PreferencesView { language: stored }),
+    });
+    view_model
+}
+
+#[test_case(None, LanguageView::German, None, LanguageView::German ; "the computer's language without a choice")]
+#[test_case(None, LanguageView::German, Some(LanguageView::English), LanguageView::English ; "the stored choice over the computer's language")]
+#[test_case(Some(LanguageView::German), LanguageView::English, Some(LanguageView::English), LanguageView::German ; "the command line over the stored choice")]
+fn should_show_texts_in_the_language_that_wins(
+    forced_language: Option<LanguageView>,
+    system_language: LanguageView,
+    stored: Option<LanguageView>,
+    expected: LanguageView,
+) {
+    let view_model = started_with(forced_language, system_language, stored);
+
+    assert_eq!(view_model.localization.language(), expected);
+}
+
+#[test]
+fn should_let_a_click_on_the_flag_win_over_the_command_line() {
+    let mut view_model = started_with(Some(LanguageView::German), LanguageView::German, None);
+
+    view_model.choose_language(Some(LanguageView::English));
+
+    assert_eq!(view_model.localization.language(), LanguageView::English);
 }

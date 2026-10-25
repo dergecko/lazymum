@@ -220,3 +220,7 @@ weekday-thursday = Do
 weekday-friday = Fr
 weekday-saturday = Sa
 weekday-sunday = So
+
+## Sprache
+
+language-switch = Deutsch. Klicken für Englisch (English).

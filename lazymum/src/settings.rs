@@ -38,6 +38,10 @@ pub struct CommandLine {
     #[arg(long, value_name = "FILE")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database: Option<PathBuf>,
+    /// Language of the window, `en` or `de`, instead of the chosen or the computer's one.
+    #[arg(long, value_name = "CODE")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// The settings lazymum runs with.
@@ -45,6 +49,9 @@ pub struct CommandLine {
 pub struct Settings {
     /// Database file with the settings and history.
     pub database: PathBuf,
+    /// Language code of the window, e.g. `de`. `None` uses the chosen or the computer's language.
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl Settings {
@@ -64,6 +71,7 @@ impl Settings {
         let folder = dirs::data_local_dir()?.join("lazymum");
         Some(Settings {
             database: folder.join("lazymum.db"),
+            language: None,
         })
     }
 }
@@ -81,6 +89,7 @@ mod tests {
     fn defaults() -> Settings {
         Settings {
             database: PathBuf::from("/default/lazymum.db"),
+            language: None,
         }
     }
 
@@ -135,6 +144,21 @@ mod tests {
             let settings = Settings::load(&command_line(&[]), defaults()).unwrap();
 
             assert_eq!(settings, defaults());
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn should_take_the_language_from_the_environment_or_the_command_line() {
+        Jail::expect_with(|jail| {
+            jail.set_env("LAZYMUM__LANGUAGE", "en");
+
+            let from_environment = Settings::load(&command_line(&[]), defaults()).unwrap();
+            let from_command_line =
+                Settings::load(&command_line(&["--language", "de"]), defaults()).unwrap();
+
+            assert_eq!(from_environment.language.as_deref(), Some("en"));
+            assert_eq!(from_command_line.language.as_deref(), Some("de"));
             Ok(())
         });
     }

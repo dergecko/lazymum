@@ -7,6 +7,23 @@ use unic_langid::LanguageIdentifier;
 const ENGLISH: &str = include_str!("../locales/en.ftl");
 const GERMAN: &str = include_str!("../locales/de.ftl");
 
+/// The language a code like `de`, `de-DE` or `de_AT` stands for, if the window can be shown in it.
+pub fn language_for_code(code: &str) -> Option<LanguageView> {
+    let primary = code.split(['-', '_']).next()?.to_lowercase();
+    match primary.as_str() {
+        "en" => Some(LanguageView::English),
+        "de" => Some(LanguageView::German),
+        _ => None,
+    }
+}
+
+/// The computer's language if the window can be shown in it, otherwise English.
+pub fn system_language() -> LanguageView {
+    sys_locale::get_locale()
+        .and_then(|locale| language_for_code(&locale))
+        .unwrap_or_default()
+}
+
 /// The texts of one language.
 pub struct Localization {
     language: LanguageView,
@@ -182,6 +199,15 @@ mod tests {
             .collect();
 
         assert_eq!(missing, Vec::<String>::new());
+    }
+
+    #[test_case::test_case("de", Some(LanguageView::German) ; "a plain code")]
+    #[test_case::test_case("de-AT", Some(LanguageView::German) ; "a code with a region")]
+    #[test_case::test_case("en_GB", Some(LanguageView::English) ; "a code with an underscore")]
+    #[test_case::test_case("EN", Some(LanguageView::English) ; "upper case")]
+    #[test_case::test_case("fr-FR", None ; "a language without translation")]
+    fn should_find_the_language_of_a_code(code: &str, expected: Option<LanguageView>) {
+        assert_eq!(language_for_code(code), expected);
     }
 
     #[test]
