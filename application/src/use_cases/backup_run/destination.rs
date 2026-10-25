@@ -122,23 +122,24 @@ impl<P: Ports> BackupRun<P> {
             .await;
     }
 
-    /// Deletes every unfinished snapshot of the plan on the destination, if it is reachable.
+    /// Deletes every unfinished snapshot of the plan on the destination. `false` if it isn't reachable.
     pub(super) async fn discard_unfinished_snapshots_on(
         &self,
         plan_id: BackupPlanId,
         destination: &Destination,
-    ) {
+    ) -> bool {
         let Some(root) = self.reachable_root(destination).await else {
-            return;
+            return false;
         };
         let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder else {
-            return;
+            return true;
         };
         let folders = self.snapshot_folders_in(&plan_folder).await;
         for folder in folders.resumable.iter().chain(&folders.stale) {
             self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name()))
                 .await;
         }
+        true
     }
 
     /// The plan's newest finished snapshot on the destination.

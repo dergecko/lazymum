@@ -169,9 +169,8 @@ impl ToView for ExecutionRecord {
             resumed_from: self.resumed_from().map(|id| id.to_view()),
             outcome: self.outcome().map(ToView::to_view),
             statistics: self.statistics().map(|statistics| statistics.to_view()),
-            leaves_resumable_snapshot: self
-                .outcome()
-                .is_some_and(RunOutcome::leaves_resumable_snapshot),
+            leaves_resumable_snapshot: self.leaves_resumable_snapshot(),
+            is_unfinished_snapshot_discarded: self.is_unfinished_snapshot_discarded(),
         }
     }
 }
@@ -283,6 +282,7 @@ mod tests {
                     bytes_copied: 500,
                 }),
                 leaves_resumable_snapshot: false,
+                is_unfinished_snapshot_discarded: false,
             }
         );
     }

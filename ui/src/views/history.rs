@@ -106,8 +106,7 @@ fn show_entry(
     );
     match &entry.outcome {
         Some(outcome) => {
-            let result =
-                ui.colored_label(outcome_color(ui, outcome), outcome.describe(localization));
+            let result = ui.colored_label(outcome_color(ui, outcome), entry.describe(localization));
             if let OutcomeView::PartialFailure { failed_files } = outcome {
                 result.on_hover_text(text::failed_files(
                     failed_files,

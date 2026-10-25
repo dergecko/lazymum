@@ -67,8 +67,6 @@ pub struct PlanCard {
     pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
-    /// The user discarded the unfinished backup since the latest entry.
-    unfinished_backup_discarded: bool,
 }
 
 impl PlanCard {
@@ -85,11 +83,9 @@ impl PlanCard {
 
     /// Whether an unfinished backup waits to be continued.
     pub fn has_unfinished_backup(&self) -> bool {
-        !self.unfinished_backup_discarded
-            && self
-                .latest_entry
-                .as_ref()
-                .is_some_and(|entry| entry.leaves_resumable_snapshot)
+        self.latest_entry
+            .as_ref()
+            .is_some_and(|entry| entry.leaves_resumable_snapshot)
     }
 
     fn new(plan: PlanView) -> Self {
@@ -100,7 +96,6 @@ impl PlanCard {
             latest_entry: None,
             ready_drive: None,
             newest_snapshots: None,
-            unfinished_backup_discarded: false,
         }
     }
 }
@@ -203,8 +198,7 @@ impl ViewModel {
             }
             Incoming::CommandAnswered { request_id, result } => {
                 let pending = self.pending.remove(&request_id);
-                self.answer_command(pending, result);
-                Vec::new()
+                self.answer_command(pending, result)
             }
             Incoming::Event(event) => self.apply(event),
         }
@@ -396,7 +390,6 @@ impl ViewModel {
             (Some(Pending::LatestEntry(plan_id)), QueryResult::History(entries)) => {
                 if let Some(card) = self.card_mut(plan_id) {
                     card.latest_entry = entries.into_iter().next();
-                    card.unfinished_backup_discarded = false;
                 }
                 Vec::new()
             }
@@ -461,7 +454,7 @@ impl ViewModel {
         &mut self,
         pending: Option<Pending>,
         result: Result<CommandAccepted, CommandRejected>,
-    ) {
+    ) -> Vec<Outgoing> {
         match (pending, result) {
             (Some(Pending::RunPlan(plan_id)), Err(rejected)) => {
                 let is_running_anyway = rejected.reason == RejectionReason::AlreadyRunning;
@@ -503,14 +496,14 @@ impl ViewModel {
                 Some(wizard) => wizard.show_rejection(rejected.reason),
                 None => self.rejection = Some(rejected.reason),
             },
+            // The engine marked the latest entry as started over, so it is read again.
             (Some(Pending::DiscardUnfinishedBackup(plan_id)), Ok(_)) => {
-                if let Some(card) = self.card_mut(plan_id) {
-                    card.unfinished_backup_discarded = true;
-                }
+                return vec![self.ask_latest_entry(plan_id)];
             }
             (_, Err(rejected)) => self.rejection = Some(rejected.reason),
             _ => {}
         }
+        Vec::new()
     }
 
     fn apply(&mut self, event: Event) -> Vec<Outgoing> {
@@ -545,7 +538,6 @@ impl ViewModel {
                 }
                 if let Some(card) = self.card_mut(plan_id) {
                     card.latest_entry = Some(entry);
-                    card.unfinished_backup_discarded = false;
                 }
             }
             Event::RunFinished { plan_id } => {
@@ -611,17 +603,19 @@ impl ViewModel {
         let plan_ids: Vec<BackupPlanId> = self.plans.iter().map(|card| card.plan.id).collect();
         plan_ids
             .into_iter()
-            .map(|plan_id| {
-                self.ask(
-                    Query::GetHistory {
-                        plan_id,
-                        page_number: 0,
-                        page_size: 1,
-                    },
-                    Pending::LatestEntry(plan_id),
-                )
-            })
+            .map(|plan_id| self.ask_latest_entry(plan_id))
             .collect()
+    }
+
+    fn ask_latest_entry(&mut self, plan_id: BackupPlanId) -> Outgoing {
+        self.ask(
+            Query::GetHistory {
+                plan_id,
+                page_number: 0,
+                page_size: 1,
+            },
+            Pending::LatestEntry(plan_id),
+        )
     }
 
     fn card_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut PlanCard> {

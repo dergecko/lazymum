@@ -47,6 +47,7 @@ fn entry(
         outcome: Some(outcome),
         statistics: None,
         leaves_resumable_snapshot,
+        is_unfinished_snapshot_discarded: false,
     }
 }
 
@@ -367,12 +368,6 @@ fn should_offer_backup_now_after_starting_over() {
         Some(entry(1, OutcomeView::Stopped, true)),
     )]);
     let outgoing = view_model.start_over(plan_id(1));
-
-    view_model.receive(Incoming::CommandAnswered {
-        request_id: single_request(&outgoing),
-        result: Ok(CommandAccepted::Done),
-    });
-
     assert!(matches!(
         outgoing.as_slice(),
         [Outgoing::Command {
@@ -380,7 +375,23 @@ fn should_offer_backup_now_after_starting_over() {
             ..
         }]
     ));
+
+    let follow_ups = view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::Done),
+    });
+    let started_over = HistoryEntryView {
+        leaves_resumable_snapshot: false,
+        is_unfinished_snapshot_discarded: true,
+        ..entry(1, OutcomeView::Stopped, true)
+    };
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&follow_ups),
+        result: QueryResult::History(vec![started_over.clone()]),
+    });
+
     assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
+    assert_eq!(view_model.plans()[0].latest_entry, Some(started_over));
 }
 
 #[test]

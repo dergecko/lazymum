@@ -73,10 +73,7 @@ fn show_card(
     ui.label(RichText::new(&card.plan.settings.name).strong());
     match &card.latest_entry {
         Some(entry) => {
-            let outcome = entry.outcome.as_ref().map_or_else(
-                || localization.text("plan-running"),
-                |outcome| outcome.describe(localization),
-            );
+            let outcome = entry.describe(localization);
             let result = ui.label(localization.text_with(
                 "plan-latest",
                 &[

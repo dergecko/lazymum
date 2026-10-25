@@ -548,6 +548,7 @@ mod tests {
                 ..StatisticsView::default()
             }),
             leaves_resumable_snapshot: false,
+            is_unfinished_snapshot_discarded: false,
         }]));
         assert_round_trips(QueryResult::Failed {
             reason: RejectionReason::StorageUnavailable {

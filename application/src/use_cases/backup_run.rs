@@ -146,14 +146,32 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// Deletes the plan's unfinished snapshots on every reachable destination, so the next run starts over.
+    ///
+    /// The latest history record of each of those destinations no longer counts as resumable.
+    /// A destination that isn't reachable keeps its unfinished snapshot and stays resumable.
     pub async fn discard_unfinished_snapshots(
         &self,
         plan_id: BackupPlanId,
     ) -> Result<(), BackupRunError> {
         let (plan, _, destination_group) = self.load_plan(plan_id).await?;
         for destination in destination_group.destinations() {
-            self.discard_unfinished_snapshots_on(plan.id(), destination)
-                .await;
+            if !self
+                .discard_unfinished_snapshots_on(plan.id(), destination)
+                .await
+            {
+                continue;
+            }
+            let latest = self
+                .ports
+                .history()
+                .latest_for_destination(plan.id(), destination)
+                .await?;
+            if let Some(mut latest) = latest
+                && latest.leaves_resumable_snapshot()
+            {
+                latest.discard_unfinished_snapshot();
+                self.ports.history().save(&latest).await?;
+            }
         }
         Ok(())
     }
@@ -272,11 +290,7 @@ impl<P: Ports> BackupRun<P> {
             .latest_for_destination(target.plan.id(), target.destination)
             .await?;
         Ok(latest
-            .filter(|record| {
-                record
-                    .outcome()
-                    .is_none_or(RunOutcome::leaves_resumable_snapshot)
-            })
+            .filter(|record| record.outcome().is_none() || record.leaves_resumable_snapshot())
             .map(|record| record.resumed_from().unwrap_or(record.id())))
     }
 

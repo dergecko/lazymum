@@ -3,7 +3,7 @@
 use api::messages::{EntityKind, RejectionReason};
 use api::views::{
     CannotStoreReasonView, DestinationView, FailedFileView, FailureView, FileProblemView,
-    OutcomeView, SkipReasonView, StatisticsView, TriggerView,
+    HistoryEntryView, OutcomeView, SkipReasonView, StatisticsView, TriggerView,
 };
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
@@ -33,6 +33,27 @@ impl Describe for OutcomeView {
             Self::Skipped {
                 reason: SkipReasonView::AlreadyRunning,
             } => localization.text("outcome-skipped-already-running"),
+        }
+    }
+}
+
+impl Describe for HistoryEntryView {
+    fn describe(&self, localization: &Localization) -> String {
+        let Some(outcome) = &self.outcome else {
+            return localization.text("plan-running");
+        };
+        let started_over = match outcome {
+            OutcomeView::Stopped => "outcome-stopped-started-over",
+            OutcomeView::Interrupted => "outcome-interrupted-started-over",
+            OutcomeView::Failed {
+                reason: FailureView::DeviceRemoved,
+            } => "outcome-device-removed-started-over",
+            _ => return outcome.describe(localization),
+        };
+        if self.is_unfinished_snapshot_discarded {
+            localization.text(started_over)
+        } else {
+            outcome.describe(localization)
         }
     }
 }
@@ -457,6 +478,29 @@ mod tests {
         };
 
         assert_eq!(outcome.describe(&english()), expected);
+    }
+
+    fn entry(outcome: OutcomeView, is_unfinished_snapshot_discarded: bool) -> HistoryEntryView {
+        HistoryEntryView {
+            id: api::ids::ExecutionRecordId(uuid::Uuid::nil()),
+            plan_id: api::ids::BackupPlanId(uuid::Uuid::nil()),
+            destination: None,
+            trigger: TriggerView::Manual,
+            started_at: Timestamp::UNIX_EPOCH,
+            finished_at: Some(Timestamp::UNIX_EPOCH),
+            resumed_from: None,
+            outcome: Some(outcome),
+            statistics: None,
+            leaves_resumable_snapshot: !is_unfinished_snapshot_discarded,
+            is_unfinished_snapshot_discarded,
+        }
+    }
+
+    #[test_case(entry(OutcomeView::Stopped, false), "Stopped, continues where it left off next time" ; "stopped")]
+    #[test_case(entry(OutcomeView::Stopped, true), "Stopped, the next backup starts over" ; "stopped and started over")]
+    #[test_case(entry(OutcomeView::Interrupted, true), "Interrupted because lazymum was closed, the next backup starts over" ; "interrupted and started over")]
+    fn should_say_when_the_next_backup_starts_over(entry: HistoryEntryView, expected: &str) {
+        assert_eq!(entry.describe(&english()), expected);
     }
 
     #[test]

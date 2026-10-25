@@ -156,6 +156,8 @@ struct Completion {
     finished_at: Timestamp,
     outcome: RunOutcome,
     statistics: RunStatistics,
+    /// The user threw away the unfinished snapshot this run left, so the next run starts over.
+    is_unfinished_snapshot_discarded: bool,
 }
 
 impl ExecutionRecord {
@@ -198,6 +200,7 @@ impl ExecutionRecord {
                 finished_at: skipped_at,
                 outcome: RunOutcome::Skipped(reason),
                 statistics: RunStatistics::default(),
+                is_unfinished_snapshot_discarded: false,
             }),
         }
     }
@@ -228,8 +231,33 @@ impl ExecutionRecord {
             finished_at,
             outcome,
             statistics,
+            is_unfinished_snapshot_discarded: false,
         });
         Ok(())
+    }
+
+    /// Whether the run left an unfinished snapshot that the next run continues.
+    pub fn leaves_resumable_snapshot(&self) -> bool {
+        self.completion.as_ref().is_some_and(|completion| {
+            !completion.is_unfinished_snapshot_discarded
+                && completion.outcome.leaves_resumable_snapshot()
+        })
+    }
+
+    /// Whether the user threw away the unfinished snapshot this run left.
+    pub fn is_unfinished_snapshot_discarded(&self) -> bool {
+        self.completion
+            .as_ref()
+            .is_some_and(|completion| completion.is_unfinished_snapshot_discarded)
+    }
+
+    /// Records that the user threw away the unfinished snapshot. Changes nothing for a run that left none.
+    pub fn discard_unfinished_snapshot(&mut self) {
+        if self.leaves_resumable_snapshot()
+            && let Some(completion) = self.completion.as_mut()
+        {
+            completion.is_unfinished_snapshot_discarded = true;
+        }
     }
 
     /// The record's id.
@@ -419,6 +447,26 @@ mod tests {
     #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
     fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
         assert_eq!(outcome.leaves_resumable_snapshot(), expected);
+    }
+
+    #[test]
+    fn should_no_longer_be_resumable_once_its_unfinished_snapshot_is_discarded() {
+        let mut stopped = finished_record(RunTrigger::Manual, RunOutcome::Stopped);
+        assert!(stopped.leaves_resumable_snapshot());
+
+        stopped.discard_unfinished_snapshot();
+
+        assert!(!stopped.leaves_resumable_snapshot());
+        assert!(stopped.is_unfinished_snapshot_discarded());
+    }
+
+    #[test]
+    fn should_ignore_discarding_for_a_run_that_left_nothing_unfinished() {
+        let mut succeeded = finished_record(RunTrigger::Manual, RunOutcome::Success);
+
+        succeeded.discard_unfinished_snapshot();
+
+        assert!(!succeeded.is_unfinished_snapshot_discarded());
     }
 
     fn finished_record(trigger: RunTrigger, outcome: RunOutcome) -> ExecutionRecord {

@@ -307,6 +307,8 @@ pub struct HistoryEntryView {
     pub statistics: Option<StatisticsView>,
     /// Whether the run left an unfinished snapshot that the next run continues.
     pub leaves_resumable_snapshot: bool,
+    /// Whether the user threw away the unfinished snapshot this run left, so the next run starts over.
+    pub is_unfinished_snapshot_discarded: bool,
 }
 
 /// A language the window can be shown in.

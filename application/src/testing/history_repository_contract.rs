@@ -21,6 +21,21 @@ pub async fn check_history_repository_contract<R: HistoryRepository>(
     should_list_only_unfinished_records(&create_repository().await).await;
     should_find_latest_record_of_a_destination(&create_repository().await).await;
     should_find_no_latest_record_for_destination_without_runs(&create_repository().await).await;
+    should_keep_a_started_over_record_started_over(&create_repository().await).await;
+}
+
+async fn should_keep_a_started_over_record_started_over<R: HistoryRepository>(repository: &R) {
+    let mut stopped = running(1, 1, "/mnt/nas", 0);
+    stopped
+        .finish(RunOutcome::Stopped, RunStatistics::default(), at_second(10))
+        .unwrap();
+    stopped.discard_unfinished_snapshot();
+
+    repository.save(&stopped).await.unwrap();
+
+    let stored = repository.find(stopped.id()).await.unwrap().unwrap();
+    assert!(stored.is_unfinished_snapshot_discarded());
+    assert_eq!(stored, stopped);
 }
 
 fn plan(number: u128) -> BackupPlanId {

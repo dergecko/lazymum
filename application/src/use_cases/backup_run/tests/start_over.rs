@@ -111,3 +111,46 @@ async fn should_refuse_to_start_over_an_unknown_plan() {
 
     assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
 }
+
+#[tokio::test]
+async fn should_mark_the_latest_run_so_it_no_longer_offers_to_resume() {
+    let fixture = Fixture::new();
+    let plan = fixture
+        .store_plan(&["/home/anna"], &["/mnt/nas", "/mnt/unplugged"], 3)
+        .await;
+    fixture.add_snapshot_file(
+        "/mnt/nas",
+        plan,
+        &unfinished(UNFINISHED_NAME),
+        "/home/anna/a.txt",
+        b"a",
+        10,
+    );
+    let on_nas = fixture
+        .store_earlier_attempt(10, plan, "/mnt/nas", RunOutcome::Stopped)
+        .await;
+    let on_unplugged = fixture
+        .store_earlier_attempt(11, plan, "/mnt/unplugged", RunOutcome::Stopped)
+        .await;
+
+    fixture
+        .backup_run
+        .discard_unfinished_snapshots(plan)
+        .await
+        .unwrap();
+
+    let on_nas = fixture.ports.history.find(on_nas).await.unwrap().unwrap();
+    let on_unplugged = fixture
+        .ports
+        .history
+        .find(on_unplugged)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(on_nas.is_unfinished_snapshot_discarded());
+    assert!(!on_nas.leaves_resumable_snapshot());
+    assert!(
+        on_unplugged.leaves_resumable_snapshot(),
+        "a destination that wasn't reachable still has its unfinished snapshot"
+    );
+}

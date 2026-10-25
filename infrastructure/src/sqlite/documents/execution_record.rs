@@ -42,6 +42,7 @@ struct CompletionDocument {
     finished_at: Timestamp,
     outcome: OutcomeDocument,
     statistics: StatisticsDocument,
+    is_unfinished_snapshot_discarded: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -126,6 +127,7 @@ impl Document for ExecutionRecordDocument {
                 finished_at,
                 outcome: OutcomeDocument::from_outcome(outcome),
                 statistics: StatisticsDocument::from_statistics(statistics),
+                is_unfinished_snapshot_discarded: record.is_unfinished_snapshot_discarded(),
             }),
             _ => None,
         };
@@ -186,6 +188,9 @@ impl Document for ExecutionRecordDocument {
                     completion.finished_at,
                 )
                 .map_err(|error| error.to_string())?;
+            if completion.is_unfinished_snapshot_discarded {
+                record.discard_unfinished_snapshot();
+            }
         }
         Ok(record)
     }
