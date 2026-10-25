@@ -110,3 +110,43 @@ async fn should_report_a_failure_on_a_drive_that_is_still_plugged_in_as_it_is() 
         Some(RunOutcome::Failed(FailureReason::InsufficientSpace(_)))
     ));
 }
+
+#[tokio::test]
+async fn should_find_a_drive_again_when_it_is_mounted_at_another_path() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    fixture.plug_in_drive(7, STICK);
+    let plan = StoredPlan::default()
+        .to_drive(7, None)
+        .store(&fixture.ports)
+        .await
+        .id();
+    fixture.run(plan).await;
+
+    // Plugged in again later, the operating system mounts the same drive somewhere else.
+    fixture
+        .ports
+        .file_system
+        .rename(&absolute_path(STICK), &absolute_path("/media/stick1"))
+        .await
+        .unwrap();
+    fixture.ports.mounted_volumes.unmount(&absolute_path(STICK));
+    fixture.ports.mounted_volumes.mount(MountedVolume {
+        mount_path: absolute_path("/media/stick1"),
+        label: "STICK".to_string(),
+        is_removable: true,
+    });
+    fixture.ports.clock.advance(SignedDuration::from_hours(1));
+    let (records, _) = fixture.run(plan).await;
+
+    let second_snapshot = "2026-05-12T11-00-00+0200";
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
+    assert_eq!(
+        fixture.snapshot_names("/media/stick1", plan).await,
+        vec![FIRST_SNAPSHOT, second_snapshot]
+    );
+    assert!(fixture.ports.file_system.are_hard_linked(
+        &fixture.snapshot_file("/media/stick1", plan, FIRST_SNAPSHOT, "/home/anna/a.txt"),
+        &fixture.snapshot_file("/media/stick1", plan, second_snapshot, "/home/anna/a.txt"),
+    ));
+}
