@@ -159,5 +159,6 @@ impl Fixture {
 }
 
 mod configuration;
+mod drives;
 mod runs;
 mod schedules;

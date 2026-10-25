@@ -88,6 +88,24 @@ impl<P: Ports> Engine<P> {
                     .map_err(IntoRejection::into_rejection)?;
                 QueryResult::NewestSnapshots(folders.to_view())
             }
+            Query::ListConnectedDrives => {
+                let drives = self
+                    .drives
+                    .connected_drives()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::ConnectedDrives(drives.to_view())
+            }
+            Query::ListRegisteredDrives => {
+                let mut drives = self
+                    .ports
+                    .usb_devices()
+                    .list()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                drives.sort_by_key(|drive| by_name(drive.label()));
+                QueryResult::RegisteredDrives(drives.to_view())
+            }
         })
     }
 }

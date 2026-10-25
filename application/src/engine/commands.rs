@@ -110,6 +110,15 @@ impl<P: Ports> Engine<P> {
                 self.discard_unfinished_snapshots(plan_id.into_domain())
                     .await
             }
+            Command::RegisterUsbDrive { mount_path, label } => {
+                let device_id = self
+                    .drives
+                    .register_drive(&mount_path.try_into_domain()?, label.try_into_domain()?)
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                self.publish(Event::ConfigurationChanged);
+                Ok(CommandAccepted::UsbDriveRegistered(device_id.to_view()))
+            }
         }
     }
 

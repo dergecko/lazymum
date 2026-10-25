@@ -113,6 +113,20 @@ impl Describe for RejectionReason {
             Self::StorageUnavailable { message } | Self::StorageCorrupt { message } => {
                 format!("lazymum can't read its settings: {message}")
             }
+            Self::DriveNotMounted { mount_path } => {
+                format!(
+                    "No drive is plugged in at {} anymore.",
+                    mount_path.display()
+                )
+            }
+            Self::DriveCannotBeMarked {
+                mount_path,
+                problem,
+            } => format!(
+                "The drive at {} can't be used for backups: {}.",
+                mount_path.display(),
+                problem.describe()
+            ),
             Self::ZeroPageSize => "Nothing to show.".to_string(),
             Self::EngineStopped => "lazymum stopped working. Please restart it.".to_string(),
         }

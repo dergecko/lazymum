@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
 use crate::views::{
-    DestinationGroupView, DestinationView, HistoryEntryView, NewPlanView, NewestSnapshotView,
-    PlanSettingsView, PlanView, ProgressView, SourceGroupView,
+    ConnectedDriveView, DestinationGroupView, DestinationView, FileProblemView, HistoryEntryView,
+    NewPlanView, NewestSnapshotView, PlanSettingsView, PlanView, ProgressView, SourceGroupView,
+    UsbDeviceView,
 };
 
 /// A change the user asks for.
@@ -99,6 +100,13 @@ pub enum Command {
         /// The plan to start over.
         plan_id: BackupPlanId,
     },
+    /// Marks the drive mounted at `mount_path` as a backup destination, or renames it if it is one.
+    RegisterUsbDrive {
+        /// Where the drive is mounted right now.
+        mount_path: PathBuf,
+        /// The name the user gives it.
+        label: String,
+    },
 }
 
 /// A command the engine carried out, with the id of anything it created.
@@ -112,6 +120,8 @@ pub enum CommandAccepted {
     DestinationGroupCreated(DestinationGroupId),
     /// A plan was created.
     PlanCreated(BackupPlanId),
+    /// A drive was registered.
+    UsbDriveRegistered(DeviceId),
 }
 
 /// A command the engine refused.
@@ -227,6 +237,18 @@ pub enum RejectionReason {
         /// The storage's message.
         message: String,
     },
+    /// No drive is mounted at the path, e.g. because it was unplugged meanwhile.
+    DriveNotMounted {
+        /// Where the drive was expected.
+        mount_path: PathBuf,
+    },
+    /// The drive's marker couldn't be written, e.g. because the drive is read only.
+    DriveCannotBeMarked {
+        /// Where the drive is mounted.
+        mount_path: PathBuf,
+        /// What went wrong.
+        problem: FileProblemView,
+    },
     /// A history page was asked for with zero entries per page.
     ZeroPageSize,
     /// The engine is no longer running.
@@ -256,6 +278,10 @@ pub enum Query {
         /// The plan.
         plan_id: BackupPlanId,
     },
+    /// The drives plugged in right now that could be backup destinations.
+    ListConnectedDrives,
+    /// All registered drives, plugged in or not, sorted by name.
+    ListRegisteredDrives,
 }
 
 /// The engine's answer to a [`Query`].
@@ -271,6 +297,10 @@ pub enum QueryResult {
     History(Vec<HistoryEntryView>),
     /// Answer to [`Query::ListNewestSnapshots`].
     NewestSnapshots(Vec<NewestSnapshotView>),
+    /// Answer to [`Query::ListConnectedDrives`].
+    ConnectedDrives(Vec<ConnectedDriveView>),
+    /// Answer to [`Query::ListRegisteredDrives`].
+    RegisteredDrives(Vec<UsbDeviceView>),
     /// The query could not be answered.
     Failed {
         /// Why.
@@ -333,8 +363,9 @@ mod tests {
     use super::*;
     use crate::ids::{DeviceId, ExecutionRecordId};
     use crate::views::{
-        CannotStoreReasonView, FailedFileView, FailureView, FileProblemView, OutcomeView,
-        ScheduleView, StatisticsView, TimeOfDayView, TriggerView, UsbTriggerModeView, WeekdayView,
+        CannotStoreReasonView, DestinationCapabilitiesView, FailedFileView, FailureView,
+        OutcomeView, ScheduleView, StatisticsView, TimeOfDayView, TriggerView, UsbTriggerModeView,
+        WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -392,6 +423,36 @@ mod tests {
                 versions_to_keep: 5,
                 usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
             },
+        });
+    }
+
+    #[test]
+    fn should_round_trip_drive_messages() {
+        let stick = UsbDeviceView {
+            id: DeviceId(Uuid::from_u128(7)),
+            label: "Blue stick".to_string(),
+        };
+        assert_round_trips(Command::RegisterUsbDrive {
+            mount_path: PathBuf::from("/media/stick"),
+            label: "Blue stick".to_string(),
+        });
+        assert_round_trips(CommandAccepted::UsbDriveRegistered(DeviceId(
+            Uuid::from_u128(7),
+        )));
+        assert_round_trips(QueryResult::RegisteredDrives(vec![stick.clone()]));
+        assert_round_trips(QueryResult::ConnectedDrives(vec![ConnectedDriveView {
+            mount_path: PathBuf::from("/media/stick"),
+            volume_label: "STICK".to_string(),
+            registered: Some(stick),
+            capabilities: Some(DestinationCapabilitiesView {
+                supports_hard_links: false,
+                supports_symbolic_links: false,
+                maximum_file_size_in_bytes: Some(4_294_967_295),
+            }),
+        }]));
+        assert_round_trips(RejectionReason::DriveCannotBeMarked {
+            mount_path: PathBuf::from("/media/stick"),
+            problem: FileProblemView::PermissionDenied,
         });
     }
 

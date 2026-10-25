@@ -305,6 +305,39 @@ pub struct HistoryEntryView {
     pub leaves_resumable_snapshot: bool,
 }
 
+/// A registered USB drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbDeviceView {
+    /// The id in the drive's marker file.
+    pub id: DeviceId,
+    /// The name the user gave it.
+    pub label: String,
+}
+
+/// What a drive can store, for warning before using it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DestinationCapabilitiesView {
+    /// Unchanged files are hard linked, so versions take little space.
+    pub supports_hard_links: bool,
+    /// Symbolic links are kept as links.
+    pub supports_symbolic_links: bool,
+    /// Largest storable file, e.g. 4 GiB minus one byte on FAT32. `None` means no limit.
+    pub maximum_file_size_in_bytes: Option<u64>,
+}
+
+/// A drive plugged in right now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectedDriveView {
+    /// Where its files are.
+    pub mount_path: PathBuf,
+    /// The name the operating system shows.
+    pub volume_label: String,
+    /// The registered drive it is, if it is one.
+    pub registered: Option<UsbDeviceView>,
+    /// What it can store, `None` when it can't be written to.
+    pub capabilities: Option<DestinationCapabilitiesView>,
+}
+
 /// A plan's newest finished snapshot on one destination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewestSnapshotView {

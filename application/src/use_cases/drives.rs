@@ -6,11 +6,12 @@ use domain::absolute_path::AbsolutePath;
 use domain::configuration::usb_device::UsbDevice;
 use domain::ids::DeviceId;
 use domain::name::Name;
+use domain::run::execution_record::FileProblem;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::usb::marker_file::{Marker, marker_file_on};
 
 use crate::ports::Ports;
-use crate::ports::file_system::{FileSystem, FileSystemError};
+use crate::ports::file_system::FileSystem;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::{MountedVolume, MountedVolumes};
 use crate::ports::repository::{Repository, RepositoryError};
@@ -38,8 +39,13 @@ pub enum DriveError {
     #[error("the name `{0}` is already used")]
     NameTaken(Name),
     /// The marker couldn't be written, e.g. because the drive is read only.
-    #[error("the drive can't be marked: {0}")]
-    CannotWriteMarker(FileSystemError),
+    #[error("the drive at `{mount_path}` can't be marked: {problem:?}")]
+    CannotWriteMarker {
+        /// Where the drive is mounted.
+        mount_path: AbsolutePath,
+        /// What went wrong.
+        problem: FileProblem,
+    },
     /// The storage failed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
@@ -119,7 +125,10 @@ impl<P: Ports> Drives<P> {
                     &Marker { device_id }.to_file_contents(),
                 )
                 .await
-                .map_err(DriveError::CannotWriteMarker)?;
+                .map_err(|error| DriveError::CannotWriteMarker {
+                    mount_path: volume.mount_path.clone(),
+                    problem: error.kind.into(),
+                })?;
         }
         self.ports
             .usb_devices()
@@ -345,7 +354,13 @@ mod tests {
             .register_drive(&absolute_path("/media/stick"), name("Blue stick"))
             .await;
 
-        assert!(matches!(result, Err(DriveError::CannotWriteMarker(_))));
+        assert_eq!(
+            result,
+            Err(DriveError::CannotWriteMarker {
+                mount_path: absolute_path("/media/stick"),
+                problem: FileProblem::NotFound,
+            })
+        );
         assert_eq!(ports.usb_devices.list().await.unwrap(), Vec::new());
     }
 }

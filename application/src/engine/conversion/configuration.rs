@@ -5,18 +5,21 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationGroupView, DestinationView, NewPlanView, PlanSettingsView, PlanView,
-    SourceGroupView, UsbTriggerModeView,
+    ConnectedDriveView, DestinationCapabilitiesView, DestinationGroupView, DestinationView,
+    NewPlanView, PlanSettingsView, PlanView, SourceGroupView, UsbDeviceView, UsbTriggerModeView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::source_group::SourceGroup;
+use domain::configuration::usb_device::UsbDevice;
 use domain::name::Name;
 use domain::relative_path::RelativePath;
+use domain::snapshot::change_plan::DestinationCapabilities;
 
 use crate::use_cases::configuration::{NewPlan, PlanSettings};
+use crate::use_cases::drives::ConnectedDrive;
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 
@@ -151,6 +154,42 @@ impl ToView for UsbTriggerMode {
         match self {
             UsbTriggerMode::StartAtOnce => UsbTriggerModeView::StartAtOnce,
             UsbTriggerMode::AskFirst => UsbTriggerModeView::AskFirst,
+        }
+    }
+}
+
+impl ToView for UsbDevice {
+    type View = UsbDeviceView;
+
+    fn to_view(&self) -> UsbDeviceView {
+        UsbDeviceView {
+            id: self.id().to_view(),
+            label: self.label().as_str().to_string(),
+        }
+    }
+}
+
+impl ToView for DestinationCapabilities {
+    type View = DestinationCapabilitiesView;
+
+    fn to_view(&self) -> DestinationCapabilitiesView {
+        DestinationCapabilitiesView {
+            supports_hard_links: self.supports_hard_links,
+            supports_symbolic_links: self.supports_symbolic_links,
+            maximum_file_size_in_bytes: self.maximum_file_size_in_bytes,
+        }
+    }
+}
+
+impl ToView for ConnectedDrive {
+    type View = ConnectedDriveView;
+
+    fn to_view(&self) -> ConnectedDriveView {
+        ConnectedDriveView {
+            mount_path: self.mount_path.to_view(),
+            volume_label: self.volume_label.clone(),
+            registered: self.registered.as_ref().map(ToView::to_view),
+            capabilities: self.capabilities.as_ref().map(ToView::to_view),
         }
     }
 }

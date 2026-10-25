@@ -11,6 +11,7 @@ use domain::name::{MAXIMUM_NAME_LENGTH, NameError};
 use crate::ports::repository::RepositoryError;
 use crate::use_cases::backup_run::BackupRunError;
 use crate::use_cases::configuration::ConfigurationError;
+use crate::use_cases::drives::DriveError;
 use crate::use_cases::{EntityKind, LookupError};
 
 use super::{IntoRejection, ToView};
@@ -132,6 +133,27 @@ impl IntoRejection for ConfigurationError {
     }
 }
 
+impl IntoRejection for DriveError {
+    fn into_rejection(self) -> RejectionReason {
+        match self {
+            DriveError::NotMounted(mount_path) => RejectionReason::DriveNotMounted {
+                mount_path: mount_path.to_view(),
+            },
+            DriveError::NameTaken(name) => RejectionReason::NameTaken {
+                name: name.as_str().to_string(),
+            },
+            DriveError::CannotWriteMarker {
+                mount_path,
+                problem,
+            } => RejectionReason::DriveCannotBeMarked {
+                mount_path: mount_path.to_view(),
+                problem: problem.to_view(),
+            },
+            DriveError::Repository(error) => error.into_rejection(),
+        }
+    }
+}
+
 impl IntoRejection for LookupError {
     fn into_rejection(self) -> RejectionReason {
         match self {
@@ -172,6 +194,8 @@ mod tests {
     use crate::testing::paths::{absolute_path, path};
     use crate::use_cases::EntityKind;
     use crate::use_cases::configuration::ConfigurationError;
+    use api::views::FileProblemView;
+    use domain::run::execution_record::FileProblem;
 
     #[test_case(ConfigurationError::NotFound(EntityKind::Plan), RejectionReason::NotFound { kind: ApiEntityKind::Plan } ; "not found")]
     #[test_case(ConfigurationError::NameTaken(Name::new("Photos").unwrap()), RejectionReason::NameTaken { name: "Photos".to_string() } ; "name taken")]
@@ -183,6 +207,13 @@ mod tests {
         error: ConfigurationError,
         expected: RejectionReason,
     ) {
+        assert_eq!(error.into_rejection(), expected);
+    }
+
+    #[test_case(DriveError::NotMounted(absolute_path("/media/stick")), RejectionReason::DriveNotMounted { mount_path: path("/media/stick") } ; "not mounted")]
+    #[test_case(DriveError::NameTaken(Name::new("Blue stick").unwrap()), RejectionReason::NameTaken { name: "Blue stick".to_string() } ; "name taken")]
+    #[test_case(DriveError::CannotWriteMarker { mount_path: absolute_path("/media/stick"), problem: FileProblem::PermissionDenied }, RejectionReason::DriveCannotBeMarked { mount_path: path("/media/stick"), problem: FileProblemView::PermissionDenied } ; "read only drive")]
+    fn should_turn_drive_errors_into_rejections(error: DriveError, expected: RejectionReason) {
         assert_eq!(error.into_rejection(), expected);
     }
 }

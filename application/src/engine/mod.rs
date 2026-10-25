@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::ports::Ports;
 use crate::use_cases::backup_run::BackupRun;
 use crate::use_cases::configuration::Configuration;
+use crate::use_cases::drives::Drives;
 use crate::use_cases::interrupted_runs::InterruptedRuns;
 use crate::use_cases::scheduled_runs::ScheduledRuns;
 use scheduler::Scheduler;
@@ -108,6 +109,7 @@ pub fn start_engine<P: Ports>(ports: Arc<P>) -> EngineHandle {
 struct Engine<P: Ports> {
     ports: Arc<P>,
     configuration: Configuration<P>,
+    drives: Drives<P>,
     backup_run: Arc<BackupRun<P>>,
     scheduled_runs: Arc<ScheduledRuns<P>>,
     events: broadcast::Sender<Event>,
@@ -124,6 +126,7 @@ impl<P: Ports> Engine<P> {
     ) -> Self {
         Self {
             configuration: Configuration::new(Arc::clone(&ports)),
+            drives: Drives::new(Arc::clone(&ports)),
             backup_run: Arc::new(BackupRun::new(Arc::clone(&ports))),
             scheduled_runs: Arc::new(ScheduledRuns::new(Arc::clone(&ports))),
             ports,
