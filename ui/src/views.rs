@@ -1,5 +1,6 @@
 //! The screens. They only read the view model and report what the user did.
 
+pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod wizard;
 
@@ -22,6 +23,12 @@ pub(crate) enum UserAction {
     CreatePlan,
     /// Asked for the folder dialog to add a folder to the wizard.
     PickFolder(FolderKind),
+    /// Opened the plan's history.
+    OpenHistory(BackupPlanId),
+    /// Left the history.
+    CloseHistory,
+    /// Asked for the next page of the history.
+    LoadOlderRuns,
 }
 
 /// Which wizard list a picked folder goes into.

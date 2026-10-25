@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use eframe::egui;
+use jiff::Timestamp;
 
 use crate::connection::{Connection, Repainter};
 use crate::view_model::ViewModel;
@@ -81,6 +82,12 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::CreatePlan => self.view_model.create_plan(),
+            UserAction::OpenHistory(plan_id) => self.view_model.open_history(plan_id),
+            UserAction::CloseHistory => {
+                self.view_model.close_history();
+                Vec::new()
+            }
+            UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
             UserAction::PickFolder(kind) => {
                 self.open_folder_dialog(kind, context);
                 Vec::new()
@@ -103,9 +110,15 @@ impl eframe::App for LazymumApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let view_model = &mut self.view_model;
         let actions = egui::CentralPanel::default()
-            .show(ui, |ui| match view_model.wizard.as_mut() {
-                Some(wizard) => views::wizard::show(ui, wizard),
-                None => views::home::show(ui, view_model),
+            .show(ui, |ui| {
+                if let Some(wizard) = view_model.wizard.as_mut() {
+                    views::wizard::show(ui, wizard)
+                } else if let Some(history) = &view_model.history {
+                    let rejection = view_model.rejection.as_ref();
+                    views::history::show(ui, history, rejection, Timestamp::now())
+                } else {
+                    views::home::show(ui, view_model)
+                }
             })
             .inner;
         let context = ui.ctx().clone();

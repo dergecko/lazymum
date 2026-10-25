@@ -79,5 +79,8 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, actions: &mut Vec<UserAction>) 
         if button == PlanButton::Resume && ui.small_button("Start over").clicked() {
             actions.push(UserAction::StartOver(plan_id));
         }
+        if ui.button("History").clicked() {
+            actions.push(UserAction::OpenHistory(plan_id));
+        }
     });
 }
