@@ -30,8 +30,24 @@ fn mounted_volume(disk: &Disk) -> Option<MountedVolume> {
     Some(MountedVolume {
         label: label(disk.name().to_string_lossy().as_ref(), disk.mount_point()),
         mount_path,
-        is_removable: disk.is_removable() || is_mounted_by_the_desktop(disk.mount_point()),
+        could_be_external: disk.is_removable()
+            || is_mounted_by_the_desktop(disk.mount_point())
+            || is_another_drive_than_windows_runs_from(
+                disk.mount_point(),
+                std::env::var("SystemDrive").ok().as_deref(),
+            ),
     })
+}
+
+/// Windows calls external hard drives fixed, so every drive but the one Windows runs from counts.
+fn is_another_drive_than_windows_runs_from(mount_point: &Path, system_drive: Option<&str>) -> bool {
+    let Some(system_drive) = system_drive else {
+        return false;
+    };
+    let mount_point = mount_point.to_string_lossy();
+    !mount_point
+        .trim_end_matches('\\')
+        .eq_ignore_ascii_case(system_drive.trim_end_matches('\\'))
 }
 
 /// Linux desktops mount plugged-in drives below these folders, also external hard drives that
@@ -73,8 +89,23 @@ mod tests {
     #[test_case("/media/anna/DISK", true ; "debian and ubuntu")]
     #[test_case("/home", false ; "a partition of the computer")]
     #[test_case("/mediathek", false ; "a folder only starting like media")]
-    fn should_treat_drives_the_desktop_mounted_as_removable(mount_point: &str, expected: bool) {
+    fn should_count_drives_the_linux_desktop_mounted(mount_point: &str, expected: bool) {
         assert_eq!(is_mounted_by_the_desktop(Path::new(mount_point)), expected);
+    }
+
+    #[test_case("E:\\", Some("C:"), true ; "an external drive")]
+    #[test_case("C:\\", Some("C:"), false ; "the drive windows runs from")]
+    #[test_case("c:\\", Some("C:"), false ; "the windows drive in another case")]
+    #[test_case("/media/disk", None, false ; "not on windows")]
+    fn should_count_every_drive_but_the_windows_drive_on_windows(
+        mount_point: &str,
+        system_drive: Option<&str>,
+        expected: bool,
+    ) {
+        assert_eq!(
+            is_another_drive_than_windows_runs_from(Path::new(mount_point), system_drive),
+            expected
+        );
     }
 
     #[tokio::test]

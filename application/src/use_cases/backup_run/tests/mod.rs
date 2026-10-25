@@ -169,7 +169,7 @@ impl Fixture {
         self.ports.mounted_volumes.mount(MountedVolume {
             mount_path: absolute_path(mount_path),
             label: "STICK".to_string(),
-            is_removable: true,
+            could_be_external: true,
         });
     }
 
@@ -179,7 +179,7 @@ impl Fixture {
         self.ports.mounted_volumes.mount(MountedVolume {
             mount_path: absolute_path(mount_path),
             label: "STICK".to_string(),
-            is_removable: true,
+            could_be_external: true,
         });
     }
 

@@ -11,8 +11,11 @@ pub struct MountedVolume {
     pub mount_path: AbsolutePath,
     /// The name the operating system shows, which may be empty.
     pub label: String,
-    /// Whether it can be unplugged, like a USB drive.
-    pub is_removable: bool,
+    /// Whether it could be a drive plugged in from outside, like a USB stick or an external disk.
+    ///
+    /// Operating systems only call sticks and card readers removable, so adapters also count drives
+    /// the system doesn't run from.
+    pub could_be_external: bool,
 }
 
 /// Lists the mounted volumes.

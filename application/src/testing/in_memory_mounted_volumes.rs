@@ -45,7 +45,7 @@ mod tests {
         MountedVolume {
             mount_path: absolute_path(mount_path),
             label: "STICK".to_string(),
-            is_removable: true,
+            could_be_external: true,
         }
     }
 

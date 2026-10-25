@@ -56,13 +56,13 @@ impl<P: Ports> Drives<P> {
         Self { ports }
     }
 
-    /// Removable drives and drives with a marker, sorted by where they are mounted.
+    /// Drives that could be external and drives with a marker, sorted by where they are mounted.
     pub async fn connected_drives(&self) -> Result<Vec<ConnectedDrive>, RepositoryError> {
         let registered = self.ports.usb_devices().list().await?;
         let mut drives = Vec::new();
         for volume in self.ports.mounted_volumes().list().await {
             let marker = self.marker_on(&volume.mount_path).await;
-            if !volume.is_removable && marker.is_none() {
+            if !volume.could_be_external && marker.is_none() {
                 continue;
             }
             let capabilities = self
@@ -168,12 +168,12 @@ mod tests {
         (ports, drives)
     }
 
-    fn mount(ports: &InMemoryPorts, mount_path: &str, label: &str, is_removable: bool) {
+    fn mount(ports: &InMemoryPorts, mount_path: &str, label: &str, could_be_external: bool) {
         ports.file_system.add_directory(&absolute_path(mount_path));
         ports.mounted_volumes.mount(MountedVolume {
             mount_path: absolute_path(mount_path),
             label: label.to_string(),
-            is_removable,
+            could_be_external,
         });
     }
 

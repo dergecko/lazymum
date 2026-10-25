@@ -134,7 +134,7 @@ async fn should_find_a_drive_again_when_it_is_mounted_at_another_path() {
     fixture.ports.mounted_volumes.mount(MountedVolume {
         mount_path: absolute_path("/media/stick1"),
         label: "STICK".to_string(),
-        is_removable: true,
+        could_be_external: true,
     });
     fixture.ports.clock.advance(SignedDuration::from_hours(1));
     let (records, _) = fixture.run(plan).await;
