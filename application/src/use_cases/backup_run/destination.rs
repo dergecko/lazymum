@@ -3,7 +3,7 @@
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::Destination;
-use domain::ids::BackupPlanId;
+use domain::ids::{BackupPlanId, DeviceId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
@@ -12,10 +12,12 @@ use domain::snapshot::plan_folder::{backups_folder, marker_file, plan_folder_nam
 use domain::snapshot::snapshot_folder::{
     SnapshotFolder, SnapshotFolders, classify_snapshot_folders, folders_to_prune,
 };
+use domain::usb::marker_file::{Marker, marker_file_on};
 
 use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
 use crate::ports::file_system::{FileSystem, FileSystemError};
+use crate::ports::mounted_volumes::MountedVolumes;
 
 /// What a destination holds for the plan, found before the run starts writing.
 pub(super) struct DestinationLayout {
@@ -257,17 +259,44 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The folder backups are written below, if the destination is available.
-    async fn reachable_root(&self, destination: &Destination) -> Option<AbsolutePath> {
-        let root = match destination {
-            Destination::LocalFolder { path } => path.clone(),
-            // Finding mounted USB drives comes with the USB triggers.
-            Destination::UsbDrive { .. } => return None,
-        };
-        self.ports
-            .file_system()
-            .list_directory_names(&root)
-            .await
-            .ok()
-            .map(|_| root)
+    pub(super) async fn reachable_root(&self, destination: &Destination) -> Option<AbsolutePath> {
+        match destination {
+            // A local folder must exist, so a share that isn't mounted doesn't fill the local disk.
+            Destination::LocalFolder { path } => self
+                .ports
+                .file_system()
+                .list_directory_names(path)
+                .await
+                .ok()
+                .map(|_| path.clone()),
+            // A missing subfolder on a plugged-in drive is created with the plan folder.
+            Destination::UsbDrive {
+                device_id,
+                subfolder,
+            } => {
+                let volume = self.mounted_drive(*device_id).await?;
+                Some(match subfolder {
+                    Some(subfolder) => volume.join(subfolder),
+                    None => volume,
+                })
+            }
+        }
+    }
+
+    /// Where the drive whose marker holds `device_id` is mounted, if it is plugged in.
+    async fn mounted_drive(&self, device_id: DeviceId) -> Option<AbsolutePath> {
+        for volume in self.ports.mounted_volumes().list().await {
+            let marker = self
+                .ports
+                .file_system()
+                .read_text_file(&marker_file_on(&volume.mount_path))
+                .await;
+            if let Ok(marker) = marker
+                && Marker::parse(&marker).is_ok_and(|marker| marker.device_id == device_id)
+            {
+                return Some(volume.mount_path);
+            }
+        }
+        None
     }
 }

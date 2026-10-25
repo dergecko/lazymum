@@ -43,6 +43,8 @@ struct State {
     unreadable_paths: HashSet<PathBuf>,
     free_space_in_bytes: u64,
     capabilities_by_mount_path: Vec<(AbsolutePath, DestinationCapabilities)>,
+    /// The entries of each unplugged drive, by mount path, kept for plugging it in again.
+    unplugged_drives: BTreeMap<PathBuf, Vec<(PathBuf, Entry)>>,
 }
 
 #[derive(Debug)]
@@ -70,6 +72,7 @@ impl Default for InMemoryFileSystem {
                 unreadable_paths: HashSet::new(),
                 free_space_in_bytes: DEFAULT_FREE_SPACE_IN_BYTES,
                 capabilities_by_mount_path: Vec::new(),
+                unplugged_drives: BTreeMap::new(),
             }),
             before_copy: Mutex::new(None),
         }
@@ -168,6 +171,27 @@ impl InMemoryFileSystem {
             .push((mount_path.clone(), capabilities));
     }
 
+    /// Unplugs the drive at `mount_path`: everything below it is gone and every operation there fails.
+    pub fn unplug(&self, mount_path: &AbsolutePath) {
+        let mut state = self.state();
+        let removed = state
+            .descendants_and_self(mount_path.as_path())
+            .into_iter()
+            .filter_map(|path| state.entries.remove(&path).map(|entry| (path, entry)))
+            .collect();
+        state
+            .unplugged_drives
+            .insert(mount_path.as_path().to_path_buf(), removed);
+    }
+
+    /// Plugs an unplugged drive in again, with everything it held.
+    pub fn plug_in(&self, mount_path: &AbsolutePath) {
+        let mut state = self.state();
+        if let Some(entries) = state.unplugged_drives.remove(mount_path.as_path()) {
+            state.entries.extend(entries);
+        }
+    }
+
     /// Runs `hook` with the source path before every copy.
     pub fn run_before_copy(&self, hook: impl Fn(&AbsolutePath) + Send + Sync + 'static) {
         *self.before_copy.lock().unwrap() = Some(BeforeCopyHook(Box::new(hook)));
@@ -175,6 +199,25 @@ impl InMemoryFileSystem {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    /// Runs `operation` unless one of `paths` is on an unplugged drive, which fails like a missing path.
+    fn on_plugged_in_drives<T>(
+        &self,
+        paths: &[&AbsolutePath],
+        operation: impl FnOnce(&mut State) -> Result<T, FileSystemError>,
+    ) -> Result<T, FileSystemError> {
+        let mut state = self.state();
+        let unplugged = paths.iter().find(|path| {
+            state
+                .unplugged_drives
+                .keys()
+                .any(|mount_path| path.as_path().starts_with(mount_path))
+        });
+        match unplugged {
+            Some(path) => Err(error(path.as_path(), FileSystemErrorKind::NotFound)),
+            None => operation(&mut state),
+        }
     }
 }
 
@@ -460,7 +503,7 @@ impl FileSystem for InMemoryFileSystem {
         &self,
         root: &AbsolutePath,
     ) -> impl Future<Output = Result<WalkedTree, FileSystemError>> + Send {
-        ready(self.state().walk(root))
+        ready(self.on_plugged_in_drives(&[root], |state| state.walk(root)))
     }
 
     fn copy_file(
@@ -472,7 +515,9 @@ impl FileSystem for InMemoryFileSystem {
         if let Some(hook) = self.before_copy.lock().unwrap().as_ref() {
             (hook.0)(source);
         }
-        ready(self.state().copy_file(source, destination, &progress))
+        ready(self.on_plugged_in_drives(&[source, destination], |state| {
+            state.copy_file(source, destination, &progress)
+        }))
     }
 
     fn hard_link(
@@ -480,7 +525,9 @@ impl FileSystem for InMemoryFileSystem {
         existing_file: &AbsolutePath,
         link: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().hard_link(existing_file, link))
+        ready(self.on_plugged_in_drives(&[existing_file, link], |state| {
+            state.hard_link(existing_file, link)
+        }))
     }
 
     fn create_symbolic_link(
@@ -492,7 +539,7 @@ impl FileSystem for InMemoryFileSystem {
             target_path: target_path.to_string(),
             last_modified_at: Timestamp::UNIX_EPOCH,
         };
-        ready(self.state().insert_new(link, entry))
+        ready(self.on_plugged_in_drives(&[link], |state| state.insert_new(link, entry)))
     }
 
     fn rename(
@@ -500,35 +547,35 @@ impl FileSystem for InMemoryFileSystem {
         from: &AbsolutePath,
         to: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().rename(from, to))
+        ready(self.on_plugged_in_drives(&[from, to], |state| state.rename(from, to)))
     }
 
     fn remove_file(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().remove_file(path))
+        ready(self.on_plugged_in_drives(&[path], |state| state.remove_file(path)))
     }
 
     fn remove_directory_recursively(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().remove_directory_recursively(path))
+        ready(self.on_plugged_in_drives(&[path], |state| state.remove_directory_recursively(path)))
     }
 
     fn create_directory_all(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().create_directory_all(path))
+        ready(self.on_plugged_in_drives(&[path], |state| state.create_directory_all(path)))
     }
 
     fn read_text_file(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<String, FileSystemError>> + Send {
-        ready(self.state().read_text_file(path))
+        ready(self.on_plugged_in_drives(&[path], |state| state.read_text_file(path)))
     }
 
     fn write_text_file(
@@ -536,14 +583,14 @@ impl FileSystem for InMemoryFileSystem {
         path: &AbsolutePath,
         contents: &str,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.state().write_text_file(path, contents))
+        ready(self.on_plugged_in_drives(&[path], |state| state.write_text_file(path, contents)))
     }
 
     fn list_directory_names(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<Vec<String>, FileSystemError>> + Send {
-        ready(self.state().list_directory_names(path))
+        ready(self.on_plugged_in_drives(&[path], |state| state.list_directory_names(path)))
     }
 
     fn destination_capabilities(
@@ -620,6 +667,29 @@ mod tests {
                 mpsc::unbounded_channel().0,
             )
             .await
+    }
+
+    #[tokio::test]
+    async fn should_lose_a_drives_files_while_it_is_unplugged_and_get_them_back() {
+        let file_system = InMemoryFileSystem::default();
+        let file = absolute_path("/media/stick/notes.txt");
+        file_system.add_file(&file, b"notes", at_second(0));
+
+        file_system.unplug(&absolute_path("/media/stick"));
+        let while_unplugged = file_system
+            .write_text_file(&absolute_path("/media/stick/new.txt"), "new")
+            .await;
+        file_system.plug_in(&absolute_path("/media/stick"));
+
+        assert_eq!(
+            while_unplugged.map_err(|error| error.kind),
+            Err(FileSystemErrorKind::NotFound)
+        );
+        assert_eq!(file_system.file_contents(&file), Some(b"notes".to_vec()));
+        assert_eq!(
+            file_system.file_contents(&absolute_path("/media/stick/new.txt")),
+            None
+        );
     }
 
     #[tokio::test]

@@ -7,8 +7,9 @@ use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
 use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+use domain::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
 use domain::name::Name;
+use domain::relative_path::RelativePath;
 use uuid::Uuid;
 
 use crate::ports::repository::Repository;
@@ -23,7 +24,7 @@ pub struct StoredPlan {
     id: u128,
     name: String,
     source_folders: Vec<String>,
-    destination_folders: Vec<String>,
+    destinations: Vec<Destination>,
     schedule: Option<Schedule>,
     versions_to_keep: u8,
 }
@@ -34,7 +35,9 @@ impl Default for StoredPlan {
             id: 300,
             name: "Daily".to_string(),
             source_folders: vec!["/home/anna".to_string()],
-            destination_folders: vec!["/mnt/nas".to_string()],
+            destinations: vec![Destination::LocalFolder {
+                path: absolute_path("/mnt/nas"),
+            }],
             schedule: None,
             versions_to_keep: 3,
         }
@@ -60,10 +63,27 @@ impl StoredPlan {
 
     /// Backs up to these local folders, written Unix style.
     pub fn to(mut self, destination_folders: &[&str]) -> Self {
-        self.destination_folders = destination_folders
+        self.destinations = destination_folders
             .iter()
-            .map(|folder| folder.to_string())
+            .map(|folder| Destination::LocalFolder {
+                path: absolute_path(folder),
+            })
             .collect();
+        self
+    }
+
+    /// Backs up only to the registered drive `device_id`, into `subfolder` if given.
+    pub fn to_drive(mut self, device_id: u128, subfolder: Option<&str>) -> Self {
+        self.destinations.clear();
+        self.also_to_drive(device_id, subfolder)
+    }
+
+    /// Backs up to the registered drive `device_id` as well, into `subfolder` if given.
+    pub fn also_to_drive(mut self, device_id: u128, subfolder: Option<&str>) -> Self {
+        self.destinations.push(Destination::UsbDrive {
+            device_id: DeviceId::from_uuid(Uuid::from_u128(device_id)),
+            subfolder: subfolder.map(|subfolder| RelativePath::new(subfolder).unwrap()),
+        });
         self
     }
 
@@ -93,12 +113,7 @@ impl StoredPlan {
         let destination_group = DestinationGroup::new(
             DestinationGroupId::from_uuid(Uuid::from_u128(200)),
             Name::new("Backups").unwrap(),
-            self.destination_folders
-                .iter()
-                .map(|folder| Destination::LocalFolder {
-                    path: absolute_path(folder),
-                })
-                .collect(),
+            self.destinations,
         )
         .unwrap();
         let plan = BackupPlan::new(

@@ -1,6 +1,8 @@
 //! The hidden file that identifies a USB drive as a backup destination.
 
+use crate::absolute_path::AbsolutePath;
 use crate::ids::{DeviceId, InvalidId};
+use crate::relative_path::RelativePath;
 
 /// Name of the marker file at the root of the drive.
 pub const MARKER_FILE_NAME: &str = ".lazymum-id";
@@ -30,6 +32,12 @@ pub enum MarkerError {
     /// The `device_id` value is not an id.
     #[error(transparent)]
     InvalidDeviceId(#[from] InvalidId),
+}
+
+/// Where the marker file of the drive mounted at `volume` is.
+pub fn marker_file_on(volume: &AbsolutePath) -> AbsolutePath {
+    volume
+        .join(&RelativePath::new(MARKER_FILE_NAME).expect("the marker file name is one component"))
 }
 
 impl Marker {
@@ -77,6 +85,14 @@ mod tests {
     use test_case::test_case;
 
     const DEVICE_ID: &str = "67e55044-10b1-426f-9247-bb680e5fe0c8";
+
+    #[test]
+    fn should_keep_the_marker_at_the_root_of_the_drive() {
+        assert_eq!(
+            marker_file_on(&crate::test_support::absolute_path("/media/stick")),
+            crate::test_support::absolute_path("/media/stick/.lazymum-id")
+        );
+    }
 
     fn marker() -> Marker {
         Marker {

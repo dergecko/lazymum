@@ -2,12 +2,13 @@ use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::destination_group::Destination;
-use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::ids::{BackupPlanId, DeviceId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
 use domain::snapshot::plan_folder::{PLAN_MARKER_FILE_NAME, marker_file};
+use domain::usb::marker_file::{Marker, marker_file_on};
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress};
 use crate::ports::file_system::FileSystem;
+use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second};
@@ -154,6 +156,33 @@ impl Fixture {
         self.mark_plan_folder(destination, plan_id);
     }
 
+    /// Mounts a registered drive at `mount_path`, with its marker at the root.
+    fn plug_in_drive(&self, device_id: u128, mount_path: &str) {
+        let marker = Marker {
+            device_id: DeviceId::from_uuid(Uuid::from_u128(device_id)),
+        };
+        self.ports.file_system.add_file(
+            &marker_file_on(&absolute_path(mount_path)),
+            marker.to_file_contents().as_bytes(),
+            at_second(0),
+        );
+        self.ports.mounted_volumes.mount(MountedVolume {
+            mount_path: absolute_path(mount_path),
+            label: "STICK".to_string(),
+            is_removable: true,
+        });
+    }
+
+    /// Mounts an unplugged drive again with everything it held.
+    fn plug_in_again(&self, mount_path: &str) {
+        self.ports.file_system.plug_in(&absolute_path(mount_path));
+        self.ports.mounted_volumes.mount(MountedVolume {
+            mount_path: absolute_path(mount_path),
+            label: "STICK".to_string(),
+            is_removable: true,
+        });
+    }
+
     /// Writes the plan's marker into its folder, as the first run on the destination does.
     fn mark_plan_folder(&self, destination: &str, plan_id: BackupPlanId) {
         self.ports.file_system.add_file(
@@ -214,3 +243,4 @@ mod resume;
 mod snapshots;
 mod start_over;
 mod stop;
+mod usb_drives;

@@ -156,6 +156,22 @@ impl<P: Ports> BackupRun<P> {
         Ok(folders)
     }
 
+    /// A run that failed on a USB drive that was there at the start and is gone now lost its drive.
+    ///
+    /// That outcome keeps the unfinished snapshot, so plugging the drive in again continues it.
+    async fn unless_drive_was_removed(
+        &self,
+        destination: &Destination,
+        outcome: RunOutcome,
+    ) -> RunOutcome {
+        let is_usb_failure = matches!(destination, Destination::UsbDrive { .. })
+            && matches!(outcome, RunOutcome::Failed(_));
+        if is_usb_failure && self.reachable_root(destination).await.is_none() {
+            return RunOutcome::Failed(FailureReason::DeviceRemoved);
+        }
+        outcome
+    }
+
     async fn load_plan(
         &self,
         plan_id: BackupPlanId,
@@ -206,7 +222,13 @@ impl<P: Ports> BackupRun<P> {
         });
 
         let (outcome, statistics) = match layout {
-            Ok(layout) => self.write_snapshot(target, source_group, layout).await,
+            Ok(layout) => {
+                let (outcome, statistics) = self.write_snapshot(target, source_group, layout).await;
+                let outcome = self
+                    .unless_drive_was_removed(target.destination, outcome)
+                    .await;
+                (outcome, statistics)
+            }
             Err(reason) => (RunOutcome::Failed(reason), RunStatistics::default()),
         };
 
