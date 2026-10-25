@@ -1,7 +1,9 @@
 //! Naming a plan's folder on a destination after the plan, safe on Windows, FAT and exFAT.
 
+use crate::absolute_path::AbsolutePath;
 use crate::name::Name;
 use crate::relative_path::RelativePath;
+use crate::snapshot::snapshot_folder::BACKUP_FOLDER_NAME;
 
 /// File in a plan folder that holds the plan's id, so the folder is found whatever its name.
 pub const PLAN_MARKER_FILE_NAME: &str = ".lazymum-plan";
@@ -18,6 +20,16 @@ const RESERVED_NAMES: [&str; 22] = [
     "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
+/// The folder holding the plan folders of all plans: `<destination>/lazymum`.
+pub fn backups_folder(destination_root: &AbsolutePath) -> AbsolutePath {
+    destination_root.join(&single_folder(BACKUP_FOLDER_NAME))
+}
+
+/// The marker file inside a plan folder.
+pub fn marker_file(plan_folder: &AbsolutePath) -> AbsolutePath {
+    plan_folder.join(&single_folder(PLAN_MARKER_FILE_NAME))
+}
+
 /// The folder name for a plan that is not among `taken_names`, numbered " 2", " 3"… if needed.
 ///
 /// Names are compared ignoring case, because Windows and macOS do.
@@ -29,7 +41,11 @@ pub fn plan_folder_name(plan_name: &Name, taken_names: &[String]) -> RelativePat
         .chain((2..).map(|number| format!("{base} {number}")))
         .find(is_free)
         .unwrap_or(base);
-    RelativePath::new(&name).expect("a safe folder name is a single, valid component")
+    single_folder(&name)
+}
+
+fn single_folder(name: &str) -> RelativePath {
+    RelativePath::new(name).expect("plan folder names are single, valid components")
 }
 
 fn safe_folder_name(plan_name: &str) -> String {
@@ -75,6 +91,7 @@ mod tests {
     use test_case::test_case;
 
     use super::*;
+    use crate::test_support::absolute_path;
 
     fn folder_name(plan_name: &str, taken_names: &[&str]) -> String {
         let taken: Vec<String> = taken_names.iter().map(|name| name.to_string()).collect();
@@ -97,6 +114,16 @@ mod tests {
     #[test_case("Fotos für Oma", "Fotos für Oma" ; "letters beyond ascii")]
     fn should_make_the_plan_name_safe_as_a_folder_name(plan_name: &str, expected: &str) {
         assert_eq!(folder_name(plan_name, &[]), expected);
+    }
+
+    #[test]
+    fn should_keep_the_marker_inside_the_plan_folder_below_the_backups_folder() {
+        let plan_folder = backups_folder(&absolute_path("/mnt/nas")).join(&single_folder("Photos"));
+
+        assert_eq!(
+            marker_file(&plan_folder),
+            absolute_path("/mnt/nas/lazymum/Photos/.lazymum-plan")
+        );
     }
 
     #[test]

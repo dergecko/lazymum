@@ -136,8 +136,25 @@ impl App {
         }
     }
 
+    /// The folder whose marker names the plan, as the engine finds it.
     fn plan_folder(&self, plan_id: BackupPlanId) -> PathBuf {
-        self.path(&format!("nas/lazymum/{}", plan_id.0))
+        let backups_folder = self.path("nas/lazymum");
+        std::fs::read_dir(&backups_folder)
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .find(|folder| {
+                std::fs::read_to_string(folder.join(".lazymum-plan"))
+                    .is_ok_and(|marker| marker.trim() == plan_id.0.to_string())
+            })
+            .unwrap_or_else(|| backups_folder.join("Daily"))
+    }
+
+    /// Writes the plan's marker into its folder, as the first run on the destination does.
+    fn mark_plan_folder(&self, plan_id: BackupPlanId) {
+        let plan_folder = self.plan_folder(plan_id);
+        std::fs::create_dir_all(&plan_folder).unwrap();
+        std::fs::write(plan_folder.join(".lazymum-plan"), plan_id.0.to_string()).unwrap();
     }
 
     fn snapshot_names(&self, plan_id: BackupPlanId) -> Vec<String> {
@@ -148,6 +165,7 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        names.retain(|name| name != ".lazymum-plan");
         names.sort();
         names
     }
@@ -291,6 +309,7 @@ async fn should_finish_an_interrupted_snapshot_exactly_like_a_fresh_one() {
     let plan_id = app.create_plan(3).await;
     let interrupted = "2026-01-01T00-00-00+0000";
     let unfinished = format!("{interrupted}.partial");
+    app.mark_plan_folder(plan_id);
     let copied = app.in_snapshot(plan_id, &unfinished, "a.txt");
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();
     std::fs::copy(app.path("home/a.txt"), &copied).unwrap();

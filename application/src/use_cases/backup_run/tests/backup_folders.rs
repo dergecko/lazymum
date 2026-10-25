@@ -83,3 +83,22 @@ async fn should_refuse_to_look_for_the_folders_of_an_unknown_plan() {
 
     assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
 }
+
+#[tokio::test]
+async fn should_create_no_plan_folder_when_only_looking() {
+    let fixture = Fixture::new();
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    let folders = fixture.backup_run.backup_folders(plan).await.unwrap();
+
+    assert_eq!(folders[0].latest_snapshot, None);
+    assert_eq!(
+        fixture
+            .ports
+            .file_system
+            .list_directory_names(&absolute_path("/mnt/nas"))
+            .await
+            .unwrap(),
+        Vec::<String>::new()
+    );
+}

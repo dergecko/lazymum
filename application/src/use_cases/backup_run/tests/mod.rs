@@ -12,6 +12,7 @@ use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
+use domain::snapshot::plan_folder::{PLAN_MARKER_FILE_NAME, marker_file};
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -141,10 +142,20 @@ impl Fixture {
         (records, events)
     }
 
+    /// The folder of the fixture's plan, named after it. Panics if another plan's marker is in it.
     fn plan_folder(&self, destination: &str, plan_id: BackupPlanId) -> AbsolutePath {
-        absolute_path(destination)
-            .join(&relative_path("lazymum"))
-            .join(&relative_path(&plan_id.to_string()))
+        let plan_folder = absolute_path(destination).join(&relative_path("lazymum/Daily"));
+        if let Some(marker) = self
+            .ports
+            .file_system
+            .file_contents(&marker_file(&plan_folder))
+        {
+            assert_eq!(
+                String::from_utf8(marker).unwrap().trim(),
+                plan_id.to_string()
+            );
+        }
+        plan_folder
     }
 
     fn snapshot_file(
@@ -173,6 +184,16 @@ impl Fixture {
         self.ports
             .file_system
             .add_file(&path, contents, at_second(modified_second));
+        self.mark_plan_folder(destination, plan_id);
+    }
+
+    /// Writes the plan's marker into its folder, as the first run on the destination does.
+    fn mark_plan_folder(&self, destination: &str, plan_id: BackupPlanId) {
+        self.ports.file_system.add_file(
+            &marker_file(&self.plan_folder(destination, plan_id)),
+            plan_id.to_string().as_bytes(),
+            at_second(0),
+        );
     }
 
     /// Stores an earlier attempt on the destination that ended with `outcome`.
@@ -200,12 +221,16 @@ impl Fixture {
         record.id()
     }
 
+    /// Names in the plan folder, without the marker file.
     async fn snapshot_names(&self, destination: &str, plan_id: BackupPlanId) -> Vec<String> {
-        self.ports
+        let mut names = self
+            .ports
             .file_system
             .list_directory_names(&self.plan_folder(destination, plan_id))
             .await
-            .unwrap_or_default()
+            .unwrap_or_default();
+        names.retain(|name| name != PLAN_MARKER_FILE_NAME);
+        names
     }
 }
 
@@ -217,6 +242,7 @@ fn unfinished(name: &str) -> String {
 }
 
 mod backup_folders;
+mod plan_folders;
 mod resume;
 mod snapshots;
 mod start_over;

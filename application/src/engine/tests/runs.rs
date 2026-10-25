@@ -182,11 +182,14 @@ async fn should_report_progress_at_most_ten_times_a_second() {
 async fn should_start_over_by_discarding_unfinished_snapshots() {
     let fixture = Fixture::new();
     let plan_id = fixture.create_plan("Daily").await;
-    let unfinished_folder = absolute_path(&format!(
-        "/mnt/nas/lazymum/{}/2026-05-12T09-00-00+0200.partial",
-        plan_id.0
+    fixture.ports.file_system.add_file(
+        &absolute_path("/mnt/nas/lazymum/Daily/.lazymum-plan"),
+        plan_id.0.to_string().as_bytes(),
+        at_second(0),
+    );
+    fixture.ports.file_system.add_directory(&absolute_path(
+        "/mnt/nas/lazymum/Daily/2026-05-12T09-00-00+0200.partial",
     ));
-    fixture.ports.file_system.add_directory(&unfinished_folder);
 
     let result = fixture
         .command(Command::DiscardUnfinishedBackup { plan_id })
@@ -196,10 +199,10 @@ async fn should_start_over_by_discarding_unfinished_snapshots() {
     let remaining = fixture
         .ports
         .file_system
-        .list_directory_names(&absolute_path(&format!("/mnt/nas/lazymum/{}", plan_id.0)))
+        .list_directory_names(&absolute_path("/mnt/nas/lazymum/Daily"))
         .await
         .unwrap();
-    assert_eq!(remaining, Vec::<String>::new());
+    assert_eq!(remaining, vec![".lazymum-plan".to_string()]);
 }
 
 #[tokio::test]
@@ -244,10 +247,7 @@ async fn should_list_the_newest_backup_folder_after_a_run() {
     let QueryResult::BackupFolders(folders) = answer else {
         panic!("no backup folders: {answer:?}");
     };
-    let plan_folder = absolute_path("/mnt/nas")
-        .to_view()
-        .join("lazymum")
-        .join(plan_id.0.to_string());
+    let plan_folder = absolute_path("/mnt/nas/lazymum/Daily").to_view();
     let latest_snapshot = folders[0].latest_snapshot.as_ref().unwrap();
     assert!(folders[0].is_reachable);
     assert_eq!(latest_snapshot.parent(), Some(plan_folder.as_path()));

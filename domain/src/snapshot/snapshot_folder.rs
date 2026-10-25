@@ -2,9 +2,7 @@
 
 use jiff::{SignedDuration, Zoned};
 
-use crate::absolute_path::AbsolutePath;
 use crate::configuration::retention_policy::RetentionPolicy;
-use crate::ids::BackupPlanId;
 use crate::relative_path::RelativePath;
 use crate::snapshot::snapshot_id::SnapshotId;
 
@@ -12,13 +10,6 @@ use crate::snapshot::snapshot_id::SnapshotId;
 pub const BACKUP_FOLDER_NAME: &str = "lazymum";
 /// Suffix of a snapshot folder that is still being written.
 pub const UNFINISHED_SUFFIX: &str = ".partial";
-
-/// The folder holding a plan's snapshots: `<destination>/lazymum/<plan id>`.
-pub fn plan_folder(destination_root: &AbsolutePath, plan_id: BackupPlanId) -> AbsolutePath {
-    destination_root
-        .join(&single_folder(BACKUP_FOLDER_NAME))
-        .join(&single_folder(&plan_id.to_string()))
-}
 
 /// A snapshot folder, named as found on disk so a changed time zone can't break the lookup.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,10 +136,8 @@ fn single_folder(name: &str) -> RelativePath {
 mod tests {
     use std::num::NonZeroU8;
 
-    use uuid::Uuid;
-
     use super::*;
-    use crate::test_support::{absolute_path, relative_path};
+    use crate::test_support::relative_path;
 
     fn names(texts: &[&str]) -> Vec<String> {
         texts.iter().map(|text| text.to_string()).collect()
@@ -163,16 +152,6 @@ mod tests {
             .iter()
             .map(|folder| folder.finished_name().as_str().to_string())
             .collect()
-    }
-
-    #[test]
-    fn should_place_plan_folder_below_the_backup_folder() {
-        let plan_id = BackupPlanId::from_uuid(Uuid::from_u128(7));
-
-        assert_eq!(
-            plan_folder(&absolute_path("/mnt/nas"), plan_id),
-            absolute_path(&format!("/mnt/nas/lazymum/{plan_id}"))
-        );
     }
 
     #[test]

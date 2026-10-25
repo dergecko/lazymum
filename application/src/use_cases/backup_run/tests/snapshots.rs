@@ -173,14 +173,9 @@ async fn should_not_write_anything_when_the_destination_lacks_space() {
             if insufficient.available_bytes == 50
     ));
     assert_eq!(
-        fixture
-            .ports
-            .file_system
-            .list_directory_names(&absolute_path("/mnt/nas"))
-            .await
-            .unwrap(),
+        fixture.snapshot_names("/mnt/nas", plan).await,
         Vec::<String>::new(),
-        "nothing was created on the destination"
+        "no snapshot folder was created"
     );
 }
 

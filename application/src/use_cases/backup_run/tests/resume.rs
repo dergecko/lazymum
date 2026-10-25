@@ -74,6 +74,7 @@ async fn should_link_a_resumed_run_to_the_attempt_that_started_the_snapshot() {
             .plan_folder("/mnt/nas", plan)
             .join(&relative_path(&unfinished(UNFINISHED_NAME))),
     );
+    fixture.mark_plan_folder("/mnt/nas", plan);
 
     let (records, _) = fixture.run(plan).await;
 
