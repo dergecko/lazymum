@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use api::ids::BackupPlanId;
+use api::ids::{BackupPlanId, DeviceId};
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{HistoryEntryView, NewestSnapshotView, PlanView, ProgressView};
 
 use crate::connection::{Incoming, Outgoing, RequestId};
+use crate::drives::DrivesScreen;
 use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::wizard::{Wizard, WizardStep};
 
@@ -59,6 +60,8 @@ pub struct PlanCard {
     pub progress: Option<ProgressView>,
     /// The most recent history entry, for "last backup" and "Resume".
     pub latest_entry: Option<HistoryEntryView>,
+    /// A drive the plan asks first about, plugged in and waiting for "Backup Now".
+    pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
     /// The user discarded the unfinished backup since the latest entry.
@@ -92,10 +95,20 @@ impl PlanCard {
             run_state: RunState::Idle,
             progress: None,
             latest_entry: None,
+            ready_drive: None,
             newest_snapshots: None,
             unfinished_backup_discarded: false,
         }
     }
+}
+
+/// A plugged-in drive a plan waits to back up to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyDrive {
+    /// The drive.
+    pub device_id: DeviceId,
+    /// Its name, e.g. "Blue stick".
+    pub label: String,
 }
 
 /// A request the view model waits for an answer to.
@@ -112,6 +125,8 @@ enum Pending {
         page_number: u32,
     },
     NewestSnapshots(BackupPlanId),
+    ConnectedDrives,
+    RegisterDrive,
 }
 
 /// The state behind every screen.
@@ -126,6 +141,8 @@ pub struct ViewModel {
     pub wizard: Option<Wizard>,
     /// The history screen, while it is open.
     pub history: Option<History>,
+    /// The drives screen, while it is open.
+    pub drives: Option<DrivesScreen>,
     /// A folder to show in the system file manager, taken by the app.
     folder_to_open: Option<PathBuf>,
     /// A folder the system file manager couldn't show, until the user dismisses it.
@@ -244,6 +261,39 @@ impl ViewModel {
         self.history = None;
     }
 
+    /// Opens the drives screen and asks for the drives plugged in right now.
+    pub fn open_drives(&mut self) -> Vec<Outgoing> {
+        self.drives = Some(DrivesScreen::default());
+        self.reload_connected_drives()
+    }
+
+    /// Closes the drives screen.
+    pub fn close_drives(&mut self) {
+        self.drives = None;
+    }
+
+    /// Registers the drive being named, if it has a name.
+    pub fn register_drive(&mut self) -> Vec<Outgoing> {
+        let Some(screen) = self.drives.as_mut() else {
+            return Vec::new();
+        };
+        let Some(naming) = screen.naming.clone() else {
+            return Vec::new();
+        };
+        if naming.label.trim().is_empty() || screen.is_registering {
+            return Vec::new();
+        }
+        screen.is_registering = true;
+        screen.rejection = None;
+        vec![self.command(
+            Command::RegisterUsbDrive {
+                mount_path: naming.mount_path,
+                label: naming.label,
+            },
+            Pending::RegisterDrive,
+        )]
+    }
+
     /// Asks where the plan's backups are, to open the only one or list them.
     pub fn open_backup_folder(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
         vec![self.ask(
@@ -315,6 +365,12 @@ impl ViewModel {
                 }
                 Vec::new()
             }
+            (Some(Pending::ConnectedDrives), QueryResult::ConnectedDrives(drives)) => {
+                if let Some(screen) = self.drives.as_mut() {
+                    screen.show(drives);
+                }
+                Vec::new()
+            }
             (pending, QueryResult::Failed { reason }) => {
                 if let Some(Pending::HistoryPage { plan_id, .. }) = pending
                     && let Some(history) = self.history_mut(plan_id)
@@ -357,6 +413,15 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::RegisterDrive), result) => {
+                if let Some(screen) = self.drives.as_mut() {
+                    screen.is_registering = false;
+                    match result {
+                        Ok(_) => screen.naming = None,
+                        Err(rejected) => screen.rejection = Some(rejected.reason),
+                    }
+                }
+            }
             (Some(Pending::CreatePlan), Err(rejected)) => match self.wizard.as_mut() {
                 Some(wizard) => wizard.show_rejection(rejected.reason),
                 None => self.rejection = Some(rejected.reason),
@@ -374,10 +439,13 @@ impl ViewModel {
     fn apply(&mut self, event: Event) -> Vec<Outgoing> {
         match event {
             Event::ConfigurationChanged => {
-                return vec![self.ask(Query::ListPlans, Pending::ListPlans)];
+                let mut outgoing = vec![self.ask(Query::ListPlans, Pending::ListPlans)];
+                outgoing.extend(self.reload_connected_drives_if_shown());
+                return outgoing;
             }
             Event::RunStarted { plan_id, .. } => {
                 if let Some(card) = self.card_mut(plan_id) {
+                    card.ready_drive = None;
                     if card.run_state != RunState::Stopping {
                         card.run_state = RunState::Running;
                     }
@@ -413,8 +481,30 @@ impl ViewModel {
             }
             // The answer to the refused command already carries the reason.
             Event::RunRejected { .. } => {}
-            // Drives and ready plans aren't shown yet.
-            Event::PlanReady { .. } | Event::DriveDisconnected { .. } | Event::DrivesChanged => {}
+            Event::PlanReady {
+                plan_id,
+                device_id,
+                drive_label,
+            } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.ready_drive = Some(ReadyDrive {
+                        device_id,
+                        label: drive_label,
+                    });
+                }
+            }
+            Event::DriveDisconnected { device_id } => {
+                for card in &mut self.plans {
+                    if card
+                        .ready_drive
+                        .as_ref()
+                        .is_some_and(|ready| ready.device_id == device_id)
+                    {
+                        card.ready_drive = None;
+                    }
+                }
+            }
+            Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
         }
         Vec::new()
     }
@@ -452,6 +542,20 @@ impl ViewModel {
 
     fn card_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut PlanCard> {
         self.plans.iter_mut().find(|card| card.plan.id == plan_id)
+    }
+
+    fn reload_connected_drives_if_shown(&mut self) -> Vec<Outgoing> {
+        if self.drives.is_none() {
+            return Vec::new();
+        }
+        self.reload_connected_drives()
+    }
+
+    fn reload_connected_drives(&mut self) -> Vec<Outgoing> {
+        if let Some(screen) = self.drives.as_mut() {
+            screen.start_loading();
+        }
+        vec![self.ask(Query::ListConnectedDrives, Pending::ConnectedDrives)]
     }
 
     fn history_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut History> {

@@ -1,9 +1,13 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
-use api::views::{DestinationView, OutcomeView, PlanSettingsView, TriggerView, UsbTriggerModeView};
+use api::views::{
+    ConnectedDriveView, DestinationView, OutcomeView, PlanSettingsView, TriggerView, UsbDeviceView,
+    UsbTriggerModeView,
+};
 use test_case::test_case;
 use uuid::Uuid;
 
 use super::*;
+use crate::drives::DrivesScreen;
 
 fn plan_id(number: u128) -> BackupPlanId {
     BackupPlanId(Uuid::from_u128(number))
@@ -724,4 +728,219 @@ fn should_close_the_list_of_backup_folders() {
     view_model.close_backup_folders(plan_id(1));
 
     assert_eq!(listed_newest_snapshots(&view_model), None);
+}
+
+fn device_id(number: u128) -> DeviceId {
+    DeviceId(Uuid::from_u128(number))
+}
+
+fn ready_event(plan_number: u128, device_number: u128) -> Event {
+    Event::PlanReady {
+        plan_id: plan_id(plan_number),
+        device_id: device_id(device_number),
+        drive_label: "Blue stick".to_string(),
+    }
+}
+
+fn ready_drive(view_model: &ViewModel) -> Option<ReadyDrive> {
+    view_model.plans()[0].ready_drive.clone()
+}
+
+#[test]
+fn should_show_a_plan_ready_while_its_drive_is_plugged_in() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    event(&mut view_model, ready_event(1, 7));
+    assert_eq!(
+        ready_drive(&view_model),
+        Some(ReadyDrive {
+            device_id: device_id(7),
+            label: "Blue stick".to_string()
+        })
+    );
+
+    event(
+        &mut view_model,
+        Event::DriveDisconnected {
+            device_id: device_id(7),
+        },
+    );
+    assert_eq!(ready_drive(&view_model), None);
+}
+
+#[test]
+fn should_keep_a_plan_ready_when_another_drive_is_unplugged() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    event(&mut view_model, ready_event(1, 7));
+
+    event(
+        &mut view_model,
+        Event::DriveDisconnected {
+            device_id: device_id(8),
+        },
+    );
+
+    assert!(ready_drive(&view_model).is_some());
+}
+
+#[test]
+fn should_stop_showing_a_plan_ready_once_it_runs() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    event(&mut view_model, ready_event(1, 7));
+
+    event(
+        &mut view_model,
+        Event::RunStarted {
+            plan_id: plan_id(1),
+            destination: DestinationView::LocalFolder {
+                path: "/media/stick".into(),
+            },
+            is_resumed: false,
+        },
+    );
+
+    assert_eq!(ready_drive(&view_model), None);
+}
+
+fn stick(registered: Option<&str>) -> ConnectedDriveView {
+    ConnectedDriveView {
+        mount_path: "/media/stick".into(),
+        volume_label: "STICK".to_string(),
+        registered: registered.map(|label| UsbDeviceView {
+            id: device_id(7),
+            label: label.to_string(),
+        }),
+        capabilities: None,
+    }
+}
+
+/// A view model with the drives screen open, showing `drives`.
+fn showing_drives(drives: Vec<ConnectedDriveView>) -> ViewModel {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_drives();
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::ConnectedDrives(drives),
+    });
+    view_model
+}
+
+fn drives_screen(view_model: &mut ViewModel) -> &mut DrivesScreen {
+    view_model.drives.as_mut().unwrap()
+}
+
+#[test]
+fn should_ask_for_the_connected_drives_when_opening_the_drives_screen() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    let outgoing = view_model.open_drives();
+
+    assert_eq!(queries(&outgoing), vec![Query::ListConnectedDrives]);
+    assert!(view_model.drives.as_ref().unwrap().is_loading());
+}
+
+#[test]
+fn should_show_the_connected_drives() {
+    let view_model = showing_drives(vec![stick(None)]);
+
+    let screen = view_model.drives.as_ref().unwrap();
+    assert_eq!(screen.connected(), [stick(None)]);
+    assert!(!screen.is_loading());
+}
+
+#[test_case(None, "STICK" ; "the volume name for a new drive")]
+#[test_case(Some("Blue stick"), "Blue stick" ; "the given name for a registered drive")]
+fn should_suggest_a_name_when_naming_a_drive(registered: Option<&str>, expected: &str) {
+    let mut view_model = showing_drives(vec![stick(registered)]);
+
+    drives_screen(&mut view_model).start_naming("/media/stick".into());
+
+    let naming = drives_screen(&mut view_model).naming.clone().unwrap();
+    assert_eq!(naming.label, expected);
+}
+
+#[test]
+fn should_register_the_named_drive_and_close_the_name_field() {
+    let mut view_model = showing_drives(vec![stick(None)]);
+    drives_screen(&mut view_model).start_naming("/media/stick".into());
+    drives_screen(&mut view_model)
+        .naming
+        .as_mut()
+        .unwrap()
+        .label = "Blue stick".to_string();
+
+    let outgoing = view_model.register_drive();
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::RegisterUsbDrive { mount_path, label }, .. }]
+            if mount_path.as_path() == std::path::Path::new("/media/stick") && label == "Blue stick"
+    ));
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::UsbDriveRegistered(device_id(7))),
+    });
+
+    let screen = drives_screen(&mut view_model);
+    assert_eq!(screen.naming, None);
+    assert!(!screen.is_registering);
+}
+
+#[test]
+fn should_send_nothing_for_a_drive_without_a_name() {
+    let mut view_model = showing_drives(vec![stick(None)]);
+    drives_screen(&mut view_model).start_naming("/media/stick".into());
+    drives_screen(&mut view_model)
+        .naming
+        .as_mut()
+        .unwrap()
+        .label = "  ".to_string();
+
+    assert!(view_model.register_drive().is_empty());
+}
+
+#[test]
+fn should_show_why_a_drive_was_not_registered() {
+    let mut view_model = showing_drives(vec![stick(None)]);
+    drives_screen(&mut view_model).start_naming("/media/stick".into());
+    let outgoing = view_model.register_drive();
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::NameTaken {
+                name: "STICK".to_string(),
+            },
+        }),
+    });
+
+    let screen = drives_screen(&mut view_model);
+    assert!(
+        screen.naming.is_some(),
+        "the name can be changed and sent again"
+    );
+    assert_eq!(
+        screen.rejection,
+        Some(RejectionReason::NameTaken {
+            name: "STICK".to_string()
+        })
+    );
+}
+
+#[test_case(Event::DrivesChanged ; "a drive plugged in or out")]
+#[test_case(Event::ConfigurationChanged ; "a drive registered")]
+fn should_reload_the_connected_drives_while_the_drives_screen_is_open(change: Event) {
+    let mut view_model = showing_drives(vec![stick(None)]);
+
+    let outgoing = view_model.receive(Incoming::Event(change));
+
+    assert!(queries(&outgoing).contains(&Query::ListConnectedDrives));
+}
+
+#[test]
+fn should_not_ask_for_drives_while_the_drives_screen_is_closed() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    let outgoing = view_model.receive(Incoming::Event(Event::DrivesChanged));
+
+    assert!(outgoing.is_empty());
 }
