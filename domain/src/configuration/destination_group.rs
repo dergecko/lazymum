@@ -22,6 +22,13 @@ pub enum Destination {
     },
 }
 
+impl Destination {
+    /// Whether this destination is on the registered drive `device_id`.
+    pub fn is_on_drive(&self, device_id: DeviceId) -> bool {
+        matches!(self, Destination::UsbDrive { device_id: on, .. } if *on == device_id)
+    }
+}
+
 /// Places a plan backs up to, e.g. "NAS and USB stick".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DestinationGroup {
@@ -116,6 +123,13 @@ mod tests {
 
     fn device(number: u128) -> DeviceId {
         DeviceId::from_uuid(Uuid::from_u128(number))
+    }
+
+    #[test]
+    fn should_tell_whether_a_destination_is_on_a_drive() {
+        assert!(usb(1, Some("Backups")).is_on_drive(device(1)));
+        assert!(!usb(2, None).is_on_drive(device(1)));
+        assert!(!local_folder("/mnt/nas").is_on_drive(device(1)));
     }
 
     fn usb(number: u128, subfolder: Option<&str>) -> Destination {

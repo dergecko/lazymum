@@ -150,3 +150,28 @@ async fn should_find_a_drive_again_when_it_is_mounted_at_another_path() {
         &fixture.snapshot_file("/media/stick1", plan, second_snapshot, "/home/anna/a.txt"),
     ));
 }
+
+#[tokio::test]
+async fn should_back_up_only_to_the_drive_that_was_plugged_in() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    fixture.plug_in_drive(7, STICK);
+    let plan = StoredPlan::default()
+        .to(&["/mnt/nas"])
+        .also_to_drive(7, None)
+        .store(&fixture.ports)
+        .await
+        .id();
+
+    let records = fixture.run_only_to_drive(plan, 7).await;
+
+    assert_eq!(records.len(), 1);
+    assert!(records[0].destination().is_some_and(|destination| {
+        destination.is_on_drive(DeviceId::from_uuid(Uuid::from_u128(7)))
+    }));
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        Vec::<String>::new(),
+        "the NAS waits for its own turn"
+    );
+}

@@ -6,6 +6,7 @@ use domain::run::execution_record::RunTrigger;
 use super::Engine;
 use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 use crate::ports::Ports;
+use crate::use_cases::backup_run::RunScope;
 use crate::use_cases::configuration::ConfigurationError;
 
 impl<P: Ports> Engine<P> {
@@ -102,8 +103,12 @@ impl<P: Ports> Engine<P> {
                 self.accept_done(result)
             }
             Command::RunPlanNow { plan_id } => {
-                self.start_run(plan_id.into_domain(), RunTrigger::Manual)
-                    .await
+                self.start_run(
+                    plan_id.into_domain(),
+                    RunTrigger::Manual,
+                    RunScope::AllDestinations,
+                )
+                .await
             }
             Command::StopRun { plan_id } => self.stop_run(plan_id.into_domain()),
             Command::DiscardUnfinishedBackup { plan_id } => {

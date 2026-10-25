@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress};
+use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress, RunScope};
 use crate::ports::file_system::FileSystem;
 use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
@@ -98,10 +98,32 @@ impl Fixture {
         plan_id: BackupPlanId,
         stop: CancellationToken,
     ) -> (Vec<ExecutionRecord>, Vec<RunEvent>) {
+        self.run_in_scope(plan_id, RunScope::AllDestinations, stop)
+            .await
+    }
+
+    /// Runs the plan only on the destinations on the drive `device_id`.
+    async fn run_only_to_drive(
+        &self,
+        plan_id: BackupPlanId,
+        device_id: u128,
+    ) -> Vec<ExecutionRecord> {
+        let scope = RunScope::OnlyDrive(DeviceId::from_uuid(Uuid::from_u128(device_id)));
+        self.run_in_scope(plan_id, scope, CancellationToken::new())
+            .await
+            .0
+    }
+
+    async fn run_in_scope(
+        &self,
+        plan_id: BackupPlanId,
+        scope: RunScope,
+        stop: CancellationToken,
+    ) -> (Vec<ExecutionRecord>, Vec<RunEvent>) {
         let (event_sender, mut event_receiver) = mpsc::unbounded_channel();
         let records = self
             .backup_run
-            .run(plan_id, RunTrigger::Manual, event_sender, stop)
+            .run(plan_id, RunTrigger::Manual, scope, event_sender, stop)
             .await
             .unwrap();
         let mut events = Vec::new();

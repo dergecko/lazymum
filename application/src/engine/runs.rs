@@ -15,7 +15,7 @@ use super::Request;
 use super::conversion::{IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::use_cases::backup_run::{BackupRun, RunEvent};
+use crate::use_cases::backup_run::{BackupRun, RunEvent, RunScope};
 use crate::use_cases::{EntityKind, find_existing};
 
 /// Shortest time between two progress events of a destination, so the user interface isn't flooded.
@@ -27,6 +27,7 @@ impl<P: Ports> Engine<P> {
         &mut self,
         plan_id: BackupPlanId,
         trigger: RunTrigger,
+        scope: RunScope,
     ) -> Result<CommandAccepted, RejectionReason> {
         if self.running_plans.contains_key(&plan_id) {
             self.publish(Event::RunRejected {
@@ -47,13 +48,15 @@ impl<P: Ports> Engine<P> {
             events: self.events.clone(),
             requests: self.requests.clone(),
         };
-        tokio::spawn(run.execute(plan_id, trigger, stop));
+        tokio::spawn(run.execute(plan_id, trigger, scope, stop));
         Ok(CommandAccepted::Done)
     }
 
     /// Starts a plan whose schedule is due. A plan that is already running gets a skipped run in its history.
     pub(super) async fn start_scheduled_run(&mut self, plan_id: BackupPlanId) {
-        let result = self.start_run(plan_id, RunTrigger::Schedule).await;
+        let result = self
+            .start_run(plan_id, RunTrigger::Schedule, RunScope::AllDestinations)
+            .await;
         if result != Err(RejectionReason::AlreadyRunning) {
             return;
         }
@@ -99,12 +102,21 @@ struct BackgroundRun<P: Ports> {
 }
 
 impl<P: Ports> BackgroundRun<P> {
-    async fn execute(self, plan_id: BackupPlanId, trigger: RunTrigger, stop: CancellationToken) {
+    async fn execute(
+        self,
+        plan_id: BackupPlanId,
+        trigger: RunTrigger,
+        scope: RunScope,
+        stop: CancellationToken,
+    ) {
         let (run_events, received_run_events) = mpsc::unbounded_channel();
         let backup_run = Arc::clone(&self.backup_run);
         // Its own task, so a panicking run still releases the plan below.
-        let run =
-            tokio::spawn(async move { backup_run.run(plan_id, trigger, run_events, stop).await });
+        let run = tokio::spawn(async move {
+            backup_run
+                .run(plan_id, trigger, scope, run_events, stop)
+                .await
+        });
         self.forward(plan_id, received_run_events).await;
         // Errors already ended up in the history or happened before anything started.
         let _ = run.await;

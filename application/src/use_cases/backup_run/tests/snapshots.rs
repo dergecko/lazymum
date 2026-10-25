@@ -281,6 +281,7 @@ async fn should_refuse_to_run_an_unknown_plan() {
         .run(
             BackupPlanId::from_uuid(Uuid::from_u128(999)),
             RunTrigger::Manual,
+            RunScope::AllDestinations,
             mpsc::unbounded_channel().0,
             CancellationToken::new(),
         )

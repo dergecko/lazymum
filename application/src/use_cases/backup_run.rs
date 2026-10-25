@@ -11,7 +11,7 @@ use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::ids::{BackupPlanId, DeviceId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
 };
@@ -55,6 +55,15 @@ pub struct RunProgress {
     pub destination: Destination,
     /// How far the snapshot on this destination is.
     pub progress: Progress,
+}
+
+/// Which of a plan's destinations a run writes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunScope {
+    /// Every destination, e.g. for "Backup Now" and schedules.
+    AllDestinations,
+    /// Only the destinations on this drive, because it was just plugged in.
+    OnlyDrive(DeviceId),
 }
 
 /// A plan's newest finished snapshot on one destination, for opening it in a file manager.
@@ -106,6 +115,7 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
         trigger: RunTrigger,
+        scope: RunScope,
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
@@ -115,6 +125,11 @@ impl<P: Ports> BackupRun<P> {
         for destination in destination_group.destinations() {
             if stop.is_cancelled() {
                 break;
+            }
+            if let RunScope::OnlyDrive(device_id) = scope
+                && !destination.is_on_drive(device_id)
+            {
+                continue;
             }
             let target = Target {
                 plan: &plan,
