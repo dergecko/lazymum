@@ -3,6 +3,7 @@
 pub mod backup_run;
 pub mod configuration;
 pub mod interrupted_runs;
+pub mod scheduled_runs;
 
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 
