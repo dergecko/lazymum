@@ -131,14 +131,11 @@ pub(in crate::sqlite) struct PlanDocument {
     schedule: Option<ScheduleDocument>,
     versions_to_keep: u8,
     is_enabled: bool,
-    /// Missing in plans stored before the mode moved from the drive to the plan.
-    #[serde(default)]
     usb_trigger_mode: UsbTriggerModeDocument,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
 enum UsbTriggerModeDocument {
-    #[default]
     StartAtOnce,
     AskFirst,
 }

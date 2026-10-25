@@ -305,28 +305,4 @@ mod tests {
             "{result:?}"
         );
     }
-
-    #[tokio::test]
-    async fn should_start_at_once_for_plans_stored_without_a_usb_trigger_mode() {
-        let database = database().await;
-        let id = Uuid::from_u128(1);
-        let document = format!(
-            r#"{{"id":"{id}","name":"Daily","source_group_id":"{source}","destination_group_id":"{destination}","schedule":null,"versions_to_keep":3,"is_enabled":true}}"#,
-            source = Uuid::from_u128(10),
-            destination = Uuid::from_u128(20),
-        );
-        sqlx::query("INSERT INTO plans (id, document) VALUES (?, ?)")
-            .bind(id.to_string())
-            .bind(document)
-            .execute(&database.pool)
-            .await
-            .unwrap();
-
-        let plan = Repository::<BackupPlan>::find(&database, BackupPlanId::from_uuid(id))
-            .await
-            .unwrap()
-            .unwrap();
-
-        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::StartAtOnce);
-    }
 }
