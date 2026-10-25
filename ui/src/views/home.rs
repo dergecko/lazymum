@@ -17,6 +17,9 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
         if ui.button("+ New backup plan").clicked() {
             actions.push(UserAction::OpenWizard);
         }
+        if ui.button("Drives").clicked() {
+            actions.push(UserAction::OpenDrives);
+        }
     });
     let problem = view_model
         .rejection
@@ -62,6 +65,12 @@ fn show_card(ui: &mut egui::Ui, card: &PlanCard, now: Timestamp, actions: &mut V
         None => {
             ui.label("Not backed up yet");
         }
+    }
+    if let Some(ready_drive) = &card.ready_drive {
+        ui.colored_label(
+            ui.visuals().hyperlink_color,
+            format!("{} connected, ready", ready_drive.label),
+        );
     }
     if let Some(next_run_at) = card.plan.next_scheduled_run_at
         && next_run_at > now

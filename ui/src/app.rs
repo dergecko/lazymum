@@ -89,6 +89,12 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
+            UserAction::OpenDrives => self.view_model.open_drives(),
+            UserAction::CloseDrives => {
+                self.view_model.close_drives();
+                Vec::new()
+            }
+            UserAction::RegisterDrive => self.view_model.register_drive(),
             UserAction::OpenBackupFolder(plan_id) => self.view_model.open_backup_folder(plan_id),
             UserAction::CloseBackupFolders(plan_id) => {
                 self.view_model.close_backup_folders(plan_id);
@@ -126,6 +132,8 @@ impl eframe::App for LazymumApp {
                 } else if let Some(history) = &view_model.history {
                     let rejection = view_model.rejection.as_ref();
                     views::history::show(ui, history, rejection, Timestamp::now())
+                } else if let Some(drives) = view_model.drives.as_mut() {
+                    views::drives::show(ui, drives)
                 } else {
                     views::home::show(ui, view_model, Timestamp::now())
                 }

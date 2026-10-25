@@ -1,5 +1,6 @@
 //! The screens. They only read the view model and report what the user did.
 
+pub(crate) mod drives;
 pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod wizard;
@@ -37,6 +38,12 @@ pub(crate) enum UserAction {
     CloseBackupFolders(BackupPlanId),
     /// Chose a backup folder from the list.
     OpenFolder(PathBuf),
+    /// Opened the drives screen.
+    OpenDrives,
+    /// Left the drives screen.
+    CloseDrives,
+    /// Saved the name of the drive being named.
+    RegisterDrive,
 }
 
 /// Which wizard list a picked folder goes into.
