@@ -75,10 +75,10 @@ impl LazymumApp {
         };
         let kind = *kind;
         self.folder_dialog = None;
-        if let (Some(folder), Some(wizard)) = (picked, self.view_model.wizard.as_mut()) {
+        if let (Some(folder), Some(form)) = (picked, self.view_model.open_form_mut()) {
             match kind {
-                FolderKind::SourceFolder => wizard.add_source_folder(folder),
-                FolderKind::Destination => wizard.add_destination(folder),
+                FolderKind::SourceFolder => form.add_source_folder(folder),
+                FolderKind::Destination => form.add_destination(folder),
             }
         }
     }
@@ -98,6 +98,12 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::CreatePlan => self.view_model.create_plan(),
+            UserAction::OpenEditor(plan_id) => self.view_model.open_editor(plan_id),
+            UserAction::CloseEditor => {
+                self.view_model.close_editor();
+                Vec::new()
+            }
+            UserAction::SaveEdit => self.view_model.save_edit(),
             UserAction::OpenHistory(plan_id) => self.view_model.open_history(plan_id),
             UserAction::CloseHistory => {
                 self.view_model.close_history();
@@ -185,6 +191,10 @@ fn show_page(ui: &mut egui::Ui, view_model: &mut ViewModel) -> Vec<UserAction> {
     if let Some(wizard) = view_model.wizard.as_mut() {
         page(ui, WIZARD_WIDTH, |ui| {
             views::wizard::show(ui, wizard, localization)
+        })
+    } else if let Some(editor) = view_model.editor.as_mut() {
+        page(ui, WIZARD_WIDTH, |ui| {
+            views::plan_editor::show(ui, editor, localization)
         })
     } else if let Some(history) = &view_model.history {
         let rejection = view_model.rejection.as_ref();

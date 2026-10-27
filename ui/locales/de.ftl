@@ -167,6 +167,8 @@ plan-stop = Anhalten
 plan-stopping = Hält an…
 plan-start-over = Neu beginnen
 plan-history = Verlauf
+plan-edit = Bearbeiten
+plan-edit-while-running = Eine laufende Sicherung kann nicht geändert werden. Erst anhalten oder abwarten, bis sie fertig ist.
 plan-open-backup-folder = Sicherungsordner öffnen
 plan-keeps = { $count ->
     [one] Behält nur die letzte Sicherung. Ältere werden automatisch gelöscht.
@@ -260,6 +262,16 @@ weekday-thursday = Do
 weekday-friday = Fr
 weekday-saturday = Sa
 weekday-sunday = So
+
+## Plan bearbeiten
+
+editor-heading = { $plan } bearbeiten
+editor-explanation = Änderungen gelten ab der nächsten Sicherung.
+editor-shared = Das ändert auch { $plans }, die dieselben Ordner oder Sicherungsorte verwenden.
+editor-loading = Wird geladen…
+editor-removed-destinations = Ein entfernter Ort behält die Sicherungen, die schon darauf sind. lazymum löscht dort keine alten mehr.
+editor-save = Änderungen speichern
+editor-saving = Wird gespeichert…
 
 ## Sprache
 

@@ -4,6 +4,7 @@ pub(crate) mod drives;
 pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod language;
+pub(crate) mod plan_editor;
 pub(crate) mod settings;
 pub(crate) mod sidebar;
 pub(crate) mod tiles;
@@ -33,6 +34,12 @@ pub(crate) enum UserAction {
     CreatePlan,
     /// Asked for the folder dialog to add a folder to the wizard.
     PickFolder(FolderKind),
+    /// Opened the page changing the plan.
+    OpenEditor(BackupPlanId),
+    /// Left the editor without saving.
+    CloseEditor,
+    /// Saved the changed plan.
+    SaveEdit,
     /// Opened the plan's history.
     OpenHistory(BackupPlanId),
     /// Left the history.

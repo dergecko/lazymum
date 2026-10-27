@@ -88,6 +88,12 @@ impl<P: Ports> Engine<P> {
                     .await;
                 self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
             }
+            Command::EditPlanWithGroups { id, plan } => {
+                let result = configuration
+                    .edit_plan_with_groups(id.into_domain(), plan.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
             Command::UpdatePlan { id, settings } => {
                 let result = configuration
                     .update_plan(id.into_domain(), settings.try_into_domain()?)

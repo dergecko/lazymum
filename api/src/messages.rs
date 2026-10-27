@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
 use crate::views::{
     ConnectedDriveView, DestinationGroupView, DestinationView, FileProblemView, HistoryEntryView,
-    NewPlanView, NewestSnapshotView, PlanSettingsView, PlanView, PreferencesView, ProgressView,
-    SourceGroupView, UsbDeviceView,
+    NewestSnapshotView, PlanSettingsView, PlanView, PlanWithGroupsView, PreferencesView,
+    ProgressView, SourceGroupView, UsbDeviceView,
 };
 
 /// A change the user asks for.
@@ -64,7 +64,14 @@ pub enum Command {
     /// Creates a plan with its own new source and destination group, or nothing when anything fails.
     CreatePlanWithNewGroups {
         /// What the wizard collected.
-        new_plan: NewPlanView,
+        new_plan: PlanWithGroupsView,
+    },
+    /// Changes a plan with its source and destination group, or nothing when anything fails.
+    EditPlanWithGroups {
+        /// The plan to change.
+        id: BackupPlanId,
+        /// Everything the user chose, replacing the plan's settings, folders and destinations.
+        plan: PlanWithGroupsView,
     },
     /// Replaces a plan's settings.
     UpdatePlan {
@@ -454,8 +461,24 @@ mod tests {
             ],
         });
         assert_round_trips(Command::StopRun { plan_id: plan_id() });
+        assert_round_trips(Command::EditPlanWithGroups {
+            id: plan_id(),
+            plan: PlanWithGroupsView {
+                name: "Photos".to_string(),
+                source_folders: vec![PathBuf::from("/home/anna/photos")],
+                destinations: vec![DestinationView::UsbDrive {
+                    device_id: DeviceId(Uuid::from_u128(4)),
+                    subfolder: Some("Backups".to_string()),
+                }],
+                schedule: None,
+                versions_to_keep: 2,
+                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                source_group_suffix: " (folders)".to_string(),
+                destination_group_suffix: " (destinations)".to_string(),
+            },
+        });
         assert_round_trips(Command::CreatePlanWithNewGroups {
-            new_plan: NewPlanView {
+            new_plan: PlanWithGroupsView {
                 name: "Photos".to_string(),
                 source_folders: vec![PathBuf::from("/home/anna/photos")],
                 destinations: vec![DestinationView::LocalFolder {

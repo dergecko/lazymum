@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationView, NewPlanView, ScheduleView, TimeOfDayView, UsbDeviceView, UsbTriggerModeView,
-    WeekdayView,
+    DestinationView, PlanSettingsView, PlanWithGroupsView, ScheduleView, TimeOfDayView,
+    UsbDeviceView, UsbTriggerModeView, WeekdayView,
 };
 
 use crate::localization::Localization;
@@ -175,9 +175,92 @@ impl Wizard {
             .collect()
     }
 
+    /// The form filled with a plan's settings, folders and destinations, to change them.
+    ///
+    /// Drives are named after `registered_drives`, a drive no longer registered after its kind.
+    pub fn from_plan(
+        settings: &PlanSettingsView,
+        source_folders: &[PathBuf],
+        destinations: &[DestinationView],
+        registered_drives: Vec<UsbDeviceView>,
+        localization: &Localization,
+    ) -> Self {
+        let mut wizard = Self {
+            step: WizardStep::Summary,
+            source_folders: source_folders.to_vec(),
+            versions_to_keep: settings.versions_to_keep,
+            usb_trigger_mode: settings.usb_trigger_mode,
+            typed_name: Some(settings.name.clone()),
+            ..Self::default()
+        };
+        for destination in destinations {
+            match destination {
+                DestinationView::LocalFolder { path } => wizard.destinations.push(path.clone()),
+                DestinationView::UsbDrive {
+                    device_id,
+                    subfolder,
+                } => {
+                    let drive = registered_drives
+                        .iter()
+                        .find(|drive| drive.id == *device_id)
+                        .cloned()
+                        .unwrap_or_else(|| UsbDeviceView {
+                            id: *device_id,
+                            label: localization.text("destination-usb-drive"),
+                        });
+                    wizard.drives.push(ChosenDrive {
+                        drive,
+                        subfolder: subfolder.clone().unwrap_or_default(),
+                    });
+                }
+            }
+        }
+        match &settings.schedule {
+            None => wizard.schedule_choice = ScheduleChoice::Manual,
+            Some(ScheduleView::Daily { time_of_day }) => {
+                wizard.schedule_choice = ScheduleChoice::Daily;
+                wizard.time_of_day = *time_of_day;
+            }
+            Some(ScheduleView::Weekly {
+                weekdays,
+                time_of_day,
+            }) => {
+                wizard.schedule_choice = ScheduleChoice::Weekly;
+                wizard.weekdays = weekdays.clone();
+                wizard.time_of_day = *time_of_day;
+            }
+            Some(ScheduleView::EveryNumberOfHours { hours }) => {
+                wizard.schedule_choice = ScheduleChoice::EveryNumberOfHours;
+                wizard.hours = *hours;
+            }
+        }
+        wizard.available_drives = registered_drives;
+        wizard
+    }
+
     /// Whether the current step is complete enough to go on.
     pub fn can_go_next(&self) -> bool {
         match self.step {
+            WizardStep::Summary => self.is_step_complete(WizardStep::Summary) && !self.is_creating,
+            step => self.is_step_complete(step),
+        }
+    }
+
+    /// Whether every part is complete, as the one-page form needs it.
+    pub fn is_complete(&self) -> bool {
+        [
+            WizardStep::SourceFolders,
+            WizardStep::Destinations,
+            WizardStep::Schedule,
+            WizardStep::VersionsToKeep,
+            WizardStep::Summary,
+        ]
+        .into_iter()
+        .all(|step| self.is_step_complete(step))
+    }
+
+    fn is_step_complete(&self, step: WizardStep) -> bool {
+        match step {
             WizardStep::SourceFolders => !self.source_folders.is_empty(),
             WizardStep::Destinations => !self.destinations.is_empty() || !self.drives.is_empty(),
             WizardStep::Schedule => match self.schedule_choice {
@@ -188,7 +271,7 @@ impl Wizard {
             WizardStep::VersionsToKeep => {
                 (1..=MAXIMUM_VERSIONS_TO_KEEP).contains(&self.versions_to_keep)
             }
-            WizardStep::Summary => self.has_name() && !self.is_creating,
+            WizardStep::Summary => self.has_name(),
         }
     }
 
@@ -223,7 +306,7 @@ impl Wizard {
     }
 
     /// What the wizard collected, as the engine command expects it.
-    pub fn new_plan(&self, localization: &Localization) -> NewPlanView {
+    pub fn new_plan(&self, localization: &Localization) -> PlanWithGroupsView {
         let schedule = match self.schedule_choice {
             ScheduleChoice::Manual => None,
             ScheduleChoice::Daily => Some(ScheduleView::Daily {
@@ -237,7 +320,7 @@ impl Wizard {
                 Some(ScheduleView::EveryNumberOfHours { hours: self.hours })
             }
         };
-        NewPlanView {
+        PlanWithGroupsView {
             name: self.name(localization).trim().to_string(),
             source_folders: self.source_folders.clone(),
             destinations: self

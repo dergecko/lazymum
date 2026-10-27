@@ -10,7 +10,7 @@ use super::tiles::{self, CARD_SPACING};
 use crate::localization::Localization;
 use crate::text::{self, Describe, day_and_time, describe_schedule, moment, remaining};
 use crate::theme;
-use crate::view_model::{PlanButton, PlanCard, PlanStatus, ViewModel};
+use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
 
 /// The colour of a plan's state and of its latest result.
@@ -179,6 +179,15 @@ fn show_card(
     );
     ui.separator();
     ui.horizontal_wrapped(|ui| {
+        let edit = ui
+            .add_enabled(
+                card.run_state == RunState::Idle,
+                theme::quiet_button(format!("✏  {}", localization.text("plan-edit"))),
+            )
+            .on_disabled_hover_text(localization.text("plan-edit-while-running"));
+        if edit.clicked() {
+            actions.push(UserAction::OpenEditor(plan_id));
+        }
         if ui
             .add(theme::quiet_button(format!(
                 "🗐  {}",

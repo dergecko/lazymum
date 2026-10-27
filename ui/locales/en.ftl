@@ -168,6 +168,8 @@ plan-stop = Stop
 plan-stopping = Stopping…
 plan-start-over = Start over
 plan-history = History
+plan-edit = Edit
+plan-edit-while-running = A running backup can't be changed. Stop it or wait until it's finished.
 plan-open-backup-folder = Open backup folder
 plan-keeps = { $count ->
     [one] Keeps only the latest backup. Older ones are deleted automatically.
@@ -261,6 +263,16 @@ weekday-thursday = Th
 weekday-friday = Fr
 weekday-saturday = Sa
 weekday-sunday = Su
+
+## Editing a plan
+
+editor-heading = Edit { $plan }
+editor-explanation = Changes apply from the next backup.
+editor-shared = This also changes { $plans }, which use the same folders or backup places.
+editor-loading = Loading…
+editor-removed-destinations = A place you remove keeps the backups already on it. lazymum no longer deletes old ones there.
+editor-save = Save changes
+editor-saving = Saving…
 
 ## Language
 

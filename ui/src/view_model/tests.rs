@@ -1,7 +1,8 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
 use api::views::{
-    ConnectedDriveView, DestinationView, LanguageView, OutcomeView, PlanSettingsView,
-    PreferencesView, TriggerView, UsbDeviceView, UsbTriggerModeView,
+    ConnectedDriveView, DestinationGroupView, DestinationView, LanguageView, OutcomeView,
+    PlanSettingsView, PreferencesView, SourceGroupView, TriggerView, UsbDeviceView,
+    UsbTriggerModeView,
 };
 use test_case::test_case;
 use uuid::Uuid;
@@ -1188,6 +1189,7 @@ fn should_show_only_the_chosen_section(section: Section) {
     view_model.open_wizard();
     view_model.open_history(plan_id(1));
     view_model.open_drives();
+    view_model.open_editor(plan_id(1));
     view_model.is_settings_open = true;
 
     view_model.show_section(section);
@@ -1195,6 +1197,7 @@ fn should_show_only_the_chosen_section(section: Section) {
     assert_eq!(view_model.section(), section);
     assert!(view_model.wizard.is_none());
     assert!(view_model.history.is_none());
+    assert!(view_model.editor.is_none());
 }
 
 #[test]
@@ -1238,4 +1241,198 @@ fn should_sum_up_how_all_plans_are_doing(
     let view_model = showing(plans);
 
     assert_eq!(view_model.overall_status(), expected);
+}
+
+fn source_group(number: u128, folders: &[&str]) -> SourceGroupView {
+    SourceGroupView {
+        id: SourceGroupId(Uuid::from_u128(number)),
+        name: format!("Group {number}"),
+        source_folders: folders.iter().map(PathBuf::from).collect(),
+    }
+}
+
+fn destination_group(number: u128, destinations: Vec<DestinationView>) -> DestinationGroupView {
+    DestinationGroupView {
+        id: DestinationGroupId(Uuid::from_u128(number)),
+        name: format!("Group {number}"),
+        destinations,
+    }
+}
+
+fn blue_stick() -> UsbDeviceView {
+    UsbDeviceView {
+        id: device_id(7),
+        label: "Blue stick".to_string(),
+    }
+}
+
+/// Answers the editor's questions about the plan of `plan()`, with a folder, the NAS and the blue stick.
+fn answer_editor(view_model: &mut ViewModel, outgoing: &[Outgoing]) {
+    let answers = [
+        (
+            Query::ListSourceGroups,
+            QueryResult::SourceGroups(vec![
+                source_group(101, &["/home/bob"]),
+                source_group(100, &["/home/anna/Pictures"]),
+            ]),
+        ),
+        (
+            Query::ListDestinationGroups,
+            QueryResult::DestinationGroups(vec![destination_group(
+                200,
+                vec![
+                    DestinationView::LocalFolder {
+                        path: "/mnt/nas".into(),
+                    },
+                    DestinationView::UsbDrive {
+                        device_id: device_id(7),
+                        subfolder: None,
+                    },
+                ],
+            )]),
+        ),
+        (
+            Query::ListRegisteredDrives,
+            QueryResult::RegisteredDrives(vec![blue_stick()]),
+        ),
+    ];
+    for (query, result) in answers {
+        view_model.receive(Incoming::QueryAnswered {
+            request_id: request_for(outgoing, &query),
+            result,
+        });
+    }
+}
+
+fn view_model_editing_photos() -> ViewModel {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.open_editor(plan_id(1));
+    answer_editor(&mut view_model, &outgoing);
+    view_model
+}
+
+#[test]
+fn should_ask_for_the_folders_destinations_and_drives_when_opening_the_editor() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    let outgoing = view_model.open_editor(plan_id(1));
+
+    assert_eq!(
+        queries(&outgoing),
+        vec![
+            Query::ListSourceGroups,
+            Query::ListDestinationGroups,
+            Query::ListRegisteredDrives
+        ]
+    );
+    let editor = view_model.editor.as_ref().unwrap();
+    assert_eq!(editor.plan_name, "Photos");
+    assert!(editor.form.is_none(), "the form waits for the answers");
+    assert_eq!(view_model.section(), Section::Plans);
+}
+
+#[test]
+fn should_fill_the_editor_with_the_plan_once_everything_arrived() {
+    let view_model = view_model_editing_photos();
+
+    let form = view_model.editor.as_ref().unwrap().form.as_ref().unwrap();
+    assert_eq!(form.name(&view_model.localization), "Photos");
+    assert_eq!(
+        form.source_folders,
+        vec![PathBuf::from("/home/anna/Pictures")]
+    );
+    assert_eq!(form.destinations, vec![PathBuf::from("/mnt/nas")]);
+    assert_eq!(form.drives[0].drive, blue_stick());
+}
+
+#[test]
+fn should_not_open_the_editor_while_the_plan_runs() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    view_model.press_plan_button(plan_id(1));
+
+    let outgoing = view_model.open_editor(plan_id(1));
+
+    assert!(outgoing.is_empty());
+    assert!(view_model.editor.is_none());
+}
+
+#[test]
+fn should_send_the_edited_plan_and_close_the_editor_once_accepted() {
+    let mut view_model = view_model_editing_photos();
+    let form = view_model.editor.as_mut().unwrap().form.as_mut().unwrap();
+    form.add_source_folder("/home/anna/Videos".into());
+
+    let outgoing = view_model.save_edit();
+
+    match outgoing.as_slice() {
+        [
+            Outgoing::Command {
+                command: Command::EditPlanWithGroups { id, plan },
+                ..
+            },
+        ] => {
+            assert_eq!(*id, plan_id(1));
+            assert_eq!(
+                plan.source_folders,
+                vec![
+                    PathBuf::from("/home/anna/Pictures"),
+                    PathBuf::from("/home/anna/Videos")
+                ]
+            );
+        }
+        other => panic!("expected the edited plan, got {other:?}"),
+    }
+    assert!(view_model.editor.as_ref().unwrap().is_saving);
+    assert!(view_model.save_edit().is_empty(), "sent only once");
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::Done),
+    });
+
+    assert!(view_model.editor.is_none());
+}
+
+#[test]
+fn should_show_why_an_edit_was_refused_in_the_editor() {
+    let mut view_model = view_model_editing_photos();
+    let outgoing = view_model.save_edit();
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::NameTaken {
+                name: "Photos".to_string(),
+            },
+        }),
+    });
+
+    let editor = view_model.editor.as_ref().unwrap();
+    assert!(!editor.is_saving);
+    assert_eq!(
+        editor.form.as_ref().unwrap().rejection,
+        Some(RejectionReason::NameTaken {
+            name: "Photos".to_string()
+        })
+    );
+    assert!(view_model.rejection.is_none(), "shown in the editor");
+}
+
+#[test]
+fn should_name_the_other_plans_sharing_a_list_with_the_edited_plan() {
+    let mut own_groups = plan(3, "Videos");
+    own_groups.settings.source_group_id = SourceGroupId(Uuid::from_u128(103));
+    own_groups.settings.destination_group_id = DestinationGroupId(Uuid::from_u128(203));
+    let mut view_model = showing(vec![
+        (plan(1, "Photos"), None),
+        (plan(2, "Music"), None),
+        (own_groups, None),
+    ]);
+
+    view_model.open_editor(plan_id(1));
+    let shared_with = view_model.editor.as_ref().unwrap().shared_with.clone();
+    view_model.open_editor(plan_id(3));
+
+    assert_eq!(shared_with, vec!["Music".to_string()]);
+    assert!(view_model.editor.as_ref().unwrap().shared_with.is_empty());
 }

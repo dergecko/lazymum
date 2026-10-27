@@ -117,9 +117,9 @@ pub enum UsbTriggerModeView {
     AskFirst,
 }
 
-/// Everything the new-plan wizard collects. The engine creates the plan's groups with it.
+/// Everything the user chooses for a plan together with its folders and destinations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NewPlanView {
+pub struct PlanWithGroupsView {
     /// The plan's name.
     pub name: String,
     /// The folders to back up.

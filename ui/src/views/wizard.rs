@@ -64,52 +64,13 @@ pub(crate) fn show(
 
         match wizard.step {
             WizardStep::SourceFolders => {
-                folder_list(ui, &mut wizard.source_folders, "🗀", theme::ACCENT);
-                if ui.button(localization.text("wizard-add-folder")).clicked() {
-                    actions.push(UserAction::PickFolder(FolderKind::SourceFolder));
-                }
+                actions.extend(source_folders_section(ui, wizard, localization));
             }
             WizardStep::Destinations => {
-                folder_list(ui, &mut wizard.destinations, "🗀", theme::SUCCESS);
-                drive_list(ui, wizard, localization);
-                ui.horizontal(|ui| {
-                    if ui.button(localization.text("wizard-add-folder")).clicked() {
-                        actions.push(UserAction::PickFolder(FolderKind::Destination));
-                    }
-                    let drives_to_add = wizard.drives_to_add();
-                    ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
-                        ui.menu_button(localization.text("wizard-add-drive"), |ui| {
-                            for drive in drives_to_add {
-                                if ui.button(&drive.label).clicked() {
-                                    wizard.add_drive(drive);
-                                    ui.close();
-                                }
-                            }
-                        });
-                    });
-                });
+                actions.extend(destinations_section(ui, wizard, localization));
             }
             WizardStep::Schedule => schedule(ui, wizard, localization),
-            WizardStep::VersionsToKeep => {
-                ui.horizontal(|ui| {
-                    ui.label(localization.text("wizard-keep-the-last"));
-                    ui.add(
-                        DragValue::new(&mut wizard.versions_to_keep)
-                            .range(1..=MAXIMUM_VERSIONS_TO_KEEP),
-                    );
-                    ui.label(localization.text("wizard-backups"));
-                });
-                ui.add_space(4.0);
-                theme::notice(ui, "ℹ", theme::ACCENT_TEXT, theme::ACCENT_TINT, |ui| {
-                    ui.label(localization.text_with(
-                        "wizard-versions-example",
-                        &[
-                            ("count", wizard.versions_to_keep.into()),
-                            ("next", (u32::from(wizard.versions_to_keep) + 1).into()),
-                        ],
-                    ));
-                });
-            }
+            WizardStep::VersionsToKeep => versions_section(ui, wizard, localization),
             WizardStep::Summary => summary(ui, wizard, localization),
         }
 
@@ -161,6 +122,80 @@ pub(crate) fn show(
         });
     });
     actions
+}
+
+/// The folders to back up, with a button asking for another one.
+pub(super) fn source_folders_section(
+    ui: &mut egui::Ui,
+    form: &mut Wizard,
+    localization: &Localization,
+) -> Option<UserAction> {
+    folder_list(ui, &mut form.source_folders, "🗀", theme::ACCENT);
+    ui.button(localization.text("wizard-add-folder"))
+        .clicked()
+        .then_some(UserAction::PickFolder(FolderKind::SourceFolder))
+}
+
+/// The folders and drives to back up to, with buttons adding more.
+pub(super) fn destinations_section(
+    ui: &mut egui::Ui,
+    form: &mut Wizard,
+    localization: &Localization,
+) -> Option<UserAction> {
+    folder_list(ui, &mut form.destinations, "🗀", theme::SUCCESS);
+    drive_list(ui, form, localization);
+    ui.horizontal(|ui| {
+        let asks_for_folder = ui.button(localization.text("wizard-add-folder")).clicked();
+        let drives_to_add = form.drives_to_add();
+        ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
+            ui.menu_button(localization.text("wizard-add-drive"), |ui| {
+                for drive in drives_to_add {
+                    if ui.button(&drive.label).clicked() {
+                        form.add_drive(drive);
+                        ui.close();
+                    }
+                }
+            });
+        });
+        asks_for_folder.then_some(UserAction::PickFolder(FolderKind::Destination))
+    })
+    .inner
+}
+
+/// How many backups are kept, with an example of what that means.
+pub(super) fn versions_section(ui: &mut egui::Ui, form: &mut Wizard, localization: &Localization) {
+    ui.horizontal(|ui| {
+        ui.label(localization.text("wizard-keep-the-last"));
+        ui.add(DragValue::new(&mut form.versions_to_keep).range(1..=MAXIMUM_VERSIONS_TO_KEEP));
+        ui.label(localization.text("wizard-backups"));
+    });
+    ui.add_space(4.0);
+    theme::notice(ui, "ℹ", theme::ACCENT_TEXT, theme::ACCENT_TINT, |ui| {
+        ui.label(localization.text_with(
+            "wizard-versions-example",
+            &[
+                ("count", form.versions_to_keep.into()),
+                ("next", (u32::from(form.versions_to_keep) + 1).into()),
+            ],
+        ));
+    });
+}
+
+/// The plan's name in a large field.
+pub(super) fn name_field(ui: &mut egui::Ui, form: &mut Wizard, localization: &Localization) {
+    let mut name = form.name(localization);
+    ui.label(RichText::new(localization.text("wizard-name")).strong());
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut name)
+                .font(egui::FontId::proportional(18.0))
+                .margin(Margin::symmetric(12, 10))
+                .desired_width(f32::INFINITY),
+        )
+        .changed()
+    {
+        form.set_name(name);
+    }
 }
 
 /// A bar of one segment per step, green up to the current one.
@@ -256,7 +291,7 @@ fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localizatio
     }
 }
 
-fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
+pub(super) fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
     if !wizard.drives.is_empty() {
         theme::notice(ui, "🔌", theme::SUCCESS_TEXT, theme::SUCCESS_TINT, |ui| {
             ui.label(RichText::new(localization.text("wizard-when-plugged-in")).strong());
@@ -339,19 +374,7 @@ fn time_of_day(ui: &mut egui::Ui, wizard: &mut Wizard) {
 }
 
 fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
-    let mut name = wizard.name(localization);
-    ui.label(RichText::new(localization.text("wizard-name")).strong());
-    if ui
-        .add(
-            egui::TextEdit::singleline(&mut name)
-                .font(egui::FontId::proportional(18.0))
-                .margin(Margin::symmetric(12, 10))
-                .desired_width(f32::INFINITY),
-        )
-        .changed()
-    {
-        wizard.set_name(name.clone());
-    }
+    name_field(ui, wizard, localization);
     ui.add_space(8.0);
     let join = |folders: &[PathBuf]| {
         folders

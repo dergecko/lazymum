@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use api::messages::RejectionReason;
 use api::views::{
     ConnectedDriveView, DestinationCapabilitiesView, DestinationGroupView, DestinationView,
-    NewPlanView, PlanSettingsView, PlanView, SourceGroupView, UsbDeviceView, UsbTriggerModeView,
+    PlanSettingsView, PlanView, PlanWithGroupsView, SourceGroupView, UsbDeviceView,
+    UsbTriggerModeView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
@@ -18,7 +19,7 @@ use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
 
-use crate::use_cases::configuration::{NewPlan, PlanSettings};
+use crate::use_cases::configuration::{PlanSettings, PlanWithGroups};
 use crate::use_cases::drives::ConnectedDrive;
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
@@ -201,13 +202,13 @@ fn group_suffix(suffix: &str) -> String {
     suffix.chars().take(MAXIMUM_GROUP_SUFFIX_LENGTH).collect()
 }
 
-impl TryIntoDomain for NewPlanView {
-    type Domain = NewPlan;
+impl TryIntoDomain for PlanWithGroupsView {
+    type Domain = PlanWithGroups;
 
-    fn try_into_domain(self) -> Result<NewPlan, RejectionReason> {
+    fn try_into_domain(self) -> Result<PlanWithGroups, RejectionReason> {
         let versions_to_keep =
             NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
-        Ok(NewPlan {
+        Ok(PlanWithGroups {
             name: self.name.try_into_domain()?,
             source_folders: self.source_folders.try_into_domain()?,
             destinations: self.destinations.try_into_domain()?,
@@ -371,8 +372,8 @@ mod tests {
         }
     }
 
-    fn new_plan() -> NewPlanView {
-        NewPlanView {
+    fn new_plan() -> PlanWithGroupsView {
+        PlanWithGroupsView {
             name: "Photos".to_string(),
             source_folders: vec![path("/home/anna/photos")],
             destinations: vec![DestinationView::LocalFolder {
@@ -407,7 +408,7 @@ mod tests {
 
     #[test]
     fn should_cut_group_name_suffixes_too_long_for_a_name() {
-        let new_plan = NewPlanView {
+        let new_plan = PlanWithGroupsView {
             source_group_suffix: "x".repeat(200),
             ..new_plan()
         };
@@ -420,10 +421,10 @@ mod tests {
         );
     }
 
-    #[test_case(NewPlanView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
-    #[test_case(NewPlanView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
-    #[test_case(NewPlanView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
-    fn should_reject_an_invalid_new_plan(new_plan: NewPlanView, expected: RejectionReason) {
+    #[test_case(PlanWithGroupsView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
+    #[test_case(PlanWithGroupsView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
+    #[test_case(PlanWithGroupsView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    fn should_reject_an_invalid_new_plan(new_plan: PlanWithGroupsView, expected: RejectionReason) {
         assert_eq!(new_plan.try_into_domain().map(|_| ()), Err(expected));
     }
 }

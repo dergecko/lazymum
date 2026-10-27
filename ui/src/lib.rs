@@ -5,6 +5,7 @@ pub mod connection;
 pub mod drives;
 pub mod history;
 pub mod localization;
+pub mod plan_editor;
 pub mod text;
 mod theme;
 pub mod view_model;

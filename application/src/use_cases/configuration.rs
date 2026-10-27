@@ -1,13 +1,13 @@
 //! Creating, changing and deleting source groups, destination groups and backup plans.
 
 mod destination_groups;
-mod new_plan;
+mod plan_with_groups;
 mod plans;
 mod source_groups;
 
 use std::sync::Arc;
 
-pub use new_plan::NewPlan;
+pub use plan_with_groups::PlanWithGroups;
 pub use plans::PlanSettings;
 
 use domain::configuration::backup_plan::{BackupPlan, DestinationInsideSource};

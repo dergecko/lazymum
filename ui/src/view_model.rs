@@ -16,6 +16,7 @@ use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::drives::DrivesScreen;
 use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::localization::Localization;
+use crate::plan_editor::PlanEditor;
 use crate::wizard::{Wizard, WizardStep};
 
 /// Whether a plan is running, as far as the user interface knows.
@@ -180,6 +181,9 @@ enum Pending {
     ConnectedDrives,
     RegisterDrive,
     RegisteredDrives,
+    EditorSourceGroups,
+    EditorDestinationGroups,
+    EditPlan,
     Preferences,
     /// Changed preferences, shown at once and put back to `previous` if the engine refuses.
     SetPreferences {
@@ -197,6 +201,8 @@ pub struct ViewModel {
     pub rejection: Option<RejectionReason>,
     /// The new-plan wizard, while it is open.
     pub wizard: Option<Wizard>,
+    /// The page changing a plan, while it is open.
+    pub editor: Option<PlanEditor>,
     /// The history screen, while it is open.
     pub history: Option<History>,
     /// The drives screen, while it is open.
@@ -253,7 +259,7 @@ impl ViewModel {
 
     /// The section shown right now.
     pub fn section(&self) -> Section {
-        if self.wizard.is_some() || self.history.is_some() {
+        if self.wizard.is_some() || self.editor.is_some() || self.history.is_some() {
             Section::Plans
         } else if self.drives.is_some() {
             Section::Drives
@@ -267,6 +273,7 @@ impl ViewModel {
     /// Closes whatever is open and shows the section, returning the requests it needs.
     pub fn show_section(&mut self, section: Section) -> Vec<Outgoing> {
         self.close_wizard();
+        self.close_editor();
         self.close_history();
         self.close_drives();
         self.is_settings_open = false;
@@ -339,6 +346,70 @@ impl ViewModel {
             Command::CreatePlanWithNewGroups { new_plan },
             Pending::CreatePlan,
         )]
+    }
+
+    /// Opens the page changing the plan and asks for what it shows, unless the plan runs.
+    pub fn open_editor(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.plans.iter().find(|card| card.plan.id == plan_id) else {
+            return Vec::new();
+        };
+        if card.run_state != RunState::Idle {
+            return Vec::new();
+        }
+        let settings = card.plan.settings.clone();
+        let shared_with = self
+            .plans
+            .iter()
+            .filter(|other| other.plan.id != plan_id)
+            .filter(|other| {
+                other.plan.settings.source_group_id == settings.source_group_id
+                    || other.plan.settings.destination_group_id == settings.destination_group_id
+            })
+            .map(|other| other.plan.settings.name.clone())
+            .collect();
+        self.editor = Some(PlanEditor::new(plan_id, settings, shared_with));
+        vec![
+            self.ask(Query::ListSourceGroups, Pending::EditorSourceGroups),
+            self.ask(
+                Query::ListDestinationGroups,
+                Pending::EditorDestinationGroups,
+            ),
+            self.ask(Query::ListRegisteredDrives, Pending::RegisteredDrives),
+        ]
+    }
+
+    /// Closes the page changing a plan without saving.
+    pub fn close_editor(&mut self) {
+        self.editor = None;
+    }
+
+    /// Sends the changed plan, if the form is complete.
+    pub fn save_edit(&mut self) -> Vec<Outgoing> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Vec::new();
+        };
+        if !editor.can_save() {
+            return Vec::new();
+        }
+        let Some(form) = editor.form.as_mut() else {
+            return Vec::new();
+        };
+        editor.is_saving = true;
+        form.rejection = None;
+        let command = Command::EditPlanWithGroups {
+            id: editor.plan_id,
+            plan: form.new_plan(&self.localization),
+        };
+        vec![self.command(command, Pending::EditPlan)]
+    }
+
+    /// The form open right now, the wizard's or the editor's, to add a picked folder to.
+    pub fn open_form_mut(&mut self) -> Option<&mut Wizard> {
+        match (&mut self.wizard, &mut self.editor) {
+            (Some(wizard), _) => Some(wizard),
+            (None, Some(editor)) => editor.form.as_mut(),
+            (None, None) => None,
+        }
     }
 
     /// Opens the plan's history and asks for its newest runs.
@@ -519,6 +590,20 @@ impl ViewModel {
             (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
                 if let Some(wizard) = self.wizard.as_mut() {
                     wizard.available_drives = drives;
+                } else if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_registered_drives(drives, &self.localization);
+                }
+                Vec::new()
+            }
+            (Some(Pending::EditorSourceGroups), QueryResult::SourceGroups(groups)) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_source_groups(groups, &self.localization);
+                }
+                Vec::new()
+            }
+            (Some(Pending::EditorDestinationGroups), QueryResult::DestinationGroups(groups)) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_destination_groups(groups, &self.localization);
                 }
                 Vec::new()
             }
@@ -570,6 +655,16 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::EditPlan), Ok(_)) => self.editor = None,
+            (Some(Pending::EditPlan), Err(rejected)) => {
+                match self.editor.as_mut().and_then(|editor| {
+                    editor.is_saving = false;
+                    editor.form.as_mut()
+                }) {
+                    Some(form) => form.rejection = Some(rejected.reason),
+                    None => self.rejection = Some(rejected.reason),
+                }
+            }
             (Some(Pending::SetPreferences { previous }), Err(rejected)) => {
                 self.follow_preferences(previous);
                 self.rejection = Some(rejected.reason);
