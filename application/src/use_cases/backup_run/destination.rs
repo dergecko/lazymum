@@ -49,6 +49,12 @@ impl<P: Ports> BackupRun<P> {
             .reachable_root(target.destination)
             .await
             .ok_or(FailureReason::DestinationUnreachable)?;
+        // The folder on a drive may not exist yet, and probing writes into it.
+        self.ports
+            .file_system()
+            .create_directory_all(&root)
+            .await
+            .map_err(FailureReason::from)?;
         let capabilities = self
             .ports
             .file_system()
@@ -270,7 +276,7 @@ impl<P: Ports> BackupRun<P> {
                 .await
                 .ok()
                 .map(|_| path.clone()),
-            // A missing subfolder on a plugged-in drive is created with the plan folder.
+            // A missing folder on a plugged-in drive is created when the run starts writing.
             Destination::UsbDrive {
                 device_id,
                 subfolder,
