@@ -2,7 +2,8 @@
 
 use api::ids::BackupPlanId;
 use api::views::{
-    BackupPlaceView, HistoryEntryView, NewestSnapshotView, OutcomeView, StatisticsView,
+    BackupPlaceView, HistoryEntryView, NewestSnapshotView, OutcomeView, PlaceKindView,
+    StatisticsView,
 };
 use eframe::egui::{self, Color32, ProgressBar, RichText};
 use jiff::Timestamp;
@@ -286,7 +287,10 @@ fn latest_results(
             .strong(),
         );
     }
-    for entry in &card.latest_entries {
+    for (index, entry) in card.latest_entries.iter().enumerate() {
+        if index > 0 {
+            ui.separator();
+        }
         place_result(ui, entry, places, localization);
     }
     if let Some(progress) = &card.progress {
@@ -310,6 +314,9 @@ fn latest_results(
     }
 }
 
+/// Size of a place's name above its result, a little larger than the result.
+const PLACE_NAME_SIZE: f32 = 17.0;
+
 /// One place's newest result: its name with the file counts, and below it the outcome.
 ///
 /// The outcome gets a line of its own, so a long error message wraps instead of running into the counts.
@@ -328,7 +335,20 @@ fn place_result(
                 .map_or_else(String::new, |destination| {
                     describe_destination(destination, places, localization)
                 });
-            ui.label(RichText::new(place).strong());
+            let is_drive = entry.destination.as_ref().is_some_and(|destination| {
+                places.iter().any(|place| {
+                    place.id == destination.place_id && place.kind == PlaceKindView::UsbDrive
+                })
+            });
+            let icon = if is_drive { "🖴" } else { "🗀" };
+            ui.label(RichText::new(icon).size(16.0).color(entry_color(entry)));
+            // The default font has no bold, so the name stands out by size and colour.
+            ui.label(
+                RichText::new(place)
+                    .size(PLACE_NAME_SIZE)
+                    .color(theme::TEXT)
+                    .strong(),
+            );
             if let Some(statistics) = &entry.statistics {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     file_counts(ui, statistics, localization);
