@@ -101,6 +101,9 @@ impl<P: Ports> Engine<P> {
                 self.accept_done(result)
             }
             Command::DeletePlan { id } => {
+                if self.running_plans.contains_key(&id.into_domain()) {
+                    return Err(RejectionReason::AlreadyRunning);
+                }
                 let result = configuration.delete_plan(id.into_domain()).await;
                 self.accept_done(result)
             }

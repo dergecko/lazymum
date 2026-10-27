@@ -229,6 +229,25 @@ async fn should_refuse_to_start_over_while_the_plan_runs() {
 }
 
 #[tokio::test]
+async fn should_refuse_to_delete_a_plan_while_it_runs() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Daily").await;
+
+    let (_, delete) = tokio::join!(
+        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::DeletePlan { id: plan_id }),
+    );
+    fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(
+        delete,
+        Err(CommandRejected {
+            reason: RejectionReason::AlreadyRunning
+        })
+    );
+}
+
+#[tokio::test]
 async fn should_list_the_newest_snapshot_after_a_run() {
     let mut fixture = Fixture::new();
     fixture.ports.file_system.add_file(
