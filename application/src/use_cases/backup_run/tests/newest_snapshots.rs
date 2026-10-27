@@ -1,6 +1,7 @@
 //! Finding the newest snapshot on each destination, for opening it in a file manager.
 
 use super::*;
+use crate::testing::places::folder_destination;
 
 #[tokio::test]
 async fn should_find_the_newest_finished_snapshot_on_each_destination() {
@@ -25,16 +26,12 @@ async fn should_find_the_newest_finished_snapshot_on_each_destination() {
         folders,
         vec![
             NewestSnapshot {
-                destination: Destination::LocalFolder {
-                    path: absolute_path("/mnt/nas"),
-                },
+                destination: folder_destination("/mnt/nas"),
                 is_reachable: true,
                 snapshot_folder: Some(newest),
             },
             NewestSnapshot {
-                destination: Destination::LocalFolder {
-                    path: absolute_path("/mnt/usb"),
-                },
+                destination: folder_destination("/mnt/usb"),
                 is_reachable: true,
                 snapshot_folder: None,
             },

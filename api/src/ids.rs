@@ -25,8 +25,8 @@ define_id!(
     BackupPlanId
 );
 define_id!(
-    /// Identifies a registered USB drive.
-    DeviceId
+    /// Identifies a backup place.
+    BackupPlaceId
 );
 define_id!(
     /// Identifies one entry of the backup history.

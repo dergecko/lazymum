@@ -9,7 +9,7 @@ use std::time::Duration;
 use api::messages::Event;
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::UsbTriggerMode;
-use domain::ids::DeviceId;
+use domain::ids::BackupPlaceId;
 use domain::run::execution_record::RunTrigger;
 use domain::usb::retry_policy::RetryPolicy;
 use jiff::{SignedDuration, Timestamp};
@@ -41,8 +41,8 @@ fn marker_retry_policy() -> RetryPolicy {
 /// Drives that came and went since the last look.
 #[derive(Debug, Default)]
 struct DriveChanges {
-    plugged_in: Vec<DeviceId>,
-    unplugged: Vec<DeviceId>,
+    plugged_in: Vec<BackupPlaceId>,
+    unplugged: Vec<BackupPlaceId>,
     has_volumes_changed: bool,
 }
 
@@ -58,7 +58,7 @@ pub(super) struct DriveWatcher<P: Ports> {
     drives: Drives<P>,
     requests: mpsc::WeakUnboundedSender<Request>,
     /// The volumes seen at the last look, with the registered drive each one is.
-    known_volumes: HashMap<AbsolutePath, Option<DeviceId>>,
+    known_volumes: HashMap<AbsolutePath, Option<BackupPlaceId>>,
     pending: HashMap<AbsolutePath, PendingRecognition>,
 }
 
@@ -203,8 +203,8 @@ impl<P: Ports> Engine<P> {
     /// Starts or readies the plans of plugged-in drives and tells the user interface what changed.
     pub(super) async fn react_to_changed_drives(
         &mut self,
-        plugged_in: Vec<DeviceId>,
-        unplugged: Vec<DeviceId>,
+        plugged_in: Vec<BackupPlaceId>,
+        unplugged: Vec<BackupPlaceId>,
     ) {
         for device_id in plugged_in {
             // Plans or drives that can't be read now wait for the drive to be plugged in again.
@@ -215,12 +215,12 @@ impl<P: Ports> Engine<P> {
                 .unwrap_or_default();
             let drive_label = self
                 .ports
-                .usb_devices()
+                .backup_places()
                 .find(device_id)
                 .await
                 .ok()
                 .flatten()
-                .map(|device| device.label().as_str().to_string())
+                .map(|device| device.name().as_str().to_string())
                 .unwrap_or_default();
             for plan in plans {
                 match plan.usb_trigger_mode {

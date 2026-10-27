@@ -4,6 +4,7 @@ use jiff::Timestamp;
 
 use crate::absolute_path::AbsolutePath;
 use crate::configuration::destination_group::Destination;
+use crate::ids::BackupPlaceId;
 use crate::relative_path::RelativePath;
 use crate::snapshot::change_plan::{FileAction, FileChange, PlannedFile};
 use crate::snapshot::file_metadata::{FileKind, FileMetadata};
@@ -57,8 +58,14 @@ pub(crate) fn planned(file: FileMetadata, action: FileAction) -> PlannedFile {
     }
 }
 
-pub(crate) fn local_folder(path: &str) -> Destination {
-    Destination::LocalFolder {
-        path: absolute_path(path),
+pub(crate) fn place_id(number: u128) -> BackupPlaceId {
+    BackupPlaceId::from_uuid(uuid::Uuid::from_u128(number))
+}
+
+/// The folder `subfolder` in the backup place `place`, the place itself without one.
+pub(crate) fn destination(place: u128, subfolder: Option<&str>) -> Destination {
+    Destination {
+        place_id: place_id(place),
+        subfolder: subfolder.map(relative_path),
     }
 }

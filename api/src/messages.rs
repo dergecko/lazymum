@@ -4,11 +4,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
+use crate::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
 use crate::views::{
-    ConnectedDriveView, DestinationGroupView, DestinationView, FileProblemView, HistoryEntryView,
-    NewPlanView, NewestSnapshotView, PlanSettingsView, PlanView, PreferencesView, ProgressView,
-    SourceGroupView, UsbDeviceView,
+    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationGroupView,
+    DestinationView, FileProblemView, HistoryEntryView, NewestSnapshotView, PlanSettingsView,
+    PlanView, PlanWithGroupsView, PreferencesView, ProgressView, SourceGroupView,
 };
 
 /// A change the user asks for.
@@ -64,7 +64,14 @@ pub enum Command {
     /// Creates a plan with its own new source and destination group, or nothing when anything fails.
     CreatePlanWithNewGroups {
         /// What the wizard collected.
-        new_plan: NewPlanView,
+        new_plan: PlanWithGroupsView,
+    },
+    /// Changes a plan with its source and destination group, or nothing when anything fails.
+    EditPlanWithGroups {
+        /// The plan to change.
+        id: BackupPlanId,
+        /// Everything the user chose, replacing the plan's settings, folders and destinations.
+        plan: PlanWithGroupsView,
     },
     /// Replaces a plan's settings.
     UpdatePlan {
@@ -105,6 +112,32 @@ pub enum Command {
         /// The new preferences.
         preferences: PreferencesView,
     },
+    /// Saves a folder as a backup place.
+    AddFolderPlace {
+        /// The name the user gives it.
+        name: String,
+        /// The folder.
+        path: PathBuf,
+    },
+    /// Renames a backup place.
+    RenamePlace {
+        /// The place to rename.
+        id: BackupPlaceId,
+        /// The new name.
+        name: String,
+    },
+    /// Points a folder place at another folder, the plans backing up there follow.
+    MoveFolderPlace {
+        /// The folder place to move.
+        id: BackupPlaceId,
+        /// The new folder.
+        path: PathBuf,
+    },
+    /// Deletes a backup place no plan backs up to. The backups in it stay.
+    DeletePlace {
+        /// The place to delete.
+        id: BackupPlaceId,
+    },
     /// Marks the drive mounted at `mount_path` as a backup destination, or renames it if it is one.
     RegisterUsbDrive {
         /// Where the drive is mounted right now.
@@ -126,7 +159,9 @@ pub enum CommandAccepted {
     /// A plan was created.
     PlanCreated(BackupPlanId),
     /// A drive was registered.
-    UsbDriveRegistered(DeviceId),
+    UsbDriveRegistered(BackupPlaceId),
+    /// A folder was saved as a backup place.
+    PlaceAdded(BackupPlaceId),
 }
 
 /// A command the engine refused.
@@ -143,6 +178,8 @@ pub enum EntityKind {
     SourceGroup,
     /// A destination group.
     DestinationGroup,
+    /// A backup place, like a folder or a USB drive.
+    BackupPlace,
     /// A backup plan.
     Plan,
 }
@@ -228,6 +265,13 @@ pub enum RejectionReason {
         /// The source folder containing it.
         source_folder: PathBuf,
     },
+    /// Another backup place is this folder already.
+    FolderAlreadySaved {
+        /// The folder.
+        path: PathBuf,
+    },
+    /// Only a folder place can be moved to another folder, a drive is found wherever it is plugged in.
+    NotAFolder,
     /// The plan is already running.
     AlreadyRunning,
     /// The plan is not running, so it can't be stopped.
@@ -283,6 +327,13 @@ pub enum Query {
         /// Entries per page, at least 1.
         page_size: u32,
     },
+    /// The newest history entry on each destination of a plan, in the plan's order.
+    ///
+    /// Destinations the plan never backed up to have none.
+    GetLatestEntries {
+        /// The plan.
+        plan_id: BackupPlanId,
+    },
     /// A plan's newest finished snapshot on each of its destinations.
     ListNewestSnapshots {
         /// The plan.
@@ -290,8 +341,10 @@ pub enum Query {
     },
     /// The drives plugged in right now that could be backup destinations.
     ListConnectedDrives,
-    /// All registered drives, plugged in or not, sorted by name.
-    ListRegisteredDrives,
+    /// All backup places, folders and drives plugged in or not, sorted by name.
+    ListBackupPlaces,
+    /// All backup places sorted by name, with their plans, where they are and their free space.
+    GetBackupPlacesOverview,
     /// The user's preferences.
     GetPreferences,
 }
@@ -311,8 +364,10 @@ pub enum QueryResult {
     NewestSnapshots(Vec<NewestSnapshotView>),
     /// Answer to [`Query::ListConnectedDrives`].
     ConnectedDrives(Vec<ConnectedDriveView>),
-    /// Answer to [`Query::ListRegisteredDrives`].
-    RegisteredDrives(Vec<UsbDeviceView>),
+    /// Answer to [`Query::ListBackupPlaces`].
+    BackupPlaces(Vec<BackupPlaceView>),
+    /// Answer to [`Query::GetBackupPlacesOverview`].
+    BackupPlacesOverview(Vec<BackupPlaceOverviewView>),
     /// Answer to [`Query::GetPreferences`].
     Preferences(PreferencesView),
     /// The query could not be answered.
@@ -369,14 +424,14 @@ pub enum Event {
         /// The plan waiting for "Backup Now".
         plan_id: BackupPlanId,
         /// The drive.
-        device_id: DeviceId,
+        device_id: BackupPlaceId,
         /// The drive's name, e.g. "Blue stick".
         drive_label: String,
     },
     /// A registered drive was unplugged.
     DriveDisconnected {
         /// The drive.
-        device_id: DeviceId,
+        device_id: BackupPlaceId,
     },
     /// Drives were plugged in or unplugged, registered or not.
     DrivesChanged,
@@ -403,11 +458,11 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::ids::{DeviceId, ExecutionRecordId};
+    use crate::ids::{BackupPlaceId, ExecutionRecordId};
     use crate::views::{
-        CannotStoreReasonView, DestinationCapabilitiesView, FailedFileView, FailureView,
-        LanguageView, OutcomeView, ScheduleView, StatisticsView, TimeOfDayView, TriggerView,
-        UsbTriggerModeView, WeekdayView,
+        CannotStoreReasonView, DestinationCapabilitiesView, DestinationChoiceView, FailedFileView,
+        FailureView, LanguageView, OutcomeView, PlaceKindView, ScheduleView, StatisticsView,
+        TimeOfDayView, TriggerView, UsbTriggerModeView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -444,21 +499,38 @@ mod tests {
         assert_round_trips(Command::CreateDestinationGroup {
             name: "Backups".to_string(),
             destinations: vec![
-                DestinationView::LocalFolder {
-                    path: PathBuf::from("/mnt/nas"),
+                DestinationView {
+                    place_id: BackupPlaceId(Uuid::from_u128(8)),
+                    subfolder: None,
                 },
-                DestinationView::UsbDrive {
-                    device_id: DeviceId(Uuid::from_u128(4)),
+                DestinationView {
+                    place_id: BackupPlaceId(Uuid::from_u128(4)),
                     subfolder: None,
                 },
             ],
         });
         assert_round_trips(Command::StopRun { plan_id: plan_id() });
-        assert_round_trips(Command::CreatePlanWithNewGroups {
-            new_plan: NewPlanView {
+        assert_round_trips(Command::EditPlanWithGroups {
+            id: plan_id(),
+            plan: PlanWithGroupsView {
                 name: "Photos".to_string(),
                 source_folders: vec![PathBuf::from("/home/anna/photos")],
-                destinations: vec![DestinationView::LocalFolder {
+                destinations: vec![DestinationChoiceView::Place(DestinationView {
+                    place_id: BackupPlaceId(Uuid::from_u128(4)),
+                    subfolder: Some("Backups".to_string()),
+                })],
+                schedule: None,
+                versions_to_keep: 2,
+                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                source_group_suffix: " (folders)".to_string(),
+                destination_group_suffix: " (destinations)".to_string(),
+            },
+        });
+        assert_round_trips(Command::CreatePlanWithNewGroups {
+            new_plan: PlanWithGroupsView {
+                name: "Photos".to_string(),
+                source_folders: vec![PathBuf::from("/home/anna/photos")],
+                destinations: vec![DestinationChoiceView::NewFolder {
                     path: PathBuf::from("/mnt/nas"),
                 }],
                 schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
@@ -472,18 +544,59 @@ mod tests {
 
     #[test]
     fn should_round_trip_drive_messages() {
-        let stick = UsbDeviceView {
-            id: DeviceId(Uuid::from_u128(7)),
-            label: "Blue stick".to_string(),
+        let stick = BackupPlaceView {
+            id: BackupPlaceId(Uuid::from_u128(7)),
+            name: "Blue stick".to_string(),
+            kind: PlaceKindView::UsbDrive,
+        };
+        let nas = BackupPlaceView {
+            id: BackupPlaceId(Uuid::from_u128(8)),
+            name: "NAS".to_string(),
+            kind: PlaceKindView::Folder {
+                path: PathBuf::from("/mnt/nas"),
+            },
         };
         assert_round_trips(Command::RegisterUsbDrive {
             mount_path: PathBuf::from("/media/stick"),
             label: "Blue stick".to_string(),
         });
-        assert_round_trips(CommandAccepted::UsbDriveRegistered(DeviceId(
+        assert_round_trips(CommandAccepted::UsbDriveRegistered(BackupPlaceId(
             Uuid::from_u128(7),
         )));
-        assert_round_trips(QueryResult::RegisteredDrives(vec![stick.clone()]));
+        assert_round_trips(QueryResult::BackupPlaces(vec![stick.clone(), nas]));
+        assert_round_trips(Command::AddFolderPlace {
+            name: "NAS".to_string(),
+            path: PathBuf::from("/mnt/nas"),
+        });
+        assert_round_trips(CommandAccepted::PlaceAdded(BackupPlaceId(Uuid::from_u128(
+            8,
+        ))));
+        assert_round_trips(Command::RenamePlace {
+            id: stick.id,
+            name: "Photos stick".to_string(),
+        });
+        assert_round_trips(Command::MoveFolderPlace {
+            id: BackupPlaceId(Uuid::from_u128(8)),
+            path: PathBuf::from("/mnt/server"),
+        });
+        assert_round_trips(Command::DeletePlace { id: stick.id });
+        assert_round_trips(RejectionReason::FolderAlreadySaved {
+            path: PathBuf::from("/mnt/nas"),
+        });
+        assert_round_trips(RejectionReason::NotAFolder);
+        assert_round_trips(Query::GetBackupPlacesOverview);
+        assert_round_trips(Query::GetLatestEntries {
+            plan_id: BackupPlanId(Uuid::from_u128(3)),
+        });
+        assert_round_trips(QueryResult::BackupPlacesOverview(vec![
+            BackupPlaceOverviewView {
+                place: stick.clone(),
+                used_by: vec!["Photos".to_string()],
+                location: Some(PathBuf::from("/media/stick")),
+                free_space_in_bytes: Some(64_000_000_000),
+                capabilities: None,
+            },
+        ]));
         assert_round_trips(QueryResult::ConnectedDrives(vec![ConnectedDriveView {
             mount_path: PathBuf::from("/media/stick"),
             volume_label: "STICK".to_string(),
@@ -504,8 +617,9 @@ mod tests {
     fn should_round_trip_newest_snapshots() {
         assert_round_trips(Query::ListNewestSnapshots { plan_id: plan_id() });
         assert_round_trips(QueryResult::NewestSnapshots(vec![NewestSnapshotView {
-            destination: DestinationView::LocalFolder {
-                path: PathBuf::from("/mnt/nas"),
+            destination: DestinationView {
+                place_id: BackupPlaceId(Uuid::from_u128(8)),
+                subfolder: None,
             },
             is_reachable: true,
             snapshot_folder: Some(PathBuf::from(
@@ -519,8 +633,9 @@ mod tests {
         assert_round_trips(QueryResult::History(vec![HistoryEntryView {
             id: ExecutionRecordId(Uuid::from_u128(5)),
             plan_id: plan_id(),
-            destination: Some(DestinationView::LocalFolder {
-                path: PathBuf::from("/mnt/nas"),
+            destination: Some(DestinationView {
+                place_id: BackupPlaceId(Uuid::from_u128(8)),
+                subfolder: None,
             }),
             trigger: TriggerView::Schedule,
             started_at: Timestamp::from_second(1_778_572_800).unwrap(),
@@ -583,11 +698,11 @@ mod tests {
     fn should_round_trip_events() {
         assert_round_trips(Event::PlanReady {
             plan_id: plan_id(),
-            device_id: DeviceId(Uuid::from_u128(7)),
+            device_id: BackupPlaceId(Uuid::from_u128(7)),
             drive_label: "Blue stick".to_string(),
         });
         assert_round_trips(Event::DriveDisconnected {
-            device_id: DeviceId(Uuid::from_u128(7)),
+            device_id: BackupPlaceId(Uuid::from_u128(7)),
         });
         assert_round_trips(Event::DrivesChanged);
         let preferences = PreferencesView {
@@ -603,8 +718,9 @@ mod tests {
         assert_round_trips(QueryResult::Preferences(preferences));
         assert_round_trips(Event::BackupProgress {
             plan_id: plan_id(),
-            destination: DestinationView::LocalFolder {
-                path: PathBuf::from("/mnt/nas"),
+            destination: DestinationView {
+                place_id: BackupPlaceId(Uuid::from_u128(8)),
+                subfolder: None,
             },
             progress: ProgressView {
                 files_completed: 3,

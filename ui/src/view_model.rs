@@ -3,18 +3,20 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use api::ids::{BackupPlanId, DeviceId};
+use api::ids::{BackupPlaceId, BackupPlanId};
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{
-    HistoryEntryView, LanguageView, NewestSnapshotView, PlanView, PreferencesView, ProgressView,
+    BackupPlaceView, HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView,
+    PreferencesView, ProgressView,
 };
 
 use crate::connection::{Incoming, Outgoing, RequestId};
-use crate::drives::DrivesScreen;
 use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::localization::Localization;
+use crate::places::{PlaceEditing, PlacesScreen};
+use crate::plan_editor::PlanEditor;
 use crate::wizard::{Wizard, WizardStep};
 
 /// Whether a plan is running, as far as the user interface knows.
@@ -61,15 +63,85 @@ pub struct PlanCard {
     pub run_state: RunState,
     /// Progress of the destination being written, while running.
     pub progress: Option<ProgressView>,
-    /// The most recent history entry, for "last backup" and "Resume".
-    pub latest_entry: Option<HistoryEntryView>,
+    /// The newest history entry on each destination, in the plan's order, for "last backup" and "Resume".
+    pub latest_entries: Vec<HistoryEntryView>,
     /// A drive the plan asks first about, plugged in and waiting for "Backup Now".
     pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
 }
 
+/// How a plan is doing, shown as the colour of its tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanStatus {
+    /// Never backed up.
+    NotBackedUpYet,
+    /// Starting, running or stopping.
+    Running,
+    /// The latest run backed up everything.
+    BackedUp,
+    /// The latest run was partly successful, stopped, interrupted or skipped.
+    NeedsAttention,
+    /// The latest run failed.
+    Failed,
+}
+
+impl PlanStatus {
+    /// How much the user should look at it, the higher the more.
+    fn urgency(self) -> u8 {
+        match self {
+            Self::BackedUp => 0,
+            Self::Running => 1,
+            Self::NotBackedUpYet => 2,
+            Self::NeedsAttention => 3,
+            Self::Failed => 4,
+        }
+    }
+}
+
+/// A part of the window chosen in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    /// The plans, with the wizard and the history.
+    Plans,
+    /// The backup places, folders and drives.
+    BackupPlaces,
+    /// The settings of lazymum itself.
+    Settings,
+}
+
 impl PlanCard {
+    /// How the plan is doing, from the newest entry on each destination.
+    ///
+    /// It failed only when it failed everywhere. Backed up to some places but not others needs attention.
+    pub fn status(&self) -> PlanStatus {
+        if self.run_state != RunState::Idle {
+            return PlanStatus::Running;
+        }
+        let outcomes: Vec<Option<&OutcomeView>> = self
+            .latest_entries
+            .iter()
+            .map(|entry| entry.outcome.as_ref())
+            .collect();
+        if outcomes.is_empty() {
+            PlanStatus::NotBackedUpYet
+        } else if outcomes.contains(&None) {
+            PlanStatus::Running
+        } else if outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Some(OutcomeView::Success)))
+        {
+            PlanStatus::BackedUp
+        } else if outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Some(OutcomeView::Failed { .. })))
+        {
+            PlanStatus::Failed
+        } else {
+            PlanStatus::NeedsAttention
+        }
+    }
+
     /// What the main button offers right now.
     pub fn button(&self) -> PlanButton {
         match self.run_state {
@@ -83,9 +155,9 @@ impl PlanCard {
 
     /// Whether an unfinished backup waits to be continued.
     pub fn has_unfinished_backup(&self) -> bool {
-        self.latest_entry
-            .as_ref()
-            .is_some_and(|entry| entry.leaves_resumable_snapshot)
+        self.latest_entries
+            .iter()
+            .any(|entry| entry.leaves_resumable_snapshot)
     }
 
     fn new(plan: PlanView) -> Self {
@@ -93,7 +165,7 @@ impl PlanCard {
             plan,
             run_state: RunState::Idle,
             progress: None,
-            latest_entry: None,
+            latest_entries: Vec::new(),
             ready_drive: None,
             newest_snapshots: None,
         }
@@ -104,7 +176,7 @@ impl PlanCard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadyDrive {
     /// The drive.
-    pub device_id: DeviceId,
+    pub device_id: BackupPlaceId,
     /// Its name, e.g. "Blue stick".
     pub label: String,
 }
@@ -113,7 +185,7 @@ pub struct ReadyDrive {
 #[derive(Debug, Clone)]
 enum Pending {
     ListPlans,
-    LatestEntry(BackupPlanId),
+    LatestEntries(BackupPlanId),
     RunPlan(BackupPlanId),
     StopRun(BackupPlanId),
     DiscardUnfinishedBackup(BackupPlanId),
@@ -124,8 +196,13 @@ enum Pending {
     },
     NewestSnapshots(BackupPlanId),
     ConnectedDrives,
+    PlacesOverview,
     RegisterDrive,
-    RegisteredDrives,
+    PlaceChange,
+    BackupPlaces,
+    EditorSourceGroups,
+    EditorDestinationGroups,
+    EditPlan,
     Preferences,
     /// Changed preferences, shown at once and put back to `previous` if the engine refuses.
     SetPreferences {
@@ -137,16 +214,20 @@ enum Pending {
 #[derive(Debug, Default)]
 pub struct ViewModel {
     plans: Vec<PlanCard>,
+    /// The backup places, for naming destinations and offering them in the forms.
+    places: Vec<BackupPlaceView>,
     pending: HashMap<RequestId, Pending>,
     next_request_id: u64,
     /// The engine's latest refusal, shown until the user dismisses it.
     pub rejection: Option<RejectionReason>,
     /// The new-plan wizard, while it is open.
     pub wizard: Option<Wizard>,
+    /// The page changing a plan, while it is open.
+    pub editor: Option<PlanEditor>,
     /// The history screen, while it is open.
     pub history: Option<History>,
-    /// The drives screen, while it is open.
-    pub drives: Option<DrivesScreen>,
+    /// The places screen, while it is open.
+    pub places_screen: Option<PlacesScreen>,
     /// What the user chose for lazymum itself.
     pub preferences: PreferencesView,
     /// Whether the settings are shown.
@@ -179,6 +260,7 @@ impl ViewModel {
         };
         let outgoing = vec![
             view_model.ask(Query::ListPlans, Pending::ListPlans),
+            view_model.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
             view_model.ask(Query::GetPreferences, Pending::Preferences),
         ];
         (view_model, outgoing)
@@ -187,6 +269,49 @@ impl ViewModel {
     /// The plans in the engine's order.
     pub fn plans(&self) -> &[PlanCard] {
         &self.plans
+    }
+
+    /// The backup places sorted by name.
+    pub fn places(&self) -> &[BackupPlaceView] {
+        &self.places
+    }
+
+    /// How the plan needing the most attention is doing, `None` without plans.
+    pub fn overall_status(&self) -> Option<PlanStatus> {
+        self.plans
+            .iter()
+            .map(PlanCard::status)
+            .max_by_key(|status| status.urgency())
+    }
+
+    /// The section shown right now.
+    pub fn section(&self) -> Section {
+        if self.wizard.is_some() || self.editor.is_some() || self.history.is_some() {
+            Section::Plans
+        } else if self.places_screen.is_some() {
+            Section::BackupPlaces
+        } else if self.is_settings_open {
+            Section::Settings
+        } else {
+            Section::Plans
+        }
+    }
+
+    /// Closes whatever is open and shows the section, returning the requests it needs.
+    pub fn show_section(&mut self, section: Section) -> Vec<Outgoing> {
+        self.close_wizard();
+        self.close_editor();
+        self.close_history();
+        self.close_places_screen();
+        self.is_settings_open = false;
+        match section {
+            Section::Plans => Vec::new(),
+            Section::BackupPlaces => self.open_places_screen(),
+            Section::Settings => {
+                self.is_settings_open = true;
+                Vec::new()
+            }
+        }
     }
 
     /// Takes in a message from the engine and returns the follow-up requests it calls for.
@@ -222,10 +347,10 @@ impl ViewModel {
         }
     }
 
-    /// Opens an empty new-plan wizard and asks for the drives it can back up to.
+    /// Opens an empty new-plan wizard and asks for the backup places it can back up to.
     pub fn open_wizard(&mut self) -> Vec<Outgoing> {
         self.wizard = Some(Wizard::default());
-        vec![self.ask(Query::ListRegisteredDrives, Pending::RegisteredDrives)]
+        vec![self.ask(Query::ListBackupPlaces, Pending::BackupPlaces)]
     }
 
     /// Closes the wizard without creating anything.
@@ -248,6 +373,70 @@ impl ViewModel {
             Command::CreatePlanWithNewGroups { new_plan },
             Pending::CreatePlan,
         )]
+    }
+
+    /// Opens the page changing the plan and asks for what it shows, unless the plan runs.
+    pub fn open_editor(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.plans.iter().find(|card| card.plan.id == plan_id) else {
+            return Vec::new();
+        };
+        if card.run_state != RunState::Idle {
+            return Vec::new();
+        }
+        let settings = card.plan.settings.clone();
+        let shared_with = self
+            .plans
+            .iter()
+            .filter(|other| other.plan.id != plan_id)
+            .filter(|other| {
+                other.plan.settings.source_group_id == settings.source_group_id
+                    || other.plan.settings.destination_group_id == settings.destination_group_id
+            })
+            .map(|other| other.plan.settings.name.clone())
+            .collect();
+        self.editor = Some(PlanEditor::new(plan_id, settings, shared_with));
+        vec![
+            self.ask(Query::ListSourceGroups, Pending::EditorSourceGroups),
+            self.ask(
+                Query::ListDestinationGroups,
+                Pending::EditorDestinationGroups,
+            ),
+            self.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
+        ]
+    }
+
+    /// Closes the page changing a plan without saving.
+    pub fn close_editor(&mut self) {
+        self.editor = None;
+    }
+
+    /// Sends the changed plan, if the form is complete.
+    pub fn save_edit(&mut self) -> Vec<Outgoing> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Vec::new();
+        };
+        if !editor.can_save() {
+            return Vec::new();
+        }
+        let Some(form) = editor.form.as_mut() else {
+            return Vec::new();
+        };
+        editor.is_saving = true;
+        form.rejection = None;
+        let command = Command::EditPlanWithGroups {
+            id: editor.plan_id,
+            plan: form.new_plan(&self.localization),
+        };
+        vec![self.command(command, Pending::EditPlan)]
+    }
+
+    /// The form open right now, the wizard's or the editor's, to add a picked folder to.
+    pub fn open_form_mut(&mut self) -> Option<&mut Wizard> {
+        match (&mut self.wizard, &mut self.editor) {
+            (Some(wizard), _) => Some(wizard),
+            (None, Some(editor)) => editor.form.as_mut(),
+            (None, None) => None,
+        }
     }
 
     /// Opens the plan's history and asks for its newest runs.
@@ -318,20 +507,82 @@ impl ViewModel {
         )]
     }
 
-    /// Opens the drives screen and asks for the drives plugged in right now.
-    pub fn open_drives(&mut self) -> Vec<Outgoing> {
-        self.drives = Some(DrivesScreen::default());
-        self.reload_connected_drives()
+    /// Opens the places screen and asks for the places and the drives plugged in right now.
+    pub fn open_places_screen(&mut self) -> Vec<Outgoing> {
+        self.places_screen = Some(PlacesScreen::default());
+        self.reload_places_screen()
     }
 
-    /// Closes the drives screen.
-    pub fn close_drives(&mut self) {
-        self.drives = None;
+    /// Opens the name field for a picked folder to save as a place, suggesting the folder's name.
+    pub fn start_adding_folder_place(&mut self, path: PathBuf) {
+        let Some(screen) = self.places_screen.as_mut() else {
+            return;
+        };
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        screen.editing = Some(PlaceEditing::AddFolder { path, name });
+        screen.rejection = None;
+    }
+
+    /// Opens the name field for a place, starting from the name it has.
+    pub fn start_renaming_place(&mut self, id: BackupPlaceId) {
+        if let Some(screen) = self.places_screen.as_mut() {
+            screen.start_renaming(id);
+        }
+    }
+
+    /// Saves the place being named, if it has a name.
+    pub fn save_place_edit(&mut self) -> Vec<Outgoing> {
+        let Some(editing) = self
+            .places_screen
+            .as_ref()
+            .and_then(|screen| screen.editing.clone())
+        else {
+            return Vec::new();
+        };
+        if editing.name().trim().is_empty() {
+            return Vec::new();
+        }
+        let command = match editing {
+            PlaceEditing::AddFolder { path, name } => Command::AddFolderPlace { name, path },
+            PlaceEditing::Rename { id, name } => Command::RenamePlace { id, name },
+        };
+        self.change_place(command)
+    }
+
+    /// Points a folder place at another folder.
+    pub fn move_folder_place(&mut self, id: BackupPlaceId, path: PathBuf) -> Vec<Outgoing> {
+        self.change_place(Command::MoveFolderPlace { id, path })
+    }
+
+    /// Deletes a place no plan backs up to.
+    pub fn delete_place(&mut self, id: BackupPlaceId) -> Vec<Outgoing> {
+        self.change_place(Command::DeletePlace { id })
+    }
+
+    /// Sends a change of a place, one at a time.
+    fn change_place(&mut self, command: Command) -> Vec<Outgoing> {
+        let Some(screen) = self.places_screen.as_mut() else {
+            return Vec::new();
+        };
+        if screen.is_saving {
+            return Vec::new();
+        }
+        screen.is_saving = true;
+        screen.rejection = None;
+        vec![self.command(command, Pending::PlaceChange)]
+    }
+
+    /// Closes the places screen.
+    pub fn close_places_screen(&mut self) {
+        self.places_screen = None;
     }
 
     /// Registers the drive being named, if it has a name.
     pub fn register_drive(&mut self) -> Vec<Outgoing> {
-        let Some(screen) = self.drives.as_mut() else {
+        let Some(screen) = self.places_screen.as_mut() else {
             return Vec::new();
         };
         let Some(naming) = screen.naming.clone() else {
@@ -387,9 +638,9 @@ impl ViewModel {
     fn answer_query(&mut self, pending: Option<Pending>, result: QueryResult) -> Vec<Outgoing> {
         match (pending, result) {
             (Some(Pending::ListPlans), QueryResult::Plans(plans)) => self.show_plans(plans),
-            (Some(Pending::LatestEntry(plan_id)), QueryResult::History(entries)) => {
+            (Some(Pending::LatestEntries(plan_id)), QueryResult::History(entries)) => {
                 if let Some(card) = self.card_mut(plan_id) {
-                    card.latest_entry = entries.into_iter().next();
+                    card.latest_entries = entries;
                 }
                 Vec::new()
             }
@@ -425,14 +676,35 @@ impl ViewModel {
                 self.follow_preferences(preferences);
                 Vec::new()
             }
-            (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
+            (Some(Pending::BackupPlaces), QueryResult::BackupPlaces(places)) => {
                 if let Some(wizard) = self.wizard.as_mut() {
-                    wizard.available_drives = drives;
+                    wizard.available_places = places.clone();
+                } else if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_places(places.clone(), &self.localization);
+                }
+                self.places = places;
+                Vec::new()
+            }
+            (Some(Pending::EditorSourceGroups), QueryResult::SourceGroups(groups)) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_source_groups(groups, &self.localization);
+                }
+                Vec::new()
+            }
+            (Some(Pending::EditorDestinationGroups), QueryResult::DestinationGroups(groups)) => {
+                if let Some(editor) = self.editor.as_mut() {
+                    editor.receive_destination_groups(groups, &self.localization);
+                }
+                Vec::new()
+            }
+            (Some(Pending::PlacesOverview), QueryResult::BackupPlacesOverview(overview)) => {
+                if let Some(screen) = self.places_screen.as_mut() {
+                    screen.show_overview(overview);
                 }
                 Vec::new()
             }
             (Some(Pending::ConnectedDrives), QueryResult::ConnectedDrives(drives)) => {
-                if let Some(screen) = self.drives.as_mut() {
+                if let Some(screen) = self.places_screen.as_mut() {
                     screen.show(drives);
                 }
                 Vec::new()
@@ -479,12 +751,31 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::EditPlan), Ok(_)) => self.editor = None,
+            (Some(Pending::EditPlan), Err(rejected)) => {
+                match self.editor.as_mut().and_then(|editor| {
+                    editor.is_saving = false;
+                    editor.form.as_mut()
+                }) {
+                    Some(form) => form.rejection = Some(rejected.reason),
+                    None => self.rejection = Some(rejected.reason),
+                }
+            }
             (Some(Pending::SetPreferences { previous }), Err(rejected)) => {
                 self.follow_preferences(previous);
                 self.rejection = Some(rejected.reason);
             }
+            (Some(Pending::PlaceChange), result) => {
+                if let Some(screen) = self.places_screen.as_mut() {
+                    screen.is_saving = false;
+                    match result {
+                        Ok(_) => screen.editing = None,
+                        Err(rejected) => screen.rejection = Some(rejected.reason),
+                    }
+                }
+            }
             (Some(Pending::RegisterDrive), result) => {
-                if let Some(screen) = self.drives.as_mut() {
+                if let Some(screen) = self.places_screen.as_mut() {
                     screen.is_registering = false;
                     match result {
                         Ok(_) => screen.naming = None,
@@ -498,7 +789,7 @@ impl ViewModel {
             },
             // The engine marked the latest entry as started over, so it is read again.
             (Some(Pending::DiscardUnfinishedBackup(plan_id)), Ok(_)) => {
-                return vec![self.ask_latest_entry(plan_id)];
+                return vec![self.ask_latest_entries(plan_id)];
             }
             (_, Err(rejected)) => self.rejection = Some(rejected.reason),
             _ => {}
@@ -509,8 +800,11 @@ impl ViewModel {
     fn apply(&mut self, event: Event) -> Vec<Outgoing> {
         match event {
             Event::ConfigurationChanged => {
-                let mut outgoing = vec![self.ask(Query::ListPlans, Pending::ListPlans)];
-                outgoing.extend(self.reload_connected_drives_if_shown());
+                let mut outgoing = vec![
+                    self.ask(Query::ListPlans, Pending::ListPlans),
+                    self.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
+                ];
+                outgoing.extend(self.reload_places_screen_if_shown());
                 return outgoing;
             }
             Event::RunStarted { plan_id, .. } => {
@@ -537,7 +831,14 @@ impl ViewModel {
                     history.add_finished_run(entry.clone());
                 }
                 if let Some(card) = self.card_mut(plan_id) {
-                    card.latest_entry = Some(entry);
+                    match card
+                        .latest_entries
+                        .iter_mut()
+                        .find(|latest| latest.destination == entry.destination)
+                    {
+                        Some(latest) => *latest = entry,
+                        None => card.latest_entries.push(entry),
+                    }
                 }
             }
             Event::RunFinished { plan_id } => {
@@ -573,7 +874,7 @@ impl ViewModel {
                     }
                 }
             }
-            Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
+            Event::DrivesChanged => return self.reload_places_screen_if_shown(),
             Event::PreferencesChanged { preferences } => self.follow_preferences(preferences),
             // The plan still runs, so only an open history shows the skipped run.
             Event::RunSkipped { plan_id, entry } => {
@@ -603,18 +904,14 @@ impl ViewModel {
         let plan_ids: Vec<BackupPlanId> = self.plans.iter().map(|card| card.plan.id).collect();
         plan_ids
             .into_iter()
-            .map(|plan_id| self.ask_latest_entry(plan_id))
+            .map(|plan_id| self.ask_latest_entries(plan_id))
             .collect()
     }
 
-    fn ask_latest_entry(&mut self, plan_id: BackupPlanId) -> Outgoing {
+    fn ask_latest_entries(&mut self, plan_id: BackupPlanId) -> Outgoing {
         self.ask(
-            Query::GetHistory {
-                plan_id,
-                page_number: 0,
-                page_size: 1,
-            },
-            Pending::LatestEntry(plan_id),
+            Query::GetLatestEntries { plan_id },
+            Pending::LatestEntries(plan_id),
         )
     }
 
@@ -634,18 +931,23 @@ impl ViewModel {
         self.preferences = preferences;
     }
 
-    fn reload_connected_drives_if_shown(&mut self) -> Vec<Outgoing> {
-        if self.drives.is_none() {
+    fn reload_places_screen_if_shown(&mut self) -> Vec<Outgoing> {
+        if self.places_screen.is_none() {
             return Vec::new();
         }
-        self.reload_connected_drives()
+        self.reload_places_screen()
     }
 
-    fn reload_connected_drives(&mut self) -> Vec<Outgoing> {
-        if let Some(screen) = self.drives.as_mut() {
+    /// Asks for the places and the drives again, as plans, drives and free space change.
+    fn reload_places_screen(&mut self) -> Vec<Outgoing> {
+        if let Some(screen) = self.places_screen.as_mut() {
+            screen.start_loading_overview();
             screen.start_loading();
         }
-        vec![self.ask(Query::ListConnectedDrives, Pending::ConnectedDrives)]
+        vec![
+            self.ask(Query::GetBackupPlacesOverview, Pending::PlacesOverview),
+            self.ask(Query::ListConnectedDrives, Pending::ConnectedDrives),
+        ]
     }
 
     fn history_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut History> {

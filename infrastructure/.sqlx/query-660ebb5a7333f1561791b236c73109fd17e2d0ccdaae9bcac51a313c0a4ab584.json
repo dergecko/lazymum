@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM usb_devices WHERE id = ?",
+  "query": "DELETE FROM backup_places WHERE id = ?",
   "describe": {
     "columns": [],
     "parameters": {
@@ -8,5 +8,5 @@
     },
     "nullable": []
   },
-  "hash": "7ed8e9984b460b635839f564453fa7a3a5b75ab59f1b80741716f02ef1c47f3b"
+  "hash": "660ebb5a7333f1561791b236c73109fd17e2d0ccdaae9bcac51a313c0a4ab584"
 }

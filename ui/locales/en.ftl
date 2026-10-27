@@ -50,6 +50,8 @@ rejection-not-found = The { $kind } no longer exists.
 rejection-name-taken = The name { $name } is already used.
 rejection-in-use = It is still used by { $plans }.
 rejection-destination-inside-source = { $destination } is inside a folder that is backed up.
+rejection-folder-already-saved = { $path } is saved as a backup place already.
+rejection-not-a-folder = Only a folder can be moved. A drive is found wherever it is plugged in.
 rejection-already-running = This backup is already running.
 rejection-not-running = This backup is not running.
 rejection-storage-unavailable = lazymum can't open its settings right now. Close other lazymum windows and try again. (Details: { $message })
@@ -62,6 +64,7 @@ rejection-engine-stopped = lazymum stopped working. Please restart it.
 
 entity-source-group = list of folders to back up
 entity-destination-group = list of backup locations
+entity-backup-place = backup place
 entity-plan = backup plan
 
 ## History details
@@ -69,8 +72,8 @@ entity-plan = backup plan
 trigger-manual = Manual
 trigger-schedule = Schedule
 trigger-usb-drive = USB drive
-destination-usb-drive = USB drive
-destination-usb-drive-subfolder = USB drive, { $subfolder }
+destination-in-place = { $place }, folder { $subfolder }
+destination-unknown-place = a removed backup place
 statistics-no-changes = no changes
 statistics-new = { $count } new
 statistics-changed = { $count } changed
@@ -78,6 +81,16 @@ statistics-deleted = { $count } deleted
 failed-files-more = { $count ->
     [one] and 1 more file
    *[other] and { $count } more files
+}
+
+## When a plan runs
+
+schedule-manual = Only manually
+schedule-daily = Every day at { $time }
+schedule-weekly = { $days } at { $time }
+schedule-hours = { $hours ->
+    [one] Every hour
+   *[other] Every { $hours } hours
 }
 
 ## Sizes, durations and times
@@ -116,21 +129,46 @@ button-close = Close
 button-dismiss = Dismiss
 button-cancel = Cancel
 button-open = Open
+button-back-to-plans = Back to plans
+
+## Sidebar
+
+sidebar-plans = Backup plans
+sidebar-places = Backup places
+sidebar-settings = Settings
+sidebar-status-no-plans = Nothing backed up yet
+sidebar-status-no-plans-explanation = Create a backup plan to get started.
+sidebar-status-backed-up = All backups are fine
+sidebar-status-backed-up-explanation = Your important files are safe.
+sidebar-status-running = A backup is running
+sidebar-status-running-explanation = lazymum is copying your files right now.
+sidebar-status-not-backed-up-yet = Not everything is backed up yet
+sidebar-status-not-backed-up-yet-explanation = Start a backup to keep your files safe.
+sidebar-status-needs-attention = A backup needs a look
+sidebar-status-needs-attention-explanation = The plans show what happened.
+sidebar-status-failed = A backup failed
+sidebar-status-failed-explanation = The plans show what went wrong.
 
 ## Plan list
 
-home-heading = Backups
-home-new-plan = + New backup plan
-home-drives = Drives
+home-heading = Your backup plans
+home-explanation = What gets backed up, when, and where it goes.
+home-new-plan = +  Create new plan
 home-no-plans = No backup plans yet.
 home-unopened-folder = The file manager could not open { $folder }.
 plan-running = Running
 plan-latest = { $outcome }, { $moment }
+plan-latest-heading = Latest backup
+plan-backed-up-to-some = { $total ->
+    [one] Backed up to { $count } of 1 place
+   *[other] Backed up to { $count } of { $total } places
+}
 plan-not-backed-up-yet = Not backed up yet
 plan-drive-ready = { $drive } connected, ready
 plan-next-backup = Next backup: { $moment }
 plan-progress = { $percent } %
 plan-progress-with-estimate = { $percent } %, { $remaining } left
+plan-progress-done = Done
 plan-backup-now = Backup Now
 plan-resume = Resume
 plan-starting = Starting…
@@ -138,13 +176,20 @@ plan-stop = Stop
 plan-stopping = Stopping…
 plan-start-over = Start over
 plan-history = History
+plan-edit = Edit
+plan-edit-while-running = A running backup can't be changed. Stop it or wait until it's finished.
 plan-open-backup-folder = Open backup folder
+plan-keeps = { $count ->
+    [one] Keeps only the latest backup. Older ones are deleted automatically.
+   *[other] Keeps the last { $count } backups. Older ones are deleted automatically.
+}
 snapshot-not-available = not available right now
 snapshot-none-yet = no finished backup yet
 
 ## History
 
 history-heading = History of { $plan }
+history-explanation = Every backup of this plan, the newest first.
 history-loading = Loading…
 history-empty = Not backed up yet.
 history-column-when = When
@@ -157,17 +202,32 @@ history-column-took = Took
 history-load-older = Load older runs
 history-running = Running
 
+## Backup places
+
+places-heading = Backup places
+places-explanation = All the safe places where lazymum stores your files. A USB drive is recognized wherever it is plugged in.
+places-add-folder = +  Add folder…
+places-looking = Looking for backup places…
+places-none = No backup places yet. Add a folder, or plug in a USB drive.
+places-new-folder = New backup place
+places-rename = Rename
+places-name = Name:
+places-not-available = Not available right now
+places-not-plugged-in = Not plugged in
+places-free-space = { $size } free
+places-used-by = Used by { $plans }
+places-unused = Not used by any plan yet
+places-change-folder = Change folder…
+places-delete = Delete
+places-delete-used = Plans still back up here. Remove it from them first. Backups already in it stay.
+places-new-drives = Plugged in, not used yet
+places-new-drives-explanation = Drives plugged in right now that lazymum doesn't back up to yet.
+
 ## Drives
 
-drives-heading = Drives
-drives-explanation = Drives plugged in right now. A drive used for backups is recognized wherever it is plugged in.
-drives-looking = Looking for drives…
-drives-none = No drives plugged in.
 drives-name = Name:
 drives-saving = Saving…
 drives-save = Save
-drives-used-for-backups = Used for backups
-drives-rename = Rename…
 drives-use-for-backups = Use for backups…
 drives-not-writable = lazymum can't write to this drive.
 drives-full-copies = Each version is a full copy, so this drive fills up faster.
@@ -176,22 +236,25 @@ drives-file-size-limit = Files over { $maximum } can't be stored.
 ## New-plan wizard
 
 wizard-heading = New backup plan
-wizard-step = Step { $number } of 5 · { $title }
+wizard-explanation = Let's set up a routine that keeps your files safe.
+wizard-step = Step { $number } of 5
 wizard-title-source-folders = What should be backed up?
 wizard-title-destinations = Where should the backup go?
 wizard-title-schedule = When should it run?
 wizard-title-versions = How many versions should be kept?
 wizard-title-summary = Name and check
 wizard-add-folder = + Add folder…
-wizard-add-drive = + Add drive
-wizard-destinations-explanation = A folder, a mounted network share, or a USB drive set up under "Drives".
-wizard-drive = { $drive } (USB drive)
-wizard-drive-subfolder = Folder on the drive:
-wizard-drive-subfolder-hint = the drive itself
-wizard-drive-with-subfolder = { $drive } (USB drive), folder { $subfolder }
+wizard-add-place = + Add backup place
+wizard-add-new-folder = + New folder…
+wizard-place-subfolder = Folder inside:
+wizard-place-subfolder-hint = the place itself
+wizard-new-folder-note = new, saved as a backup place with the plan
+wizard-source-folders-explanation = Add one or more folders. Everything inside them is backed up.
+wizard-destinations-explanation = A saved backup place, like a folder, a mounted network share or a USB drive, or a new folder. Places are managed under "Backup places".
 wizard-keep-the-last = Keep the last
 wizard-backups = backups
 wizard-versions-explanation = Older ones are deleted automatically. Files that didn't change take no extra space.
+wizard-versions-example = Example: with { $count }, the oldest backup is deleted once backup number { $next } is finished.
 wizard-back = Back
 wizard-next = Next
 wizard-creating = Creating…
@@ -205,18 +268,13 @@ wizard-weekly = On these days:
 wizard-at = at
 wizard-every = Every
 wizard-hours = hours
-wizard-schedule-explanation = Runs while lazymum is open. A backup missed while it was closed runs when it starts.
-wizard-name = Name:
+wizard-schedule-explanation = lazymum takes care of it in the background while it is open. A backup missed while it was closed runs when it starts.
+wizard-name = Name of the plan
 wizard-summary-backs-up = Backs up
 wizard-summary-to = To
 wizard-summary-when = When
 wizard-summary-keeps = Keeps
-wizard-summary-daily = Every day at { $time }
-wizard-summary-weekly = { $days } at { $time }
-wizard-summary-hours = { $hours ->
-    [one] Every hour
-   *[other] Every { $hours } hours
-}
+wizard-summary-explanation = Give the plan a name and check that everything is right.
 wizard-summary-versions = { $count ->
     [one] the last backup
    *[other] the last { $count } backups
@@ -229,14 +287,25 @@ weekday-friday = Fr
 weekday-saturday = Sa
 weekday-sunday = Su
 
+## Editing a plan
+
+editor-heading = Edit { $plan }
+editor-explanation = Changes apply from the next backup.
+editor-shared = This also changes { $plans }, which use the same folders or backup places.
+editor-loading = Loading…
+editor-removed-destinations = A place you remove keeps the backups already on it. lazymum no longer deletes old ones there.
+editor-save = Save changes
+editor-saving = Saving…
+
 ## Language
 
 language-switch = English. Click for German (Deutsch).
 
 ## Settings
 
-home-settings = Settings
 settings-heading = Settings
+settings-explanation = How lazymum itself behaves.
+settings-startup = Starting
 settings-starts-with-computer = Start lazymum with the computer
 settings-starts-with-computer-explanation = lazymum then opens when you log in, so scheduled backups and drives that start backups work without opening it yourself.
 settings-language = Language

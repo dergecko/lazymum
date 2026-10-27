@@ -1,10 +1,10 @@
 //! Listing and registering USB drives through the engine.
 
-use api::ids::DeviceId;
+use api::ids::BackupPlaceId;
 use api::messages::RejectionReason;
-use api::views::{ConnectedDriveView, UsbDeviceView};
-use domain::configuration::usb_device::UsbDevice;
-use domain::ids::DeviceId as DomainDeviceId;
+use api::views::{BackupPlaceView, ConnectedDriveView, PlaceKindView};
+use domain::configuration::backup_place::{BackupPlace, PlaceKind};
+use domain::ids::BackupPlaceId as DomainDeviceId;
 use domain::name::Name;
 use uuid::Uuid;
 
@@ -47,17 +47,18 @@ async fn should_register_a_connected_drive_and_list_it_as_registered() {
     let Ok(CommandAccepted::UsbDriveRegistered(device_id)) = accepted else {
         panic!("not registered: {accepted:?}");
     };
-    let stick = UsbDeviceView {
+    let stick = BackupPlaceView {
         id: device_id,
-        label: "Blue stick".to_string(),
+        name: "Blue stick".to_string(),
+        kind: PlaceKindView::UsbDrive,
     };
     assert_eq!(
         connected_drives(&fixture).await[0].registered,
         Some(stick.clone())
     );
     assert_eq!(
-        fixture.query(Query::ListRegisteredDrives).await,
-        QueryResult::RegisteredDrives(vec![stick])
+        fixture.query(Query::ListBackupPlaces).await,
+        QueryResult::BackupPlaces(vec![stick])
     );
     assert!(
         fixture
@@ -88,28 +89,41 @@ async fn should_refuse_to_register_a_drive_that_is_not_plugged_in() {
 }
 
 #[tokio::test]
-async fn should_list_registered_drives_by_name() {
+async fn should_list_every_backup_place_by_name() {
     let fixture = Fixture::new();
-    for (id, label) in [(1, "Red disk"), (2, "blue stick")] {
+    let nas = PlaceKind::Folder {
+        path: absolute_path("/mnt/nas"),
+    };
+    for (id, label, kind) in [
+        (1, "Red disk", PlaceKind::UsbDrive),
+        (2, "blue stick", PlaceKind::UsbDrive),
+        (3, "NAS", nas),
+    ] {
         fixture
             .ports
-            .usb_devices
-            .save(&UsbDevice::new(
+            .backup_places
+            .save(&BackupPlace::new(
                 DomainDeviceId::from_uuid(Uuid::from_u128(id)),
                 Name::new(label).unwrap(),
+                kind,
             ))
             .await
             .unwrap();
     }
 
-    let answer = fixture.query(Query::ListRegisteredDrives).await;
+    let answer = fixture.query(Query::ListBackupPlaces).await;
 
-    let QueryResult::RegisteredDrives(drives) = answer else {
-        panic!("no drives: {answer:?}");
+    let QueryResult::BackupPlaces(places) = answer else {
+        panic!("no places: {answer:?}");
     };
-    let ids: Vec<DeviceId> = drives.iter().map(|drive| drive.id).collect();
+    let ids: Vec<BackupPlaceId> = places.iter().map(|place| place.id).collect();
     assert_eq!(
         ids,
-        vec![DeviceId(Uuid::from_u128(2)), DeviceId(Uuid::from_u128(1))]
+        vec![
+            BackupPlaceId(Uuid::from_u128(2)),
+            BackupPlaceId(Uuid::from_u128(3)),
+            BackupPlaceId(Uuid::from_u128(1))
+        ],
+        "blue stick, NAS, Red disk"
     );
 }

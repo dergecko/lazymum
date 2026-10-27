@@ -12,7 +12,7 @@ use crate::ports::repository::Repository;
 use crate::use_cases::{EntityKind, find_existing};
 
 impl<P: Ports> Configuration<P> {
-    /// Creates a destination group with a name no other destination group has.
+    /// Creates a destination group with a name no other destination group has, in existing places.
     pub async fn create_destination_group(
         &self,
         name: Name,
@@ -21,6 +21,8 @@ impl<P: Ports> Configuration<P> {
         ensure_name_is_free(self.ports.destination_groups(), &name, None).await?;
         let id = DestinationGroupId::from_uuid(self.ports.id_generator().new_uuid());
         let group = DestinationGroup::new(id, name, destinations)?;
+        // Resolving the folders also refuses places that don't exist.
+        self.local_folders_of(&group, &[]).await?;
         self.ports.destination_groups().save(&group).await?;
         Ok(id)
     }
@@ -41,6 +43,8 @@ impl<P: Ports> Configuration<P> {
         ensure_name_is_free(self.ports.destination_groups(), &name, Some(id)).await?;
         group.rename(name);
         group.replace_destinations(destinations)?;
+        // Resolving the folders also refuses places that don't exist.
+        let local_folders = self.local_folders_of(&group, &[]).await?;
         for plan in self
             .plans_matching(|plan| plan.destination_group_id() == id)
             .await?
@@ -51,7 +55,7 @@ impl<P: Ports> Configuration<P> {
                 EntityKind::SourceGroup,
             )
             .await?;
-            check_destinations_outside_sources(&source_group, &group)?;
+            check_destinations_outside_sources(&source_group, &local_folders)?;
         }
         self.ports.destination_groups().save(&group).await?;
         Ok(())
@@ -80,14 +84,17 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::testing::places::folder_destination;
     use crate::use_cases::configuration::test_support::{
         Fixture, absolute_paths, destination_group_id, name,
     };
 
-    fn local_folders(paths: &[&str]) -> Vec<Destination> {
-        absolute_paths(paths)
-            .into_iter()
-            .map(|path| Destination::LocalFolder { path })
+    /// Destinations writing into folder places for `folders`, which are stored first.
+    async fn local_folders(fixture: &Fixture, folders: &[&str]) -> Vec<Destination> {
+        fixture.store_folder_places(folders).await;
+        folders
+            .iter()
+            .map(|folder| folder_destination(folder))
             .collect()
     }
 
@@ -97,7 +104,7 @@ mod tests {
 
         let id = fixture
             .configuration
-            .create_destination_group(name("NAS"), local_folders(&["/mnt/nas"]))
+            .create_destination_group(name("NAS"), local_folders(&fixture, &["/mnt/nas"]).await)
             .await
             .unwrap();
 
@@ -110,7 +117,25 @@ mod tests {
             .unwrap();
         assert_eq!(id, DestinationGroupId::from_uuid(Uuid::from_u128(1)));
         assert_eq!(stored.name(), &name("NAS"));
-        assert_eq!(stored.destinations(), local_folders(&["/mnt/nas"]));
+        assert_eq!(
+            stored.destinations(),
+            local_folders(&fixture, &["/mnt/nas"]).await
+        );
+    }
+
+    #[tokio::test]
+    async fn should_refuse_a_destination_in_a_place_that_does_not_exist() {
+        let fixture = Fixture::new();
+
+        let result = fixture
+            .configuration
+            .create_destination_group(name("NAS"), vec![folder_destination("/mnt/nas")])
+            .await;
+
+        assert_eq!(
+            result,
+            Err(ConfigurationError::NotFound(EntityKind::BackupPlace))
+        );
     }
 
     #[tokio::test]
@@ -122,7 +147,7 @@ mod tests {
 
         let result = fixture
             .configuration
-            .create_destination_group(name("nas"), local_folders(&["/mnt/other"]))
+            .create_destination_group(name("nas"), local_folders(&fixture, &["/mnt/other"]).await)
             .await;
 
         assert_eq!(result, Err(ConfigurationError::NameTaken(name("nas"))));
@@ -154,7 +179,11 @@ mod tests {
 
         fixture
             .configuration
-            .update_destination_group(id, name("Server"), local_folders(&["/mnt/server"]))
+            .update_destination_group(
+                id,
+                name("Server"),
+                local_folders(&fixture, &["/mnt/server"]).await,
+            )
             .await
             .unwrap();
 
@@ -166,7 +195,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored.name(), &name("Server"));
-        assert_eq!(stored.destinations(), local_folders(&["/mnt/server"]));
+        assert_eq!(
+            stored.destinations(),
+            local_folders(&fixture, &["/mnt/server"]).await
+        );
     }
 
     #[tokio::test]
@@ -178,7 +210,7 @@ mod tests {
             .update_destination_group(
                 destination_group_id(200),
                 name("NAS"),
-                local_folders(&["/mnt/nas"]),
+                local_folders(&fixture, &["/mnt/nas"]).await,
             )
             .await;
 
@@ -206,7 +238,7 @@ mod tests {
             .update_destination_group(
                 destination_group,
                 name("NAS"),
-                local_folders(&["/home/anna/backups"]),
+                local_folders(&fixture, &["/home/anna/backups"]).await,
             )
             .await;
 
@@ -226,7 +258,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(stored.destinations(), local_folders(&["/mnt/nas"]));
+        assert_eq!(
+            stored.destinations(),
+            local_folders(&fixture, &["/mnt/nas"]).await
+        );
     }
 
     #[tokio::test]

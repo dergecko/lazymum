@@ -88,6 +88,12 @@ impl<P: Ports> Engine<P> {
                     .await;
                 self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
             }
+            Command::EditPlanWithGroups { id, plan } => {
+                let result = configuration
+                    .edit_plan_with_groups(id.into_domain(), plan.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
             Command::UpdatePlan { id, settings } => {
                 let result = configuration
                     .update_plan(id.into_domain(), settings.try_into_domain()?)
@@ -132,6 +138,28 @@ impl<P: Ports> Engine<P> {
                     .map_err(IntoRejection::into_rejection)?;
                 self.publish(Event::PreferencesChanged { preferences });
                 Ok(CommandAccepted::Done)
+            }
+            Command::AddFolderPlace { name, path } => {
+                let result = configuration
+                    .add_folder_place(name.try_into_domain()?, path.try_into_domain()?)
+                    .await;
+                self.accept_change(result, |id| CommandAccepted::PlaceAdded(id.to_view()))
+            }
+            Command::RenamePlace { id, name } => {
+                let result = configuration
+                    .rename_place(id.into_domain(), name.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
+            Command::MoveFolderPlace { id, path } => {
+                let result = configuration
+                    .move_folder_place(id.into_domain(), path.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
+            Command::DeletePlace { id } => {
+                let result = configuration.delete_place(id.into_domain()).await;
+                self.accept_done(result)
             }
             Command::RegisterUsbDrive { mount_path, label } => {
                 let device_id = self

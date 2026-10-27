@@ -39,7 +39,7 @@ impl Ports for LocalPorts {
     type SourceGroups = SqliteDatabase;
     type DestinationGroups = SqliteDatabase;
     type Plans = SqliteDatabase;
-    type UsbDevices = SqliteDatabase;
+    type BackupPlaces = SqliteDatabase;
     type History = SqliteDatabase;
     type Preferences = SqliteDatabase;
     type FileSystem = LocalFileSystem;
@@ -60,7 +60,7 @@ impl Ports for LocalPorts {
         &self.database
     }
 
-    fn usb_devices(&self) -> &SqliteDatabase {
+    fn backup_places(&self) -> &SqliteDatabase {
         &self.database
     }
 

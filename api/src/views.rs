@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BackupPlanId, DestinationGroupId, DeviceId, ExecutionRecordId, SourceGroupId};
+use crate::ids::{
+    BackupPlaceId, BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId,
+};
 
 /// A source group with its folders.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,21 +20,48 @@ pub struct SourceGroupView {
     pub source_folders: Vec<PathBuf>,
 }
 
-/// A place backups are written to.
+/// Where a plan writes backups: a backup place and the folder inside it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct DestinationView {
+    /// The backup place.
+    pub place_id: BackupPlaceId,
+    /// Folder inside the place, `/`-separated. `None` means the place itself.
+    pub subfolder: Option<String>,
+}
+
+/// Where the user wants a plan to back up to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DestinationView {
-    /// A folder on a local disk or a mounted network share.
-    LocalFolder {
+pub enum DestinationChoiceView {
+    /// A stored backup place, or a folder inside it.
+    Place(DestinationView),
+    /// A folder picked right now, saved as a backup place with the plan unless one has its path.
+    NewFolder {
         /// The folder.
         path: PathBuf,
     },
-    /// A registered USB drive.
-    UsbDrive {
-        /// The drive.
-        device_id: DeviceId,
-        /// Folder on the drive, `/`-separated. `None` means the drive's root.
-        subfolder: Option<String>,
+}
+
+/// A place backups are written to, like a folder or a registered USB drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPlaceView {
+    /// The id plans refer to it by.
+    pub id: BackupPlaceId,
+    /// The name the user gave it.
+    pub name: String,
+    /// What kind of place it is.
+    pub kind: PlaceKindView,
+}
+
+/// What kind of place a backup place is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlaceKindView {
+    /// A folder on a local disk or a mounted network share.
+    Folder {
+        /// The folder.
+        path: PathBuf,
     },
+    /// A USB drive, found wherever it is plugged in.
+    UsbDrive,
 }
 
 /// A destination group with its destinations.
@@ -117,15 +146,15 @@ pub enum UsbTriggerModeView {
     AskFirst,
 }
 
-/// Everything the new-plan wizard collects. The engine creates the plan's groups with it.
+/// Everything the user chooses for a plan together with its folders and destinations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NewPlanView {
+pub struct PlanWithGroupsView {
     /// The plan's name.
     pub name: String,
     /// The folders to back up.
     pub source_folders: Vec<PathBuf>,
     /// Where to back them up to.
-    pub destinations: Vec<DestinationView>,
+    pub destinations: Vec<DestinationChoiceView>,
     /// When it runs automatically. `None` for manual and USB runs only.
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
@@ -330,15 +359,6 @@ pub struct PreferencesView {
     pub starts_with_computer: bool,
 }
 
-/// A registered USB drive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UsbDeviceView {
-    /// The id in the drive's marker file.
-    pub id: DeviceId,
-    /// The name the user gave it.
-    pub label: String,
-}
-
 /// What a drive can store, for warning before using it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DestinationCapabilitiesView {
@@ -358,8 +378,23 @@ pub struct ConnectedDriveView {
     /// The name the operating system shows.
     pub volume_label: String,
     /// The registered drive it is, if it is one.
-    pub registered: Option<UsbDeviceView>,
+    pub registered: Option<BackupPlaceView>,
     /// What it can store, `None` when it can't be written to.
+    pub capabilities: Option<DestinationCapabilitiesView>,
+}
+
+/// A backup place as the places screen shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupPlaceOverviewView {
+    /// The place.
+    pub place: BackupPlaceView,
+    /// Names of the plans backing up into it, sorted.
+    pub used_by: Vec<String>,
+    /// Where it is right now: the folder, or where the drive is mounted. `None` when it isn't available.
+    pub location: Option<PathBuf>,
+    /// Free space where it is, `None` when it isn't available or unknown.
+    pub free_space_in_bytes: Option<u64>,
+    /// What it can store, `None` when it isn't available or can't be written to.
     pub capabilities: Option<DestinationCapabilitiesView>,
 }
 

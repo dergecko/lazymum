@@ -3,14 +3,14 @@ use std::time::Duration;
 
 use api::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
-use api::views::{
-    DestinationView, HistoryEntryView, PlanSettingsView, ScheduleView, UsbTriggerModeView,
-};
+use api::views::{HistoryEntryView, PlanSettingsView, ScheduleView, UsbTriggerModeView};
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
+use crate::ports::repository::Repository as _;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second, path};
+use crate::testing::places::{folder_destination_view, folder_place};
 
 /// Longest a test waits for the engine before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -73,10 +73,15 @@ impl Fixture {
     }
 
     async fn create_destination_group(&self, name: &str, folder: &str) -> DestinationGroupId {
+        self.ports
+            .backup_places
+            .save(&folder_place(folder))
+            .await
+            .unwrap();
         match self
             .command(Command::CreateDestinationGroup {
                 name: name.to_string(),
-                destinations: vec![DestinationView::LocalFolder { path: path(folder) }],
+                destinations: vec![folder_destination_view(folder)],
             })
             .await
         {

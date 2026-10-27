@@ -15,7 +15,7 @@ CREATE TABLE plans (
     document TEXT NOT NULL
 );
 
-CREATE TABLE usb_devices (
+CREATE TABLE backup_places (
     id TEXT PRIMARY KEY NOT NULL,
     document TEXT NOT NULL
 );

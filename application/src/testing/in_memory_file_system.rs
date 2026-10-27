@@ -605,7 +605,14 @@ impl FileSystem for InMemoryFileSystem {
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<DestinationCapabilities, FileSystemError>> + Send {
-        ready(Ok(self.state().destination_capabilities(path)))
+        let state = self.state();
+        // The real probe writes into the folder, so a missing folder can't be probed.
+        let result = if matches!(state.entries.get(path.as_path()), Some(Entry::Directory)) {
+            Ok(state.destination_capabilities(path))
+        } else {
+            Err(error(path.as_path(), FileSystemErrorKind::NotFound))
+        };
+        ready(result)
     }
 
     fn free_space_in_bytes(
@@ -820,6 +827,12 @@ mod tests {
         };
         let file_system = InMemoryFileSystem::default();
         file_system.set_capabilities(&absolute_path("/media/usb"), fat32);
+        for folder in ["/media/usb/lazymum", "/home/anna"] {
+            file_system
+                .create_directory_all(&absolute_path(folder))
+                .await
+                .unwrap();
+        }
 
         let on_usb = file_system
             .destination_capabilities(&absolute_path("/media/usb/lazymum"))

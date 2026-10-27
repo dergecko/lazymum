@@ -1,10 +1,10 @@
 //! Backups started or readied when a registered drive is plugged in.
 
-use api::ids::DeviceId;
+use api::ids::BackupPlaceId;
 use api::views::{DestinationView, OutcomeView, TriggerView};
+use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::UsbTriggerMode;
-use domain::configuration::usb_device::UsbDevice;
-use domain::ids::DeviceId as DomainDeviceId;
+use domain::ids::BackupPlaceId as DomainDeviceId;
 use domain::name::Name;
 use domain::usb::marker_file::{Marker, marker_file_on};
 use jiff::SignedDuration;
@@ -17,8 +17,8 @@ use crate::testing::stored_plan::StoredPlan;
 
 const STICK: &str = "/media/stick";
 
-fn device_id() -> DeviceId {
-    DeviceId(Uuid::from_u128(7))
+fn device_id() -> BackupPlaceId {
+    BackupPlaceId(Uuid::from_u128(7))
 }
 
 /// Ports with a registered stick that isn't plugged in yet, and a source file to back up.
@@ -30,10 +30,11 @@ async fn ports_with_registered_stick() -> Arc<InMemoryPorts> {
         at_second(0),
     );
     ports
-        .usb_devices
-        .save(&UsbDevice::new(
+        .backup_places
+        .save(&BackupPlace::new(
             DomainDeviceId::from_uuid(device_id().0),
             Name::new("Blue stick").unwrap(),
+            PlaceKind::UsbDrive,
         ))
         .await
         .unwrap();
@@ -53,7 +54,7 @@ async fn store_plan(ports: &InMemoryPorts, usb_trigger_mode: UsbTriggerMode) -> 
 
 fn plug_in_stick(ports: &InMemoryPorts) {
     let marker = Marker {
-        device_id: DomainDeviceId::from_uuid(device_id().0),
+        place_id: DomainDeviceId::from_uuid(device_id().0),
     };
     ports.file_system.add_file(
         &marker_file_on(&absolute_path(STICK)),
@@ -103,7 +104,7 @@ async fn should_back_up_only_to_a_drive_when_it_is_plugged_in() {
     assert_eq!(history[0].outcome, Some(OutcomeView::Success));
     assert!(matches!(
         history[0].destination,
-        Some(DestinationView::UsbDrive { device_id: id, .. }) if id == device_id()
+        Some(DestinationView { place_id: id, .. }) if id == device_id()
     ));
 }
 

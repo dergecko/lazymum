@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    DestinationView, NewPlanView, ScheduleView, TimeOfDayView, UsbDeviceView, UsbTriggerModeView,
-    WeekdayView,
+    BackupPlaceView, DestinationChoiceView, DestinationView, PlaceKindView, PlanSettingsView,
+    PlanWithGroupsView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
 };
 
 use crate::localization::Localization;
@@ -41,17 +41,37 @@ pub enum ScheduleChoice {
     EveryNumberOfHours,
 }
 
-/// A registered drive chosen as a destination, with the folder on it.
+/// A place chosen to back up to: a saved backup place or a folder picked right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChosenDrive {
-    /// The drive.
-    pub drive: UsbDeviceView,
-    /// Folder on the drive as typed, empty for the drive itself.
+pub enum PlaceChoice {
+    /// A saved backup place, folder or drive.
+    Saved(BackupPlaceView),
+    /// A folder picked right now, saved as a backup place with the plan.
+    NewFolder(PathBuf),
+}
+
+/// A place chosen as a destination, with the folder inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenPlace {
+    /// The place.
+    pub place: PlaceChoice,
+    /// Folder inside the place as typed, empty for the place itself.
     pub subfolder: String,
 }
 
-impl ChosenDrive {
-    /// The folder on the drive, `/`-separated whatever the user typed, `None` for the drive itself.
+impl ChosenPlace {
+    /// Whether the place is a USB drive.
+    pub fn is_usb_drive(&self) -> bool {
+        matches!(
+            &self.place,
+            PlaceChoice::Saved(BackupPlaceView {
+                kind: PlaceKindView::UsbDrive,
+                ..
+            })
+        )
+    }
+
+    /// The folder inside the place, `/`-separated whatever the user typed, `None` for the place itself.
     pub fn subfolder(&self) -> Option<String> {
         let subfolder = self.subfolder.trim().replace('\\', "/");
         let subfolder = subfolder.trim_matches('/');
@@ -66,12 +86,10 @@ pub struct Wizard {
     pub step: WizardStep,
     /// Folders to back up, in the order they were added.
     pub source_folders: Vec<PathBuf>,
-    /// Folders to back up to, in the order they were added.
-    pub destinations: Vec<PathBuf>,
-    /// Registered drives to back up to, in the order they were added.
-    pub drives: Vec<ChosenDrive>,
-    /// The registered drives to choose from.
-    pub available_drives: Vec<UsbDeviceView>,
+    /// Places to back up to, in the order they were added.
+    pub chosen_places: Vec<ChosenPlace>,
+    /// The saved backup places to choose from.
+    pub available_places: Vec<BackupPlaceView>,
     /// What the plan does when one of its drives is plugged in.
     pub usb_trigger_mode: UsbTriggerModeView,
     /// Which kind of schedule is chosen.
@@ -97,9 +115,8 @@ impl Default for Wizard {
         Self {
             step: WizardStep::SourceFolders,
             source_folders: Vec::new(),
-            destinations: Vec::new(),
-            drives: Vec::new(),
-            available_drives: Vec::new(),
+            chosen_places: Vec::new(),
+            available_places: Vec::new(),
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
             schedule_choice: ScheduleChoice::Manual,
             time_of_day: TimeOfDayView { hour: 8, minute: 0 },
@@ -149,37 +166,138 @@ impl Wizard {
         }
     }
 
-    /// Adds a folder to back up to, unless it is already listed.
+    /// Adds a picked folder to back up to, as its saved place if it has one, unless it is already listed.
     pub fn add_destination(&mut self, folder: PathBuf) {
-        if !self.destinations.contains(&folder) {
-            self.destinations.push(folder);
-        }
-    }
-
-    /// Adds a registered drive to back up to, unless it is already listed.
-    pub fn add_drive(&mut self, drive: UsbDeviceView) {
-        if !self.drives.iter().any(|chosen| chosen.drive.id == drive.id) {
-            self.drives.push(ChosenDrive {
-                drive,
+        let saved = self
+            .available_places
+            .iter()
+            .find(|place| matches!(&place.kind, PlaceKindView::Folder { path } if *path == folder));
+        if let Some(place) = saved.cloned() {
+            self.add_place(place);
+        } else if !self
+            .chosen_places
+            .iter()
+            .any(|chosen| chosen.place == PlaceChoice::NewFolder(folder.clone()))
+        {
+            self.chosen_places.push(ChosenPlace {
+                place: PlaceChoice::NewFolder(folder),
                 subfolder: String::new(),
             });
         }
     }
 
-    /// The registered drives not chosen yet.
-    pub fn drives_to_add(&self) -> Vec<UsbDeviceView> {
-        self.available_drives
+    /// Adds a saved backup place to back up to, unless it is already listed.
+    pub fn add_place(&mut self, place: BackupPlaceView) {
+        if !self.is_chosen(&place) {
+            self.chosen_places.push(ChosenPlace {
+                place: PlaceChoice::Saved(place),
+                subfolder: String::new(),
+            });
+        }
+    }
+
+    /// The saved backup places not chosen yet.
+    pub fn places_to_add(&self) -> Vec<BackupPlaceView> {
+        self.available_places
             .iter()
-            .filter(|drive| !self.drives.iter().any(|chosen| chosen.drive.id == drive.id))
+            .filter(|place| !self.is_chosen(place))
             .cloned()
             .collect()
+    }
+
+    /// Whether one of the chosen places is a USB drive, so the plan needs to know what to do when it is plugged in.
+    pub fn has_usb_drive(&self) -> bool {
+        self.chosen_places.iter().any(ChosenPlace::is_usb_drive)
+    }
+
+    fn is_chosen(&self, place: &BackupPlaceView) -> bool {
+        self.chosen_places.iter().any(|chosen| match &chosen.place {
+            PlaceChoice::Saved(saved) => saved.id == place.id,
+            PlaceChoice::NewFolder(_) => false,
+        })
+    }
+
+    /// The form filled with a plan's settings, folders and destinations, to change them.
+    ///
+    /// Destinations are shown with their place from `places`, a place that is gone with a placeholder name.
+    pub fn from_plan(
+        settings: &PlanSettingsView,
+        source_folders: &[PathBuf],
+        destinations: &[DestinationView],
+        places: Vec<BackupPlaceView>,
+        localization: &Localization,
+    ) -> Self {
+        let mut wizard = Self {
+            step: WizardStep::Summary,
+            source_folders: source_folders.to_vec(),
+            versions_to_keep: settings.versions_to_keep,
+            usb_trigger_mode: settings.usb_trigger_mode,
+            typed_name: Some(settings.name.clone()),
+            ..Self::default()
+        };
+        for destination in destinations {
+            let place = places
+                .iter()
+                .find(|place| place.id == destination.place_id)
+                .cloned()
+                .unwrap_or_else(|| BackupPlaceView {
+                    id: destination.place_id,
+                    name: localization.text("destination-unknown-place"),
+                    kind: PlaceKindView::UsbDrive,
+                });
+            wizard.chosen_places.push(ChosenPlace {
+                place: PlaceChoice::Saved(place),
+                subfolder: destination.subfolder.clone().unwrap_or_default(),
+            });
+        }
+        match &settings.schedule {
+            None => wizard.schedule_choice = ScheduleChoice::Manual,
+            Some(ScheduleView::Daily { time_of_day }) => {
+                wizard.schedule_choice = ScheduleChoice::Daily;
+                wizard.time_of_day = *time_of_day;
+            }
+            Some(ScheduleView::Weekly {
+                weekdays,
+                time_of_day,
+            }) => {
+                wizard.schedule_choice = ScheduleChoice::Weekly;
+                wizard.weekdays = weekdays.clone();
+                wizard.time_of_day = *time_of_day;
+            }
+            Some(ScheduleView::EveryNumberOfHours { hours }) => {
+                wizard.schedule_choice = ScheduleChoice::EveryNumberOfHours;
+                wizard.hours = *hours;
+            }
+        }
+        wizard.available_places = places;
+        wizard
     }
 
     /// Whether the current step is complete enough to go on.
     pub fn can_go_next(&self) -> bool {
         match self.step {
+            WizardStep::Summary => self.is_step_complete(WizardStep::Summary) && !self.is_creating,
+            step => self.is_step_complete(step),
+        }
+    }
+
+    /// Whether every part is complete, as the one-page form needs it.
+    pub fn is_complete(&self) -> bool {
+        [
+            WizardStep::SourceFolders,
+            WizardStep::Destinations,
+            WizardStep::Schedule,
+            WizardStep::VersionsToKeep,
+            WizardStep::Summary,
+        ]
+        .into_iter()
+        .all(|step| self.is_step_complete(step))
+    }
+
+    fn is_step_complete(&self, step: WizardStep) -> bool {
+        match step {
             WizardStep::SourceFolders => !self.source_folders.is_empty(),
-            WizardStep::Destinations => !self.destinations.is_empty() || !self.drives.is_empty(),
+            WizardStep::Destinations => !self.chosen_places.is_empty(),
             WizardStep::Schedule => match self.schedule_choice {
                 ScheduleChoice::Weekly => !self.weekdays.is_empty(),
                 ScheduleChoice::EveryNumberOfHours => self.hours > 0,
@@ -188,7 +306,7 @@ impl Wizard {
             WizardStep::VersionsToKeep => {
                 (1..=MAXIMUM_VERSIONS_TO_KEEP).contains(&self.versions_to_keep)
             }
-            WizardStep::Summary => self.has_name() && !self.is_creating,
+            WizardStep::Summary => self.has_name(),
         }
     }
 
@@ -223,7 +341,7 @@ impl Wizard {
     }
 
     /// What the wizard collected, as the engine command expects it.
-    pub fn new_plan(&self, localization: &Localization) -> NewPlanView {
+    pub fn new_plan(&self, localization: &Localization) -> PlanWithGroupsView {
         let schedule = match self.schedule_choice {
             ScheduleChoice::Manual => None,
             ScheduleChoice::Daily => Some(ScheduleView::Daily {
@@ -237,19 +355,21 @@ impl Wizard {
                 Some(ScheduleView::EveryNumberOfHours { hours: self.hours })
             }
         };
-        NewPlanView {
+        PlanWithGroupsView {
             name: self.name(localization).trim().to_string(),
             source_folders: self.source_folders.clone(),
             destinations: self
-                .destinations
+                .chosen_places
                 .iter()
-                .map(|folder| DestinationView::LocalFolder {
-                    path: folder.clone(),
+                .map(|chosen| match &chosen.place {
+                    PlaceChoice::Saved(place) => DestinationChoiceView::Place(DestinationView {
+                        place_id: place.id,
+                        subfolder: chosen.subfolder(),
+                    }),
+                    PlaceChoice::NewFolder(path) => {
+                        DestinationChoiceView::NewFolder { path: path.clone() }
+                    }
                 })
-                .chain(self.drives.iter().map(|chosen| DestinationView::UsbDrive {
-                    device_id: chosen.drive.id,
-                    subfolder: chosen.subfolder(),
-                }))
                 .collect(),
             schedule,
             versions_to_keep: self.versions_to_keep,

@@ -198,11 +198,9 @@ mod tests {
     use api::ids as api_ids;
 
     use api::views::{
-        CannotStoreReasonView, DestinationView, FailedFileView, FileProblemView, HistoryEntryView,
-        OutcomeView, ProgressView, StatisticsView, TriggerView,
+        CannotStoreReasonView, FailedFileView, FileProblemView, HistoryEntryView, OutcomeView,
+        ProgressView, StatisticsView, TriggerView,
     };
-
-    use domain::configuration::destination_group::Destination;
 
     use domain::ids::{BackupPlanId, ExecutionRecordId};
 
@@ -218,7 +216,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::testing::paths::{absolute_path, path};
+
+    use crate::testing::places::{folder_destination, folder_destination_view};
     use test_case::test_case;
 
     #[test]
@@ -226,9 +225,7 @@ mod tests {
         let mut record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(5)),
             BackupPlanId::from_uuid(Uuid::from_u128(3)),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            folder_destination("/mnt/nas"),
             RunTrigger::UsbDrive,
             Timestamp::from_second(1_778_572_800).unwrap(),
             Some(ExecutionRecordId::from_uuid(Uuid::from_u128(4))),
@@ -259,9 +256,7 @@ mod tests {
             HistoryEntryView {
                 id: api_ids::ExecutionRecordId(Uuid::from_u128(5)),
                 plan_id: api_ids::BackupPlanId(Uuid::from_u128(3)),
-                destination: Some(DestinationView::LocalFolder {
-                    path: path("/mnt/nas")
-                }),
+                destination: Some(folder_destination_view("/mnt/nas")),
                 trigger: TriggerView::UsbDrive,
                 started_at: Timestamp::from_second(1_778_572_800).unwrap(),
                 finished_at: Some(Timestamp::from_second(1_778_572_860).unwrap()),
@@ -320,9 +315,7 @@ mod tests {
         let mut record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(5)),
             BackupPlanId::from_uuid(Uuid::from_u128(3)),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            folder_destination("/mnt/nas"),
             RunTrigger::Manual,
             Timestamp::from_second(1_778_572_800).unwrap(),
             None,

@@ -10,6 +10,7 @@ pub mod in_memory_ports;
 pub mod in_memory_preferences;
 pub mod in_memory_repository;
 pub mod paths;
+pub mod places;
 pub mod preferences_repository_contract;
 pub mod repository_contract;
 pub mod sequential_id_generator;

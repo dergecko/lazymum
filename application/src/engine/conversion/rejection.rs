@@ -2,6 +2,7 @@
 
 use api::messages::{EntityKind as ApiEntityKind, RejectionReason};
 use domain::absolute_path::AbsolutePathError;
+use domain::configuration::backup_place::BackupPlaceError;
 use domain::configuration::backup_plan::DestinationInsideSource;
 use domain::configuration::destination_group::DestinationGroupError;
 use domain::configuration::schedule::ScheduleError;
@@ -94,6 +95,7 @@ impl ToView for EntityKind {
         match self {
             EntityKind::SourceGroup => ApiEntityKind::SourceGroup,
             EntityKind::DestinationGroup => ApiEntityKind::DestinationGroup,
+            EntityKind::BackupPlace => ApiEntityKind::BackupPlace,
             EntityKind::Plan => ApiEntityKind::Plan,
         }
     }
@@ -128,6 +130,12 @@ impl IntoRejection for ConfigurationError {
             ConfigurationError::InvalidSourceGroup(error) => error.into_rejection(),
             ConfigurationError::InvalidDestinationGroup(error) => error.into_rejection(),
             ConfigurationError::DestinationInsideSource(error) => error.into_rejection(),
+            ConfigurationError::FolderAlreadySaved(path) => RejectionReason::FolderAlreadySaved {
+                path: path.to_view(),
+            },
+            ConfigurationError::InvalidBackupPlace(BackupPlaceError::NotAFolder) => {
+                RejectionReason::NotAFolder
+            }
             ConfigurationError::Repository(error) => error.into_rejection(),
         }
     }

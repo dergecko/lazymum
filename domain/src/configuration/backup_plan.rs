@@ -3,7 +3,6 @@
 use jiff::Zoned;
 
 use crate::absolute_path::AbsolutePath;
-use crate::configuration::destination_group::{Destination, DestinationGroup};
 use crate::configuration::retention_policy::RetentionPolicy;
 use crate::configuration::schedule::Schedule;
 use crate::configuration::source_group::SourceGroup;
@@ -154,18 +153,13 @@ impl BackupPlan {
     }
 }
 
-/// Fails when a local destination lies inside a source folder. USB drives are checked once mounted.
+/// Fails when one of the local destination folders lies inside a source folder.
+///
+/// The caller resolves the destinations to folders. USB drives are left out until they are mounted.
 pub fn check_destinations_outside_sources(
     source_group: &SourceGroup,
-    destination_group: &DestinationGroup,
+    local_destinations: &[AbsolutePath],
 ) -> Result<(), DestinationInsideSource> {
-    let local_destinations = destination_group
-        .destinations()
-        .iter()
-        .filter_map(|destination| match destination {
-            Destination::LocalFolder { path } => Some(path),
-            Destination::UsbDrive { .. } => None,
-        });
     for destination in local_destinations {
         if let Some(source_folder) = source_group
             .source_folders()
@@ -184,8 +178,7 @@ pub fn check_destinations_outside_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::DeviceId;
-    use crate::test_support::{absolute_path, local_folder};
+    use crate::test_support::absolute_path;
     use jiff::civil::time;
     use std::num::NonZeroU8;
     use uuid::Uuid;
@@ -220,13 +213,8 @@ mod tests {
         .unwrap()
     }
 
-    fn destination_group(destinations: Vec<Destination>) -> DestinationGroup {
-        DestinationGroup::new(
-            DestinationGroupId::from_uuid(Uuid::nil()),
-            Name::new("Targets").unwrap(),
-            destinations,
-        )
-        .unwrap()
+    fn folders(paths: &[&str]) -> Vec<AbsolutePath> {
+        paths.iter().map(|path| absolute_path(path)).collect()
     }
 
     #[test]
@@ -275,10 +263,7 @@ mod tests {
     #[test]
     fn should_accept_destinations_outside_sources() {
         let sources = source_group(&["/home/anna/photos"]);
-        let destinations = destination_group(vec![
-            local_folder("/mnt/nas"),
-            local_folder("/home/anna/backups"),
-        ]);
+        let destinations = folders(&["/mnt/nas", "/home/anna/backups"]);
 
         assert_eq!(
             check_destinations_outside_sources(&sources, &destinations),
@@ -289,10 +274,7 @@ mod tests {
     #[test]
     fn should_reject_local_destination_inside_source() {
         let sources = source_group(&["/home/anna/documents", "/home/anna/photos"]);
-        let destinations = destination_group(vec![
-            local_folder("/mnt/nas"),
-            local_folder("/home/anna/photos/backup"),
-        ]);
+        let destinations = folders(&["/mnt/nas", "/home/anna/photos/backup"]);
 
         assert_eq!(
             check_destinations_outside_sources(&sources, &destinations),
@@ -300,20 +282,6 @@ mod tests {
                 destination: absolute_path("/home/anna/photos/backup"),
                 source_folder: absolute_path("/home/anna/photos"),
             })
-        );
-    }
-
-    #[test]
-    fn should_ignore_usb_destinations_until_they_are_mounted() {
-        let sources = source_group(&["/"]);
-        let destinations = destination_group(vec![Destination::UsbDrive {
-            device_id: DeviceId::from_uuid(Uuid::nil()),
-            subfolder: None,
-        }]);
-
-        assert_eq!(
-            check_destinations_outside_sources(&sources, &destinations),
-            Ok(())
         );
     }
 }

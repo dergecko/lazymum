@@ -167,7 +167,7 @@ async fn should_back_up_only_to_the_drive_that_was_plugged_in() {
 
     assert_eq!(records.len(), 1);
     assert!(records[0].destination().is_some_and(|destination| {
-        destination.is_on_drive(DeviceId::from_uuid(Uuid::from_u128(7)))
+        destination.is_at(BackupPlaceId::from_uuid(Uuid::from_u128(7)))
     }));
     assert_eq!(
         fixture.snapshot_names("/mnt/nas", plan).await,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO backup_places (id, document) VALUES (?, ?)\n           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "92e51d7f6061adb8a0dfd26eef0bc6635d30269d9c5a659567a26f353cd08970"
+}

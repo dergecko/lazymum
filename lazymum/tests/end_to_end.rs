@@ -9,7 +9,7 @@ use std::time::Duration;
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
 use api::views::{
-    DestinationView, HistoryEntryView, OutcomeView, PlanSettingsView, UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
 use domain::absolute_path::AbsolutePath;
@@ -84,35 +84,19 @@ impl App {
     }
 
     async fn create_plan(&self, versions_to_keep: u8) -> BackupPlanId {
-        let CommandAccepted::SourceGroupCreated(source_group_id) = self
-            .command(Command::CreateSourceGroup {
-                name: "Home".to_string(),
-                source_folders: vec![self.path("home")],
-            })
-            .await
-        else {
-            panic!("source group not created");
-        };
-        let CommandAccepted::DestinationGroupCreated(destination_group_id) = self
-            .command(Command::CreateDestinationGroup {
-                name: "NAS".to_string(),
-                destinations: vec![DestinationView::LocalFolder {
-                    path: self.path("nas"),
-                }],
-            })
-            .await
-        else {
-            panic!("destination group not created");
-        };
         let CommandAccepted::PlanCreated(plan_id) = self
-            .command(Command::CreatePlan {
-                settings: PlanSettingsView {
+            .command(Command::CreatePlanWithNewGroups {
+                new_plan: PlanWithGroupsView {
                     name: "Daily".to_string(),
-                    source_group_id,
-                    destination_group_id,
+                    source_folders: vec![self.path("home")],
+                    destinations: vec![DestinationChoiceView::NewFolder {
+                        path: self.path("nas"),
+                    }],
                     schedule: None,
                     versions_to_keep,
                     usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                    source_group_suffix: " (folders)".to_string(),
+                    destination_group_suffix: " (destinations)".to_string(),
                 },
             })
             .await
@@ -379,4 +363,23 @@ async fn should_keep_configuration_and_history_across_restarts() {
     let history = app.history(plan_id).await;
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].outcome, Some(OutcomeView::Success));
+}
+
+#[tokio::test]
+async fn should_show_a_folder_picked_for_a_plan_as_a_backup_place_with_its_plan() {
+    let mut app = App::start().await;
+    app.write_file("home/notes.txt", b"first version", 100);
+    let plan_id = app.create_plan(2).await;
+    app.run(plan_id).await;
+
+    let places = match app.engine.query(Query::GetBackupPlacesOverview).await {
+        QueryResult::BackupPlacesOverview(places) => places,
+        other => panic!("no overview: {other:?}"),
+    };
+
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0].place.name, "nas");
+    assert_eq!(places[0].used_by, vec!["Daily".to_string()]);
+    assert_eq!(places[0].location, Some(app.path("nas")));
+    assert!(places[0].free_space_in_bytes.is_some_and(|free| free > 0));
 }

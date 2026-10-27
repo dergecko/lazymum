@@ -53,6 +53,7 @@ pub async fn check_file_system_contract<F: FileSystemFixture>(create_fixture: im
     should_fail_to_read_missing_text_file(&create_fixture()).await;
     should_list_names_directly_inside_a_folder_sorted(&create_fixture()).await;
     should_report_free_space(&create_fixture()).await;
+    should_fail_to_probe_a_missing_folder(&create_fixture()).await;
 }
 
 fn path(root: &AbsolutePath, relative: &str) -> AbsolutePath {
@@ -468,4 +469,16 @@ async fn should_report_free_space<F: FileSystemFixture>(fixture: &F) {
         .expect("free space is known");
 
     assert!(free_space > 0);
+}
+
+async fn should_fail_to_probe_a_missing_folder<F: FileSystemFixture>(fixture: &F) {
+    let result = fixture
+        .file_system()
+        .destination_capabilities(&path(&fixture.root(), "missing"))
+        .await;
+
+    assert_eq!(
+        result.map_err(|error| error.kind),
+        Err(FileSystemErrorKind::NotFound)
+    );
 }

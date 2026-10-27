@@ -110,7 +110,8 @@ impl<P: Ports> Configuration<P> {
             EntityKind::DestinationGroup,
         )
         .await?;
-        check_destinations_outside_sources(&source_group, &destination_group)?;
+        let local_folders = self.local_folders_of(&destination_group, &[]).await?;
+        check_destinations_outside_sources(&source_group, &local_folders)?;
         Ok(())
     }
 }

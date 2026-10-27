@@ -1,6 +1,7 @@
 //! Continuing unfinished snapshots.
 
 use super::*;
+use crate::testing::places::folder_destination;
 
 #[tokio::test]
 async fn should_resume_an_unfinished_snapshot_under_its_original_name() {
@@ -58,9 +59,7 @@ async fn should_link_a_resumed_run_to_the_attempt_that_started_the_snapshot() {
     let mut second_attempt = ExecutionRecord::start(
         ExecutionRecordId::from_uuid(Uuid::from_u128(60)),
         plan,
-        Destination::LocalFolder {
-            path: absolute_path("/mnt/nas"),
-        },
+        folder_destination("/mnt/nas"),
         RunTrigger::Manual,
         at_second(60),
         Some(first_attempt),

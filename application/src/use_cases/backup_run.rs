@@ -11,7 +11,7 @@ use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlanId, DeviceId, ExecutionRecordId};
+use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
 };
@@ -63,7 +63,7 @@ pub enum RunScope {
     /// Every destination, e.g. for "Backup Now" and schedules.
     AllDestinations,
     /// Only the destinations on this drive, because it was just plugged in.
-    OnlyDrive(DeviceId),
+    OnlyDrive(BackupPlaceId),
 }
 
 /// A plan's newest finished snapshot on one destination, for opening it in a file manager.
@@ -127,7 +127,7 @@ impl<P: Ports> BackupRun<P> {
                 break;
             }
             if let RunScope::OnlyDrive(device_id) = scope
-                && !destination.is_on_drive(device_id)
+                && !destination.is_at(device_id)
             {
                 continue;
             }
@@ -189,6 +189,24 @@ impl<P: Ports> BackupRun<P> {
         Ok(folders)
     }
 
+    /// The newest record of the plan on each destination, in the plan's order, leaving out destinations without any.
+    pub async fn latest_records(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
+        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let mut records = Vec::new();
+        for destination in destination_group.destinations() {
+            records.extend(
+                self.ports
+                    .history()
+                    .latest_for_destination(plan.id(), destination)
+                    .await?,
+            );
+        }
+        Ok(records)
+    }
+
     /// A run that failed on a USB drive that was there at the start and is gone now lost its drive.
     ///
     /// That outcome keeps the unfinished snapshot, so plugging the drive in again continues it.
@@ -197,8 +215,11 @@ impl<P: Ports> BackupRun<P> {
         destination: &Destination,
         outcome: RunOutcome,
     ) -> RunOutcome {
-        let is_usb_failure = matches!(destination, Destination::UsbDrive { .. })
-            && matches!(outcome, RunOutcome::Failed(_));
+        let is_on_drive = self
+            .place_of(destination)
+            .await
+            .is_some_and(|place| place.is_usb_drive());
+        let is_usb_failure = is_on_drive && matches!(outcome, RunOutcome::Failed(_));
         if is_usb_failure && self.reachable_root(destination).await.is_none() {
             return RunOutcome::Failed(FailureReason::DeviceRemoved);
         }

@@ -1,16 +1,21 @@
 //! The screens. They only read the view model and report what the user did.
 
-pub(crate) mod drives;
 pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod language;
+pub(crate) mod places;
+pub(crate) mod plan_editor;
 pub(crate) mod settings;
+pub(crate) mod sidebar;
+pub(crate) mod tiles;
 pub(crate) mod wizard;
 
 use std::path::PathBuf;
 
-use api::ids::BackupPlanId;
+use api::ids::{BackupPlaceId, BackupPlanId};
 use api::views::LanguageView;
+
+use crate::view_model::Section;
 
 /// Something the user did, applied to the view model by the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +34,12 @@ pub(crate) enum UserAction {
     CreatePlan,
     /// Asked for the folder dialog to add a folder to the wizard.
     PickFolder(FolderKind),
+    /// Opened the page changing the plan.
+    OpenEditor(BackupPlanId),
+    /// Left the editor without saving.
+    CloseEditor,
+    /// Saved the changed plan.
+    SaveEdit,
     /// Opened the plan's history.
     OpenHistory(BackupPlanId),
     /// Left the history.
@@ -41,18 +52,16 @@ pub(crate) enum UserAction {
     CloseBackupFolders(BackupPlanId),
     /// Chose a backup folder from the list.
     OpenFolder(PathBuf),
-    /// Opened the drives screen.
-    OpenDrives,
-    /// Left the drives screen.
-    CloseDrives,
+    /// Chose a section in the sidebar.
+    ShowSection(Section),
+    /// Saved the folder being added as a place, or the new name of a place.
+    SavePlaceEdit,
+    /// Deleted a place no plan backs up to.
+    DeletePlace(BackupPlaceId),
     /// Saved the name of the drive being named.
     RegisterDrive,
     /// Clicked the flag to switch to the other language.
     SwitchLanguage,
-    /// Opened the settings.
-    OpenSettings,
-    /// Left the settings.
-    CloseSettings,
     /// Switched starting with the computer on or off.
     SetStartsWithComputer(bool),
     /// Chose a language, `None` to follow the computer.
@@ -66,4 +75,8 @@ pub(crate) enum FolderKind {
     SourceFolder,
     /// A folder the backups go to.
     Destination,
+    /// A folder to save as a backup place.
+    NewPlace,
+    /// The new folder of a folder place.
+    MovePlace(BackupPlaceId),
 }

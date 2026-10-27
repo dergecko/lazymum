@@ -13,11 +13,12 @@ use std::sync::Arc;
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
-use domain::ids::{BackupPlanId, DeviceId};
+use domain::ids::{BackupPlaceId, BackupPlanId};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::ports::Ports;
+use crate::use_cases::backup_places::BackupPlaces;
 use crate::use_cases::backup_run::BackupRun;
 use crate::use_cases::configuration::Configuration;
 use crate::use_cases::drives::Drives;
@@ -45,8 +46,8 @@ enum Request {
     ScheduledRunDue { plan_id: BackupPlanId },
     /// Drives were plugged in or unplugged.
     DrivesChanged {
-        plugged_in: Vec<DeviceId>,
-        unplugged: Vec<DeviceId>,
+        plugged_in: Vec<BackupPlaceId>,
+        unplugged: Vec<BackupPlaceId>,
     },
 }
 
@@ -117,6 +118,7 @@ struct Engine<P: Ports> {
     ports: Arc<P>,
     configuration: Configuration<P>,
     drives: Drives<P>,
+    backup_places: BackupPlaces<P>,
     backup_run: Arc<BackupRun<P>>,
     scheduled_runs: Arc<ScheduledRuns<P>>,
     events: broadcast::Sender<Event>,
@@ -134,6 +136,7 @@ impl<P: Ports> Engine<P> {
         Self {
             configuration: Configuration::new(Arc::clone(&ports)),
             drives: Drives::new(Arc::clone(&ports)),
+            backup_places: BackupPlaces::new(Arc::clone(&ports)),
             backup_run: Arc::new(BackupRun::new(Arc::clone(&ports))),
             scheduled_runs: Arc::new(ScheduledRuns::new(Arc::clone(&ports))),
             ports,

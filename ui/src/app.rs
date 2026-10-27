@@ -10,8 +10,21 @@ use api::views::LanguageView;
 
 use crate::connection::{Connection, Repainter};
 use crate::localization::system_language;
+use crate::theme;
 use crate::view_model::ViewModel;
+use crate::views::tiles::page;
 use crate::views::{self, FolderKind, UserAction};
+
+/// Width of the sidebar with the sections.
+const SIDEBAR_WIDTH: f32 = 256.0;
+/// Widest the plans and drives get, so lines stay easy to read.
+const PAGE_WIDTH: f32 = 900.0;
+/// Widest the wizard gets, so its form stays easy to follow.
+const WIZARD_WIDTH: f32 = 780.0;
+/// Widest the history gets, enough for its columns.
+const HISTORY_WIDTH: f32 = 1100.0;
+/// Widest the settings get.
+const SETTINGS_WIDTH: f32 = 720.0;
 
 pub(crate) struct LazymumApp {
     connection: Connection,
@@ -28,6 +41,7 @@ impl LazymumApp {
         forced_language: Option<LanguageView>,
     ) -> Self {
         repainter.attach(creation_context.egui_ctx.clone());
+        theme::apply(&creation_context.egui_ctx);
         let (view_model, outgoing) = ViewModel::start(forced_language, system_language());
         connection.send(outgoing);
         Self {
@@ -61,12 +75,29 @@ impl LazymumApp {
         };
         let kind = *kind;
         self.folder_dialog = None;
-        if let (Some(folder), Some(wizard)) = (picked, self.view_model.wizard.as_mut()) {
-            match kind {
-                FolderKind::SourceFolder => wizard.add_source_folder(folder),
-                FolderKind::Destination => wizard.add_destination(folder),
+        let Some(folder) = picked else {
+            return;
+        };
+        let outgoing = match kind {
+            FolderKind::SourceFolder => {
+                if let Some(form) = self.view_model.open_form_mut() {
+                    form.add_source_folder(folder);
+                }
+                Vec::new()
             }
-        }
+            FolderKind::Destination => {
+                if let Some(form) = self.view_model.open_form_mut() {
+                    form.add_destination(folder);
+                }
+                Vec::new()
+            }
+            FolderKind::NewPlace => {
+                self.view_model.start_adding_folder_place(folder);
+                Vec::new()
+            }
+            FolderKind::MovePlace(id) => self.view_model.move_folder_place(id, folder),
+        };
+        self.connection.send(outgoing);
     }
 
     fn apply(&mut self, action: UserAction, context: &egui::Context) {
@@ -84,26 +115,22 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::CreatePlan => self.view_model.create_plan(),
+            UserAction::OpenEditor(plan_id) => self.view_model.open_editor(plan_id),
+            UserAction::CloseEditor => {
+                self.view_model.close_editor();
+                Vec::new()
+            }
+            UserAction::SaveEdit => self.view_model.save_edit(),
             UserAction::OpenHistory(plan_id) => self.view_model.open_history(plan_id),
             UserAction::CloseHistory => {
                 self.view_model.close_history();
                 Vec::new()
             }
             UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
-            UserAction::OpenDrives => self.view_model.open_drives(),
-            UserAction::CloseDrives => {
-                self.view_model.close_drives();
-                Vec::new()
-            }
+            UserAction::ShowSection(section) => self.view_model.show_section(section),
             UserAction::RegisterDrive => self.view_model.register_drive(),
-            UserAction::OpenSettings => {
-                self.view_model.is_settings_open = true;
-                Vec::new()
-            }
-            UserAction::CloseSettings => {
-                self.view_model.is_settings_open = false;
-                Vec::new()
-            }
+            UserAction::SavePlaceEdit => self.view_model.save_place_edit(),
+            UserAction::DeletePlace(id) => self.view_model.delete_place(id),
             UserAction::SetStartsWithComputer(starts_with_computer) => self
                 .view_model
                 .set_starts_with_computer(starts_with_computer),
@@ -142,40 +169,29 @@ impl eframe::App for LazymumApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let switches_language = egui::Panel::top("language")
-            .show(ui, |ui| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    views::language::flag_button(ui, &self.view_model.localization)
-                })
-                .inner
-            })
+        let sidebar = egui::Frame::new()
+            .fill(theme::SURFACE)
+            .inner_margin(egui::Margin::symmetric(16, 20));
+        let mut actions = egui::Panel::left("sidebar")
+            .frame(sidebar)
+            .resizable(false)
+            .exact_size(SIDEBAR_WIDTH)
+            .show(ui, |ui| views::sidebar::show(ui, &self.view_model))
             .inner;
-        if switches_language {
-            self.apply(UserAction::SwitchLanguage, ui.ctx());
-        }
         let view_model = &mut self.view_model;
-        let actions = egui::CentralPanel::default()
+        let content = egui::Frame::new()
+            .fill(theme::BACKGROUND)
+            .inner_margin(egui::Margin::symmetric(40, 32));
+        let shown = egui::CentralPanel::default()
+            .frame(content)
             .show(ui, |ui| {
-                if let Some(wizard) = view_model.wizard.as_mut() {
-                    views::wizard::show(ui, wizard, &view_model.localization)
-                } else if let Some(history) = &view_model.history {
-                    let rejection = view_model.rejection.as_ref();
-                    let localization = &view_model.localization;
-                    views::history::show(ui, history, rejection, Timestamp::now(), localization)
-                } else if let Some(drives) = view_model.drives.as_mut() {
-                    views::drives::show(ui, drives, &view_model.localization)
-                } else if view_model.is_settings_open {
-                    views::settings::show(
-                        ui,
-                        &view_model.preferences,
-                        view_model.rejection.as_ref(),
-                        &view_model.localization,
-                    )
-                } else {
-                    views::home::show(ui, view_model, Timestamp::now())
-                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| show_page(ui, view_model))
+                    .inner
             })
             .inner;
+        actions.extend(shown);
         let context = ui.ctx().clone();
         for action in actions {
             self.apply(action, &context);
@@ -185,5 +201,49 @@ impl eframe::App for LazymumApp {
         {
             self.view_model.unopened_folder = Some(folder);
         }
+    }
+}
+
+/// Draws the open screen, or the plans when none is open.
+fn show_page(ui: &mut egui::Ui, view_model: &mut ViewModel) -> Vec<UserAction> {
+    let localization = &view_model.localization;
+    if let Some(wizard) = view_model.wizard.as_mut() {
+        page(ui, WIZARD_WIDTH, |ui| {
+            views::wizard::show(ui, wizard, localization)
+        })
+    } else if let Some(editor) = view_model.editor.as_mut() {
+        page(ui, WIZARD_WIDTH, |ui| {
+            views::plan_editor::show(ui, editor, localization)
+        })
+    } else if let Some(history) = &view_model.history {
+        let rejection = view_model.rejection.as_ref();
+        page(ui, HISTORY_WIDTH, |ui| {
+            let places = view_model.places();
+            views::history::show(
+                ui,
+                history,
+                places,
+                rejection,
+                Timestamp::now(),
+                localization,
+            )
+        })
+    } else if let Some(screen) = view_model.places_screen.as_mut() {
+        page(ui, PAGE_WIDTH, |ui| {
+            views::places::show(ui, screen, localization)
+        })
+    } else if view_model.is_settings_open {
+        page(ui, SETTINGS_WIDTH, |ui| {
+            views::settings::show(
+                ui,
+                &view_model.preferences,
+                view_model.rejection.as_ref(),
+                localization,
+            )
+        })
+    } else {
+        page(ui, PAGE_WIDTH, |ui| {
+            views::home::show(ui, view_model, Timestamp::now())
+        })
     }
 }

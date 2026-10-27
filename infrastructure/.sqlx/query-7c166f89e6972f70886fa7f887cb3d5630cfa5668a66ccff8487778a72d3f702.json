@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT document FROM usb_devices WHERE id = ?",
+  "query": "SELECT document FROM backup_places WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "usb_devices",
+            "table": "backup_places",
             "name": "document"
           }
         }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "f98f8d6e959103092087d18cab5b398fad8f72ba0337be09aa01d60bf92c4cd7"
+  "hash": "7c166f89e6972f70886fa7f887cb3d5630cfa5668a66ccff8487778a72d3f702"
 }

@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
-use domain::configuration::usb_device::UsbDevice;
-use domain::ids::{BackupPlanId, DeviceId};
+use domain::ids::{BackupPlaceId, BackupPlanId};
 use domain::name::Name;
 use domain::run::execution_record::FileProblem;
 use domain::snapshot::change_plan::DestinationCapabilities;
@@ -25,7 +25,7 @@ pub struct ConnectedDrive {
     /// The name the operating system shows.
     pub volume_label: String,
     /// The registered drive it is, if it is one.
-    pub registered: Option<UsbDevice>,
+    pub registered: Option<BackupPlace>,
     /// What it can store, `None` when it can't be written to.
     pub capabilities: Option<DestinationCapabilities>,
 }
@@ -34,7 +34,7 @@ pub struct ConnectedDrive {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recognition {
     /// A registered drive.
-    Registered(DeviceId),
+    Registered(BackupPlaceId),
     /// No registered drive, e.g. a stick without a marker or one registered elsewhere.
     NotRegistered,
     /// The marker couldn't be read yet, e.g. because the drive is still mounting. Worth a retry.
@@ -85,7 +85,7 @@ impl<P: Ports> Drives<P> {
 
     /// Drives that could be external and drives with a marker, sorted by where they are mounted.
     pub async fn connected_drives(&self) -> Result<Vec<ConnectedDrive>, RepositoryError> {
-        let registered = self.ports.usb_devices().list().await?;
+        let registered = self.ports.backup_places().list().await?;
         let mut drives = Vec::new();
         for volume in self.ports.mounted_volumes().list().await {
             let marker = self.marker_on(&volume.mount_path).await;
@@ -102,7 +102,7 @@ impl<P: Ports> Drives<P> {
                 registered: marker.and_then(|marker| {
                     registered
                         .iter()
-                        .find(|device| device.id() == marker.device_id)
+                        .find(|device| device.id() == marker.place_id)
                         .cloned()
                 }),
                 mount_path: volume.mount_path,
@@ -121,20 +121,20 @@ impl<P: Ports> Drives<P> {
         &self,
         mount_path: &AbsolutePath,
         label: Name,
-    ) -> Result<DeviceId, DriveError> {
+    ) -> Result<BackupPlaceId, DriveError> {
         let volume = self.mounted_volume(mount_path).await?;
         let existing = self.marker_on(&volume.mount_path).await;
         let device_id = match existing {
-            Some(marker) => marker.device_id,
-            None => DeviceId::from_uuid(self.ports.id_generator().new_uuid()),
+            Some(marker) => marker.place_id,
+            None => BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
         };
         let is_taken = self
             .ports
-            .usb_devices()
+            .backup_places()
             .list()
             .await?
             .iter()
-            .any(|device| device.id() != device_id && device.label().is_same_as(&label));
+            .any(|device| device.id() != device_id && device.name().is_same_as(&label));
         if is_taken {
             return Err(DriveError::NameTaken(label));
         }
@@ -143,7 +143,10 @@ impl<P: Ports> Drives<P> {
                 .file_system()
                 .write_text_file(
                     &marker_file_on(&volume.mount_path),
-                    &Marker { device_id }.to_file_contents(),
+                    &Marker {
+                        place_id: device_id,
+                    }
+                    .to_file_contents(),
                 )
                 .await
                 .map_err(|error| DriveError::CannotWriteMarker {
@@ -152,8 +155,8 @@ impl<P: Ports> Drives<P> {
                 })?;
         }
         self.ports
-            .usb_devices()
-            .save(&UsbDevice::new(device_id, label))
+            .backup_places()
+            .save(&BackupPlace::new(device_id, label, PlaceKind::UsbDrive))
             .await?;
         Ok(device_id)
     }
@@ -179,12 +182,12 @@ impl<P: Ports> Drives<P> {
         };
         let is_registered = self
             .ports
-            .usb_devices()
-            .find(marker.device_id)
+            .backup_places()
+            .find(marker.place_id)
             .await?
-            .is_some();
+            .is_some_and(|place| place.is_usb_drive());
         Ok(if is_registered {
-            Recognition::Registered(marker.device_id)
+            Recognition::Registered(marker.place_id)
         } else {
             Recognition::NotRegistered
         })
@@ -193,7 +196,7 @@ impl<P: Ports> Drives<P> {
     /// The enabled plans with a destination on the drive, the ones a plugged-in drive concerns.
     pub async fn plans_backing_up_to(
         &self,
-        device_id: DeviceId,
+        device_id: BackupPlaceId,
     ) -> Result<Vec<PlanOnDrive>, RepositoryError> {
         let destination_groups = self.ports.destination_groups().list().await?;
         let is_on_drive = |plan: &BackupPlan| {
@@ -204,7 +207,7 @@ impl<P: Ports> Drives<P> {
                     group
                         .destinations()
                         .iter()
-                        .any(|destination| destination.is_on_drive(device_id))
+                        .any(|destination| destination.is_at(device_id))
                 })
         };
         Ok(self
@@ -273,7 +276,7 @@ mod tests {
 
     fn mark(ports: &InMemoryPorts, mount_path: &str, device_id: u128) {
         let marker = Marker {
-            device_id: DeviceId::from_uuid(Uuid::from_u128(device_id)),
+            place_id: BackupPlaceId::from_uuid(Uuid::from_u128(device_id)),
         };
         ports.file_system.add_file(
             &marker_file_on(&absolute_path(mount_path)),
@@ -286,8 +289,12 @@ mod tests {
         Name::new(text).unwrap()
     }
 
-    fn device(id: u128, label: &str) -> UsbDevice {
-        UsbDevice::new(DeviceId::from_uuid(Uuid::from_u128(id)), name(label))
+    fn device(id: u128, label: &str) -> BackupPlace {
+        BackupPlace::new(
+            BackupPlaceId::from_uuid(Uuid::from_u128(id)),
+            name(label),
+            PlaceKind::UsbDrive,
+        )
     }
 
     #[tokio::test]
@@ -298,7 +305,7 @@ mod tests {
         mount(&ports, "/media/disk", "BACKUP", false);
         mark(&ports, "/media/disk", 7);
         ports
-            .usb_devices
+            .backup_places
             .save(&device(7, "Big disk"))
             .await
             .unwrap();
@@ -348,11 +355,17 @@ mod tests {
             .unwrap();
         assert_eq!(
             Marker::parse(&String::from_utf8(marker).unwrap()),
-            Ok(Marker { device_id })
+            Ok(Marker {
+                place_id: device_id
+            })
         );
         assert_eq!(
-            ports.usb_devices.find(device_id).await.unwrap(),
-            Some(UsbDevice::new(device_id, name("Blue stick")))
+            ports.backup_places.find(device_id).await.unwrap(),
+            Some(BackupPlace::new(
+                device_id,
+                name("Blue stick"),
+                PlaceKind::UsbDrive
+            ))
         );
     }
 
@@ -367,7 +380,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(device_id, DeviceId::from_uuid(Uuid::from_u128(7)));
+        assert_eq!(device_id, BackupPlaceId::from_uuid(Uuid::from_u128(7)));
     }
 
     #[tokio::test]
@@ -376,7 +389,7 @@ mod tests {
         mount(&ports, "/media/stick", "STICK", true);
         mark(&ports, "/media/stick", 7);
         ports
-            .usb_devices
+            .backup_places
             .save(&device(7, "Blue stick"))
             .await
             .unwrap();
@@ -387,7 +400,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            ports.usb_devices.list().await.unwrap(),
+            ports.backup_places.list().await.unwrap(),
             vec![device(7, "blue STICK")]
         );
     }
@@ -397,7 +410,7 @@ mod tests {
         let (ports, drives) = fixture();
         mount(&ports, "/media/stick", "STICK", true);
         ports
-            .usb_devices
+            .backup_places
             .save(&device(7, "Blue stick"))
             .await
             .unwrap();
@@ -435,7 +448,7 @@ mod tests {
         mount(&ports, "/media/stick", "STICK", true);
         mark(&ports, "/media/stick", 7);
         ports
-            .usb_devices
+            .backup_places
             .save(&device(7, "Blue stick"))
             .await
             .unwrap();
@@ -444,7 +457,7 @@ mod tests {
 
         assert_eq!(
             recognition,
-            Ok(Recognition::Registered(DeviceId::from_uuid(
+            Ok(Recognition::Registered(BackupPlaceId::from_uuid(
                 Uuid::from_u128(7)
             )))
         );
@@ -491,7 +504,7 @@ mod tests {
         ports.plans.save(&asks_first).await.unwrap();
 
         let plans = drives
-            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(7)))
+            .plans_backing_up_to(BackupPlaceId::from_uuid(Uuid::from_u128(7)))
             .await
             .unwrap();
 
@@ -516,11 +529,11 @@ mod tests {
         ports.plans.save(&disabled).await.unwrap();
 
         let plans = drives
-            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(8)))
+            .plans_backing_up_to(BackupPlaceId::from_uuid(Uuid::from_u128(8)))
             .await
             .unwrap();
         let disabled_plans = drives
-            .plans_backing_up_to(DeviceId::from_uuid(Uuid::from_u128(7)))
+            .plans_backing_up_to(BackupPlaceId::from_uuid(Uuid::from_u128(7)))
             .await
             .unwrap();
 
@@ -545,6 +558,6 @@ mod tests {
                 problem: FileProblem::NotFound,
             })
         );
-        assert_eq!(ports.usb_devices.list().await.unwrap(), Vec::new());
+        assert_eq!(ports.backup_places.list().await.unwrap(), Vec::new());
     }
 }

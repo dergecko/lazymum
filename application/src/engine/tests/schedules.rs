@@ -3,7 +3,6 @@
 use std::sync::Mutex;
 
 use api::views::{OutcomeView, SkipReasonView, TimeOfDayView, TriggerView};
-use domain::configuration::destination_group::Destination;
 use domain::configuration::schedule::Schedule;
 use domain::ids::{BackupPlanId as DomainBackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{ExecutionRecord, RunOutcome, RunStatistics, RunTrigger};
@@ -13,6 +12,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::ports::repository::Repository;
+use crate::testing::places::folder_destination;
 use crate::testing::stored_plan::StoredPlan;
 
 /// The fixture starts at 10:00, so the next 08:00 is 22 hours away.
@@ -30,9 +30,7 @@ async fn store_scheduled_run(ports: &InMemoryPorts, plan_id: BackupPlanId, start
     let mut record = ExecutionRecord::start(
         ExecutionRecordId::from_uuid(Uuid::from_u128(started_at.timestamp().as_second() as u128)),
         DomainBackupPlanId::from_uuid(plan_id.0),
-        Destination::LocalFolder {
-            path: absolute_path("/mnt/nas"),
-        },
+        folder_destination("/mnt/nas"),
         RunTrigger::Schedule,
         started_at.timestamp(),
         None,
