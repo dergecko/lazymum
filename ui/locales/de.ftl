@@ -158,6 +158,7 @@ home-unopened-folder = Der Dateimanager konnte { $folder } nicht öffnen.
 plan-running = Läuft
 plan-latest = { $outcome }, { $moment }
 plan-latest-heading = Letzte Sicherung
+plan-backed-up-to-some = Auf { $count } von { $total } Orten gesichert
 plan-not-backed-up-yet = Noch nicht gesichert
 plan-drive-ready = { $drive } angesteckt, bereit
 plan-next-backup = Nächste Sicherung: { $moment }

@@ -193,15 +193,11 @@ fn should_show_the_plans_and_ask_for_each_latest_history_entry() {
     assert_eq!(
         queries(&follow_ups),
         vec![
-            Query::GetHistory {
-                plan_id: plan_id(1),
-                page_number: 0,
-                page_size: 1
+            Query::GetLatestEntries {
+                plan_id: plan_id(1)
             },
-            Query::GetHistory {
-                plan_id: plan_id(2),
-                page_number: 0,
-                page_size: 1
+            Query::GetLatestEntries {
+                plan_id: plan_id(2)
             },
         ]
     );
@@ -390,7 +386,7 @@ fn should_offer_backup_now_after_starting_over() {
     });
 
     assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
-    assert_eq!(view_model.plans()[0].latest_entry, Some(started_over));
+    assert_eq!(view_model.plans()[0].latest_entries, vec![started_over]);
 }
 
 #[test]
@@ -1320,24 +1316,61 @@ fn should_put_a_skipped_run_at_the_top_of_the_open_history() {
 
     assert_eq!(shown_run_ids(&view_model), vec![9, 10]);
     assert_eq!(
-        view_model.plans()[0].latest_entry,
-        None,
-        "the card keeps showing the run"
+        view_model.plans()[0].latest_entries,
+        Vec::new(),
+        "a skipped run has no destination to show on the card"
     );
 }
 
-#[test_case(None, RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
-#[test_case(Some(OutcomeView::Success), RunState::Running, PlanStatus::Running ; "running whatever came before")]
-#[test_case(Some(OutcomeView::Success), RunState::Idle, PlanStatus::BackedUp ; "backed up")]
-#[test_case(Some(OutcomeView::Stopped), RunState::Idle, PlanStatus::NeedsAttention ; "stopped")]
-#[test_case(Some(OutcomeView::Failed { reason: api::views::FailureView::DeviceRemoved }), RunState::Idle, PlanStatus::Failed ; "failed")]
+fn failed() -> OutcomeView {
+    OutcomeView::Failed {
+        reason: api::views::FailureView::DeviceRemoved,
+    }
+}
+
+/// The plan's entry on the place `place` that ended with `outcome`.
+fn entry_on(place: u128, outcome: OutcomeView) -> HistoryEntryView {
+    HistoryEntryView {
+        id: ExecutionRecordId(Uuid::from_u128(600 + place)),
+        destination: Some(DestinationView {
+            place_id: device_id(place),
+            subfolder: None,
+        }),
+        ..entry(1, outcome, false)
+    }
+}
+
+/// A view model showing the plan "Photos" with the given latest entry on each of its destinations.
+fn showing_entries(entries: Vec<HistoryEntryView>) -> ViewModel {
+    let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
+    let follow_ups = view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &Query::ListPlans),
+        result: QueryResult::Plans(vec![plan(1, "Photos")]),
+    });
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&follow_ups),
+        result: QueryResult::History(entries),
+    });
+    view_model
+}
+
+#[test_case(Vec::new(), RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
+#[test_case(vec![OutcomeView::Success], RunState::Running, PlanStatus::Running ; "running whatever came before")]
+#[test_case(vec![OutcomeView::Success, OutcomeView::Success], RunState::Idle, PlanStatus::BackedUp ; "backed up everywhere")]
+#[test_case(vec![OutcomeView::Stopped], RunState::Idle, PlanStatus::NeedsAttention ; "stopped")]
+#[test_case(vec![OutcomeView::Success, failed()], RunState::Idle, PlanStatus::NeedsAttention ; "backed up to one place but not the other")]
+#[test_case(vec![failed(), failed()], RunState::Idle, PlanStatus::Failed ; "failed everywhere")]
 fn should_tell_how_a_plan_is_doing(
-    outcome: Option<OutcomeView>,
+    outcomes: Vec<OutcomeView>,
     run_state: RunState,
     expected: PlanStatus,
 ) {
-    let latest_entry = outcome.map(|outcome| entry(1, outcome, false));
-    let mut view_model = showing(vec![(plan(1, "Photos"), latest_entry)]);
+    let entries = outcomes
+        .into_iter()
+        .enumerate()
+        .map(|(index, outcome)| entry_on(index as u128 + 1, outcome))
+        .collect();
+    let mut view_model = showing_entries(entries);
     if run_state == RunState::Running {
         event(
             &mut view_model,
@@ -1630,4 +1663,29 @@ fn should_name_the_other_plans_sharing_a_list_with_the_edited_plan() {
 
     assert_eq!(shared_with, vec!["Music".to_string()]);
     assert!(view_model.editor.as_ref().unwrap().shared_with.is_empty());
+}
+
+#[test]
+fn should_replace_only_the_entry_of_the_destination_that_finished() {
+    let mut view_model = showing_entries(vec![
+        entry_on(1, OutcomeView::Success),
+        entry_on(2, failed()),
+    ]);
+
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: entry_on(2, OutcomeView::Success),
+        },
+    );
+
+    assert_eq!(
+        view_model.plans()[0].latest_entries,
+        vec![
+            entry_on(1, OutcomeView::Success),
+            entry_on(2, OutcomeView::Success)
+        ]
+    );
+    assert_eq!(view_model.plans()[0].status(), PlanStatus::BackedUp);
 }

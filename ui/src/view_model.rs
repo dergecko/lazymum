@@ -63,8 +63,8 @@ pub struct PlanCard {
     pub run_state: RunState,
     /// Progress of the destination being written, while running.
     pub progress: Option<ProgressView>,
-    /// The most recent history entry, for "last backup" and "Resume".
-    pub latest_entry: Option<HistoryEntryView>,
+    /// The newest history entry on each destination, in the plan's order, for "last backup" and "Resume".
+    pub latest_entries: Vec<HistoryEntryView>,
     /// A drive the plan asks first about, plugged in and waiting for "Backup Now".
     pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
@@ -111,17 +111,34 @@ pub enum Section {
 }
 
 impl PlanCard {
-    /// How the plan is doing.
+    /// How the plan is doing, from the newest entry on each destination.
+    ///
+    /// It failed only when it failed everywhere. Backed up to some places but not others needs attention.
     pub fn status(&self) -> PlanStatus {
         if self.run_state != RunState::Idle {
             return PlanStatus::Running;
         }
-        match self.latest_entry.as_ref().map(|entry| &entry.outcome) {
-            None => PlanStatus::NotBackedUpYet,
-            Some(None) => PlanStatus::Running,
-            Some(Some(OutcomeView::Success)) => PlanStatus::BackedUp,
-            Some(Some(OutcomeView::Failed { .. })) => PlanStatus::Failed,
-            Some(Some(_)) => PlanStatus::NeedsAttention,
+        let outcomes: Vec<Option<&OutcomeView>> = self
+            .latest_entries
+            .iter()
+            .map(|entry| entry.outcome.as_ref())
+            .collect();
+        if outcomes.is_empty() {
+            PlanStatus::NotBackedUpYet
+        } else if outcomes.contains(&None) {
+            PlanStatus::Running
+        } else if outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Some(OutcomeView::Success)))
+        {
+            PlanStatus::BackedUp
+        } else if outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Some(OutcomeView::Failed { .. })))
+        {
+            PlanStatus::Failed
+        } else {
+            PlanStatus::NeedsAttention
         }
     }
 
@@ -138,9 +155,9 @@ impl PlanCard {
 
     /// Whether an unfinished backup waits to be continued.
     pub fn has_unfinished_backup(&self) -> bool {
-        self.latest_entry
-            .as_ref()
-            .is_some_and(|entry| entry.leaves_resumable_snapshot)
+        self.latest_entries
+            .iter()
+            .any(|entry| entry.leaves_resumable_snapshot)
     }
 
     fn new(plan: PlanView) -> Self {
@@ -148,7 +165,7 @@ impl PlanCard {
             plan,
             run_state: RunState::Idle,
             progress: None,
-            latest_entry: None,
+            latest_entries: Vec::new(),
             ready_drive: None,
             newest_snapshots: None,
         }
@@ -168,7 +185,7 @@ pub struct ReadyDrive {
 #[derive(Debug, Clone)]
 enum Pending {
     ListPlans,
-    LatestEntry(BackupPlanId),
+    LatestEntries(BackupPlanId),
     RunPlan(BackupPlanId),
     StopRun(BackupPlanId),
     DiscardUnfinishedBackup(BackupPlanId),
@@ -621,9 +638,9 @@ impl ViewModel {
     fn answer_query(&mut self, pending: Option<Pending>, result: QueryResult) -> Vec<Outgoing> {
         match (pending, result) {
             (Some(Pending::ListPlans), QueryResult::Plans(plans)) => self.show_plans(plans),
-            (Some(Pending::LatestEntry(plan_id)), QueryResult::History(entries)) => {
+            (Some(Pending::LatestEntries(plan_id)), QueryResult::History(entries)) => {
                 if let Some(card) = self.card_mut(plan_id) {
-                    card.latest_entry = entries.into_iter().next();
+                    card.latest_entries = entries;
                 }
                 Vec::new()
             }
@@ -772,7 +789,7 @@ impl ViewModel {
             },
             // The engine marked the latest entry as started over, so it is read again.
             (Some(Pending::DiscardUnfinishedBackup(plan_id)), Ok(_)) => {
-                return vec![self.ask_latest_entry(plan_id)];
+                return vec![self.ask_latest_entries(plan_id)];
             }
             (_, Err(rejected)) => self.rejection = Some(rejected.reason),
             _ => {}
@@ -814,7 +831,14 @@ impl ViewModel {
                     history.add_finished_run(entry.clone());
                 }
                 if let Some(card) = self.card_mut(plan_id) {
-                    card.latest_entry = Some(entry);
+                    match card
+                        .latest_entries
+                        .iter_mut()
+                        .find(|latest| latest.destination == entry.destination)
+                    {
+                        Some(latest) => *latest = entry,
+                        None => card.latest_entries.push(entry),
+                    }
                 }
             }
             Event::RunFinished { plan_id } => {
@@ -880,18 +904,14 @@ impl ViewModel {
         let plan_ids: Vec<BackupPlanId> = self.plans.iter().map(|card| card.plan.id).collect();
         plan_ids
             .into_iter()
-            .map(|plan_id| self.ask_latest_entry(plan_id))
+            .map(|plan_id| self.ask_latest_entries(plan_id))
             .collect()
     }
 
-    fn ask_latest_entry(&mut self, plan_id: BackupPlanId) -> Outgoing {
+    fn ask_latest_entries(&mut self, plan_id: BackupPlanId) -> Outgoing {
         self.ask(
-            Query::GetHistory {
-                plan_id,
-                page_number: 0,
-                page_size: 1,
-            },
-            Pending::LatestEntry(plan_id),
+            Query::GetLatestEntries { plan_id },
+            Pending::LatestEntries(plan_id),
         )
     }
 

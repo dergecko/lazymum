@@ -159,6 +159,10 @@ home-unopened-folder = The file manager could not open { $folder }.
 plan-running = Running
 plan-latest = { $outcome }, { $moment }
 plan-latest-heading = Latest backup
+plan-backed-up-to-some = { $total ->
+    [one] Backed up to { $count } of 1 place
+   *[other] Backed up to { $count } of { $total } places
+}
 plan-not-backed-up-yet = Not backed up yet
 plan-drive-ready = { $drive } connected, ready
 plan-next-backup = Next backup: { $moment }

@@ -1,7 +1,9 @@
 //! The plan list: one card per plan with its state, latest results and main button.
 
 use api::ids::BackupPlanId;
-use api::views::{BackupPlaceView, NewestSnapshotView, OutcomeView, StatisticsView};
+use api::views::{
+    BackupPlaceView, HistoryEntryView, NewestSnapshotView, OutcomeView, StatisticsView,
+};
 use eframe::egui::{self, Color32, ProgressBar, RichText};
 use jiff::Timestamp;
 
@@ -15,14 +17,13 @@ use crate::theme;
 use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
 
-/// The colour of a plan's state and of its latest result.
-fn status_color(status: PlanStatus) -> Color32 {
-    match status {
-        PlanStatus::NotBackedUpYet => theme::IDLE,
-        PlanStatus::Running => theme::ACCENT,
-        PlanStatus::BackedUp => theme::SUCCESS,
-        PlanStatus::NeedsAttention => theme::WARNING,
-        PlanStatus::Failed => theme::FAILURE,
+/// The colour of one place's result: green backed up, red failed, amber in between, blue running.
+fn entry_color(entry: &HistoryEntryView) -> Color32 {
+    match &entry.outcome {
+        None => theme::ACCENT,
+        Some(OutcomeView::Success) => theme::SUCCESS,
+        Some(OutcomeView::Failed { .. }) => theme::FAILURE,
+        Some(_) => theme::WARNING,
     }
 }
 
@@ -174,7 +175,7 @@ fn show_card(
         });
     });
     ui.add_space(6.0);
-    theme::inset(ui, |ui| latest_results(ui, card, localization));
+    theme::inset(ui, |ui| latest_results(ui, card, places, localization));
     ui.add_space(2.0);
     ui.label(
         RichText::new(format!(
@@ -255,51 +256,69 @@ fn main_button(
 }
 
 /// The outcome of the latest run with its file counts, or the progress while running.
-fn latest_results(ui: &mut egui::Ui, card: &PlanCard, localization: &Localization) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(theme::caption(&localization.text("plan-latest-heading")));
-            match &card.latest_entry {
-                Some(entry) => {
-                    let outcome = entry.describe(localization);
-                    let result = ui.label(
-                        RichText::new(localization.text_with(
-                            "plan-latest",
-                            &[
-                                ("outcome", outcome.into()),
-                                ("moment", moment(entry.started_at, localization).into()),
-                            ],
-                        ))
-                        .color(status_color(card.status()))
-                        .strong(),
-                    );
-                    if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
-                        result.on_hover_text(text::failed_files(
-                            failed_files,
-                            FAILED_FILES_SHOWN,
-                            localization,
-                        ));
-                    }
-                }
-                None => {
-                    ui.label(
-                        RichText::new(localization.text("plan-not-backed-up-yet"))
-                            .color(theme::MUTED_TEXT),
-                    );
-                }
+/// The newest result on each place, the places that failed in red, or the progress while running.
+fn latest_results(
+    ui: &mut egui::Ui,
+    card: &PlanCard,
+    places: &[BackupPlaceView],
+    localization: &Localization,
+) {
+    ui.spacing_mut().item_spacing.y = 6.0;
+    ui.label(theme::caption(&localization.text("plan-latest-heading")));
+    if card.latest_entries.is_empty() {
+        ui.label(
+            RichText::new(localization.text("plan-not-backed-up-yet")).color(theme::MUTED_TEXT),
+        );
+    }
+    let total = card.latest_entries.len();
+    let backed_up = card
+        .latest_entries
+        .iter()
+        .filter(|entry| matches!(entry.outcome, Some(OutcomeView::Success)))
+        .count();
+    if card.status() == PlanStatus::NeedsAttention && backed_up > 0 {
+        ui.label(
+            RichText::new(localization.text_with(
+                "plan-backed-up-to-some",
+                &[("count", backed_up.into()), ("total", total.into())],
+            ))
+            .color(theme::WARNING)
+            .strong(),
+        );
+    }
+    for entry in &card.latest_entries {
+        ui.horizontal(|ui| {
+            let place = entry
+                .destination
+                .as_ref()
+                .map_or_else(String::new, |destination| {
+                    describe_destination(destination, places, localization)
+                });
+            ui.label(RichText::new(place).strong());
+            let result = ui.label(
+                RichText::new(localization.text_with(
+                    "plan-latest",
+                    &[
+                        ("outcome", entry.describe(localization).into()),
+                        ("moment", moment(entry.started_at, localization).into()),
+                    ],
+                ))
+                .color(entry_color(entry)),
+            );
+            if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
+                result.on_hover_text(text::failed_files(
+                    failed_files,
+                    FAILED_FILES_SHOWN,
+                    localization,
+                ));
+            }
+            if let Some(statistics) = &entry.statistics {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    file_counts(ui, statistics, localization);
+                });
             }
         });
-        if let Some(statistics) = card
-            .latest_entry
-            .as_ref()
-            .and_then(|entry| entry.statistics.as_ref())
-        {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                file_counts(ui, statistics, localization);
-            });
-        }
-    });
+    }
     if let Some(progress) = &card.progress {
         let percent = format!("{:.0}", progress.percent_complete);
         let text = match progress.estimated_time_remaining_in_seconds {
