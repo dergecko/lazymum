@@ -40,6 +40,8 @@ pub(crate) enum UserAction {
     CloseEditor,
     /// Saved the changed plan.
     SaveEdit,
+    /// Confirmed deleting the plan open in the editor.
+    DeletePlan(BackupPlanId),
     /// Opened the plan's history.
     OpenHistory(BackupPlanId),
     /// Left the history.

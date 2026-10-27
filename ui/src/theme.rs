@@ -145,6 +145,13 @@ pub(crate) fn primary_button(text: impl Into<String>) -> egui::Button<'static> {
         .stroke(Stroke::new(1.0, PRIMARY_HOVERED))
 }
 
+/// An action that destroys something, white on red.
+pub(crate) fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text).color(Color32::WHITE).strong())
+        .fill(FAILURE)
+        .stroke(Stroke::new(1.0, FAILURE))
+}
+
 /// A friendly secondary action in light blue, like starting a backup.
 pub(crate) fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).color(ACCENT_TEXT).strong())

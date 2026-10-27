@@ -203,6 +203,7 @@ enum Pending {
     EditorSourceGroups,
     EditorDestinationGroups,
     EditPlan,
+    DeletePlan,
     Preferences,
     /// Changed preferences, shown at once and put back to `previous` if the engine refuses.
     SetPreferences {
@@ -428,6 +429,21 @@ impl ViewModel {
             plan: form.new_plan(&self.localization),
         };
         vec![self.command(command, Pending::EditPlan)]
+    }
+
+    /// Deletes the plan open in the editor, unless the editor already waits for the engine.
+    pub fn delete_plan(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(editor) = self.editor.as_mut() else {
+            return Vec::new();
+        };
+        if editor.plan_id != plan_id || editor.is_saving || editor.is_deleting {
+            return Vec::new();
+        }
+        editor.is_deleting = true;
+        if let Some(form) = editor.form.as_mut() {
+            form.rejection = None;
+        }
+        vec![self.command(Command::DeletePlan { id: plan_id }, Pending::DeletePlan)]
     }
 
     /// The form open right now, the wizard's or the editor's, to add a picked folder to.
@@ -751,10 +767,12 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
-            (Some(Pending::EditPlan), Ok(_)) => self.editor = None,
-            (Some(Pending::EditPlan), Err(rejected)) => {
+            (Some(Pending::EditPlan | Pending::DeletePlan), Ok(_)) => self.editor = None,
+            (Some(Pending::EditPlan | Pending::DeletePlan), Err(rejected)) => {
                 match self.editor.as_mut().and_then(|editor| {
                     editor.is_saving = false;
+                    editor.is_deleting = false;
+                    editor.is_confirming_deletion = false;
                     editor.form.as_mut()
                 }) {
                     Some(form) => form.rejection = Some(rejected.reason),

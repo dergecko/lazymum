@@ -121,6 +121,7 @@ impl LazymumApp {
                 Vec::new()
             }
             UserAction::SaveEdit => self.view_model.save_edit(),
+            UserAction::DeletePlan(plan_id) => self.view_model.delete_plan(plan_id),
             UserAction::OpenHistory(plan_id) => self.view_model.open_history(plan_id),
             UserAction::CloseHistory => {
                 self.view_model.close_history();

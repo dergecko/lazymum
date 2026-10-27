@@ -19,6 +19,10 @@ pub struct PlanEditor {
     pub form: Option<Wizard>,
     /// The changes are sent and the editor waits for the engine.
     pub is_saving: bool,
+    /// The user clicked Delete and is asked whether they mean it.
+    pub is_confirming_deletion: bool,
+    /// The plan is to be deleted and the editor waits for the engine.
+    pub is_deleting: bool,
     settings: PlanSettingsView,
     source_groups: Option<Vec<SourceGroupView>>,
     destination_groups: Option<Vec<DestinationGroupView>>,
@@ -38,6 +42,8 @@ impl PlanEditor {
             shared_with,
             form: None,
             is_saving: false,
+            is_confirming_deletion: false,
+            is_deleting: false,
             settings,
             source_groups: None,
             destination_groups: None,
@@ -73,7 +79,7 @@ impl PlanEditor {
 
     /// Whether the form is complete and not already on its way.
     pub fn can_save(&self) -> bool {
-        !self.is_saving && self.form.as_ref().is_some_and(Wizard::is_complete)
+        !self.is_saving && !self.is_deleting && self.form.as_ref().is_some_and(Wizard::is_complete)
     }
 
     fn fill_form(&mut self, localization: &Localization) {

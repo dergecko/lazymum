@@ -1647,6 +1647,66 @@ fn should_show_why_an_edit_was_refused_in_the_editor() {
 }
 
 #[test]
+fn should_send_delete_plan_and_close_the_editor_once_accepted() {
+    let mut view_model = view_model_editing_photos();
+
+    let outgoing = view_model.delete_plan(plan_id(1));
+
+    assert_eq!(
+        single_command(&outgoing),
+        Command::DeletePlan { id: plan_id(1) }
+    );
+    assert!(view_model.editor.as_ref().unwrap().is_deleting);
+    assert!(
+        view_model.delete_plan(plan_id(1)).is_empty(),
+        "sent only once"
+    );
+    assert!(
+        view_model.save_edit().is_empty(),
+        "no saving while deleting"
+    );
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::Done),
+    });
+
+    assert!(view_model.editor.is_none());
+}
+
+#[test]
+fn should_show_why_deleting_a_plan_was_refused_in_the_editor() {
+    let mut view_model = view_model_editing_photos();
+    view_model.editor.as_mut().unwrap().is_confirming_deletion = true;
+    let outgoing = view_model.delete_plan(plan_id(1));
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::AlreadyRunning,
+        }),
+    });
+
+    let editor = view_model.editor.as_ref().unwrap();
+    assert!(!editor.is_deleting);
+    assert!(!editor.is_confirming_deletion);
+    assert_eq!(
+        editor.form.as_ref().unwrap().rejection,
+        Some(RejectionReason::AlreadyRunning)
+    );
+    assert!(view_model.rejection.is_none(), "shown in the editor");
+}
+
+#[test]
+fn should_not_delete_a_plan_whose_editor_is_not_open() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None), (plan(3, "Music"), None)]);
+    assert!(view_model.delete_plan(plan_id(1)).is_empty());
+
+    let mut view_model = view_model_editing_photos();
+    assert!(view_model.delete_plan(plan_id(3)).is_empty());
+}
+
+#[test]
 fn should_name_the_other_plans_sharing_a_list_with_the_edited_plan() {
     let mut own_groups = plan(3, "Videos");
     own_groups.settings.source_group_id = SourceGroupId(Uuid::from_u128(103));

@@ -296,6 +296,10 @@ editor-loading = Loading…
 editor-removed-destinations = A place you remove keeps the backups already on it. lazymum no longer deletes old ones there.
 editor-save = Save changes
 editor-saving = Saving…
+editor-delete = Delete plan
+editor-delete-question = Delete { $plan }? Backups already made stay where they are.
+editor-delete-confirm = Delete
+editor-deleting = Deleting…
 
 ## Language
 

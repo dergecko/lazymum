@@ -292,6 +292,10 @@ editor-loading = Wird geladen…
 editor-removed-destinations = Ein entfernter Ort behält die Sicherungen, die schon darauf sind. lazymum löscht dort keine alten mehr.
 editor-save = Änderungen speichern
 editor-saving = Wird gespeichert…
+editor-delete = Plan löschen
+editor-delete-question = { $plan } löschen? Die bisherigen Sicherungen bleiben, wo sie sind.
+editor-delete-confirm = Löschen
+editor-deleting = Wird gelöscht…
 
 ## Sprache
 
