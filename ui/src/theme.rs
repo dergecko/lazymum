@@ -15,6 +15,10 @@ pub(crate) const SUBTLE: Color32 = Color32::from_rgb(245, 245, 244);
 pub(crate) const BORDER: Color32 = Color32::from_rgb(231, 229, 228);
 /// Lines around blocks inside cards.
 pub(crate) const FAINT_BORDER: Color32 = Color32::from_rgb(241, 240, 239);
+/// Behind a message inside a faint block, a step darker than the block.
+pub(crate) const MESSAGE_BACKGROUND: Color32 = Color32::from_rgb(237, 235, 233);
+/// Lines around a message inside a faint block.
+pub(crate) const MESSAGE_BORDER: Color32 = Color32::from_rgb(214, 211, 209);
 /// Normal text.
 pub(crate) const TEXT: Color32 = Color32::from_rgb(41, 37, 36);
 /// Explanations below headings.

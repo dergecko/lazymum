@@ -356,16 +356,25 @@ fn place_result(
             }
         })
         .response;
-    let outcome = ui.label(
-        RichText::new(localization.text_with(
-            "plan-latest",
-            &[
-                ("outcome", entry.describe(localization).into()),
-                ("moment", moment(entry.started_at, localization).into()),
-            ],
-        ))
-        .color(entry_color(entry)),
-    );
+    let outcome = egui::Frame::new()
+        .fill(theme::MESSAGE_BACKGROUND)
+        .stroke(egui::Stroke::new(1.0, theme::MESSAGE_BORDER))
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(localization.text_with(
+                    "plan-latest",
+                    &[
+                        ("outcome", entry.describe(localization).into()),
+                        ("moment", moment(entry.started_at, localization).into()),
+                    ],
+                ))
+                .color(entry_color(entry)),
+            )
+        })
+        .inner;
     let outcome = match &entry.outcome {
         Some(OutcomeView::PartialFailure { failed_files }) => outcome.on_hover_text(
             text::failed_files(failed_files, FAILED_FILES_SHOWN, localization),
