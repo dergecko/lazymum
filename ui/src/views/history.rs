@@ -1,7 +1,7 @@
 //! One plan's past runs as a table, newest first.
 
 use api::messages::RejectionReason;
-use api::views::{HistoryEntryView, OutcomeView};
+use api::views::{BackupPlaceView, HistoryEntryView, OutcomeView};
 use eframe::egui::{self, Color32, RichText};
 use jiff::Timestamp;
 
@@ -10,7 +10,7 @@ use super::home::problem_notice;
 use super::tiles::{self, CARD_SPACING};
 use crate::history::History;
 use crate::localization::Localization;
-use crate::text::{self, Describe, day_and_time, duration, size};
+use crate::text::{self, Describe, day_and_time, describe_destination, duration, size};
 use crate::theme;
 
 /// Failed files listed when pointing at a partly failed run, so the list fits on the screen.
@@ -20,6 +20,7 @@ pub(crate) const FAILED_FILES_SHOWN: usize = 20;
 pub(crate) fn show(
     ui: &mut egui::Ui,
     history: &History,
+    places: &[BackupPlaceView],
     rejection: Option<&RejectionReason>,
     now: Timestamp,
     localization: &Localization,
@@ -72,7 +73,7 @@ pub(crate) fn show(
                     }
                     ui.end_row();
                     for entry in history.entries() {
-                        show_entry(ui, entry, now, localization);
+                        show_entry(ui, entry, places, now, localization);
                     }
                 });
         });
@@ -96,6 +97,7 @@ pub(crate) fn show(
 fn show_entry(
     ui: &mut egui::Ui,
     entry: &HistoryEntryView,
+    places: &[BackupPlaceView],
     now: Timestamp,
     localization: &Localization,
 ) {
@@ -106,7 +108,7 @@ fn show_entry(
             .destination
             .as_ref()
             .map_or_else(String::new, |destination| {
-                destination.describe(localization)
+                describe_destination(destination, places, localization)
             }),
     );
     match &entry.outcome {

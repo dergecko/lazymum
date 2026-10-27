@@ -1,7 +1,7 @@
 //! The hidden file that identifies a USB drive as a backup destination.
 
 use crate::absolute_path::AbsolutePath;
-use crate::ids::{DeviceId, InvalidId};
+use crate::ids::{BackupPlaceId, InvalidId};
 use crate::relative_path::RelativePath;
 
 /// Name of the marker file at the root of the drive.
@@ -13,8 +13,8 @@ const CURRENT_VERSION: &str = "1";
 /// Contents of a marker file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Marker {
-    /// The drive this marker identifies.
-    pub device_id: DeviceId,
+    /// The backup place this drive is.
+    pub place_id: BackupPlaceId,
 }
 
 /// Reasons a file is not a readable marker.
@@ -45,7 +45,7 @@ impl Marker {
     pub fn to_file_contents(&self) -> String {
         format!(
             "{HEADER}\nversion={CURRENT_VERSION}\ndevice_id={}\n",
-            self.device_id
+            self.place_id
         )
     }
 
@@ -63,19 +63,19 @@ impl Marker {
         }
 
         let mut version = "";
-        let mut device_id = None;
+        let mut place_id = None;
         for (key, value) in lines.filter_map(|line| line.split_once('=')) {
             match key.trim() {
                 "version" => version = value.trim(),
-                "device_id" => device_id = Some(value.trim()),
+                "device_id" => place_id = Some(value.trim()),
                 _ => {}
             }
         }
         if version != CURRENT_VERSION {
             return Err(MarkerError::UnsupportedVersion(version.to_string()));
         }
-        let device_id = device_id.ok_or(MarkerError::MissingDeviceId)?.parse()?;
-        Ok(Self { device_id })
+        let place_id = place_id.ok_or(MarkerError::MissingDeviceId)?.parse()?;
+        Ok(Self { place_id })
     }
 }
 
@@ -96,7 +96,7 @@ mod tests {
 
     fn marker() -> Marker {
         Marker {
-            device_id: DEVICE_ID.parse().unwrap(),
+            place_id: DEVICE_ID.parse().unwrap(),
         }
     }
 

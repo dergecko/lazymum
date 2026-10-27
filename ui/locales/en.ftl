@@ -50,6 +50,8 @@ rejection-not-found = The { $kind } no longer exists.
 rejection-name-taken = The name { $name } is already used.
 rejection-in-use = It is still used by { $plans }.
 rejection-destination-inside-source = { $destination } is inside a folder that is backed up.
+rejection-folder-already-saved = { $path } is saved as a backup place already.
+rejection-not-a-folder = Only a folder can be moved. A drive is found wherever it is plugged in.
 rejection-already-running = This backup is already running.
 rejection-not-running = This backup is not running.
 rejection-storage-unavailable = lazymum can't open its settings right now. Close other lazymum windows and try again. (Details: { $message })
@@ -62,6 +64,7 @@ rejection-engine-stopped = lazymum stopped working. Please restart it.
 
 entity-source-group = list of folders to back up
 entity-destination-group = list of backup locations
+entity-backup-place = backup place
 entity-plan = backup plan
 
 ## History details
@@ -69,8 +72,8 @@ entity-plan = backup plan
 trigger-manual = Manual
 trigger-schedule = Schedule
 trigger-usb-drive = USB drive
-destination-usb-drive = USB drive
-destination-usb-drive-subfolder = USB drive, { $subfolder }
+destination-in-place = { $place }, folder { $subfolder }
+destination-unknown-place = a removed backup place
 statistics-no-changes = no changes
 statistics-new = { $count } new
 statistics-changed = { $count } changed
@@ -131,7 +134,7 @@ button-back-to-plans = Back to plans
 ## Sidebar
 
 sidebar-plans = Backup plans
-sidebar-drives = Drives
+sidebar-places = Backup places
 sidebar-settings = Settings
 sidebar-status-no-plans = Nothing backed up yet
 sidebar-status-no-plans-explanation = Create a backup plan to get started.
@@ -194,17 +197,32 @@ history-column-took = Took
 history-load-older = Load older runs
 history-running = Running
 
+## Backup places
+
+places-heading = Backup places
+places-explanation = All the safe places where lazymum stores your files. A USB drive is recognized wherever it is plugged in.
+places-add-folder = +  Add folder…
+places-looking = Looking for backup places…
+places-none = No backup places yet. Add a folder, or plug in a USB drive.
+places-new-folder = New backup place
+places-rename = Rename
+places-name = Name:
+places-not-available = Not available right now
+places-not-plugged-in = Not plugged in
+places-free-space = { $size } free
+places-used-by = Used by { $plans }
+places-unused = Not used by any plan yet
+places-change-folder = Change folder…
+places-delete = Delete
+places-delete-used = Plans still back up here. Remove it from them first. Backups already in it stay.
+places-new-drives = Plugged in, not used yet
+places-new-drives-explanation = Drives plugged in right now that lazymum doesn't back up to yet.
+
 ## Drives
 
-drives-heading = Drives
-drives-explanation = Drives plugged in right now. A drive used for backups is recognized wherever it is plugged in.
-drives-looking = Looking for drives…
-drives-none = No drives plugged in.
 drives-name = Name:
 drives-saving = Saving…
 drives-save = Save
-drives-used-for-backups = Used for backups
-drives-rename = Rename…
 drives-use-for-backups = Use for backups…
 drives-not-writable = lazymum can't write to this drive.
 drives-full-copies = Each version is a full copy, so this drive fills up faster.
@@ -221,13 +239,13 @@ wizard-title-schedule = When should it run?
 wizard-title-versions = How many versions should be kept?
 wizard-title-summary = Name and check
 wizard-add-folder = + Add folder…
-wizard-add-drive = + Add drive
+wizard-add-place = + Add backup place
+wizard-add-new-folder = + New folder…
+wizard-place-subfolder = Folder inside:
+wizard-place-subfolder-hint = the place itself
+wizard-new-folder-note = new, saved as a backup place with the plan
 wizard-source-folders-explanation = Add one or more folders. Everything inside them is backed up.
-wizard-destinations-explanation = A folder, a mounted network share, or a USB drive set up under "Drives".
-wizard-drive = { $drive } (USB drive)
-wizard-drive-subfolder = Folder on the drive:
-wizard-drive-subfolder-hint = the drive itself
-wizard-drive-with-subfolder = { $drive } (USB drive), folder { $subfolder }
+wizard-destinations-explanation = A saved backup place, like a folder, a mounted network share or a USB drive, or a new folder. Places are managed under "Backup places".
 wizard-keep-the-last = Keep the last
 wizard-backups = backups
 wizard-versions-explanation = Older ones are deleted automatically. Files that didn't change take no extra space.

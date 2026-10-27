@@ -1,14 +1,16 @@
 use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
 use api::views::{
-    ConnectedDriveView, DestinationGroupView, DestinationView, LanguageView, OutcomeView,
-    PlanSettingsView, PreferencesView, SourceGroupView, TriggerView, UsbDeviceView,
-    UsbTriggerModeView,
+    BackupPlaceOverviewView, ConnectedDriveView, DestinationGroupView, DestinationView,
+    LanguageView, OutcomeView, PlaceKindView, PlanSettingsView, PreferencesView, SourceGroupView,
+    TriggerView, UsbTriggerModeView,
 };
 use test_case::test_case;
 use uuid::Uuid;
 
 use super::*;
-use crate::drives::DrivesScreen;
+use crate::places::PlaceEditing;
+use crate::places::PlacesScreen;
+use crate::wizard::PlaceChoice;
 
 fn plan_id(number: u128) -> BackupPlanId {
     BackupPlanId(Uuid::from_u128(number))
@@ -38,9 +40,7 @@ fn entry(
     HistoryEntryView {
         id: ExecutionRecordId(Uuid::from_u128(500)),
         plan_id: plan_id(plan_number),
-        destination: Some(DestinationView::LocalFolder {
-            path: "/mnt/nas".into(),
-        }),
+        destination: Some(nas_destination()),
         trigger: TriggerView::Manual,
         started_at: "2026-05-12T08:00:00Z".parse().unwrap(),
         finished_at: Some("2026-05-12T08:01:00Z".parse().unwrap()),
@@ -127,7 +127,11 @@ fn should_ask_for_the_plans_and_the_preferences_when_starting() {
 
     assert_eq!(
         queries(&outgoing),
-        vec![Query::ListPlans, Query::GetPreferences]
+        vec![
+            Query::ListPlans,
+            Query::ListBackupPlaces,
+            Query::GetPreferences
+        ]
     );
 }
 
@@ -255,9 +259,7 @@ fn should_offer_stop_once_the_run_started_and_send_stop_when_pressed() {
         &mut view_model,
         Event::RunStarted {
             plan_id: plan_id(1),
-            destination: DestinationView::LocalFolder {
-                path: "/mnt/nas".into(),
-            },
+            destination: nas_destination(),
             is_resumed: false,
         },
     );
@@ -282,9 +284,7 @@ fn should_show_a_run_started_by_a_schedule_or_drive_as_running() {
         &mut view_model,
         Event::RunStarted {
             plan_id: plan_id(1),
-            destination: DestinationView::LocalFolder {
-                path: "/mnt/nas".into(),
-            },
+            destination: nas_destination(),
             is_resumed: false,
         },
     );
@@ -299,9 +299,7 @@ fn should_show_progress_while_running_and_clear_it_afterwards() {
         &mut view_model,
         Event::BackupProgress {
             plan_id: plan_id(1),
-            destination: DestinationView::LocalFolder {
-                path: "/mnt/nas".into(),
-            },
+            destination: nas_destination(),
             progress: progress(4),
         },
     );
@@ -396,12 +394,15 @@ fn should_offer_backup_now_after_starting_over() {
 }
 
 #[test]
-fn should_reload_the_plans_when_the_configuration_changes() {
+fn should_reload_the_plans_and_places_when_the_configuration_changes() {
     let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
 
     let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
 
-    assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::ListPlans, Query::ListBackupPlaces]
+    );
 }
 
 #[test]
@@ -422,16 +423,14 @@ fn should_keep_a_running_plan_running_when_the_plans_are_reloaded() {
         &mut view_model,
         Event::RunStarted {
             plan_id: plan_id(1),
-            destination: DestinationView::LocalFolder {
-                path: "/mnt/nas".into(),
-            },
+            destination: nas_destination(),
             is_resumed: false,
         },
     );
     let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
 
     view_model.receive(Incoming::QueryAnswered {
-        request_id: single_request(&outgoing),
+        request_id: request_for(&outgoing, &Query::ListPlans),
         result: QueryResult::Plans(vec![plan(1, "Daily renamed")]),
     });
 
@@ -714,8 +713,9 @@ fn newest_snapshot(
     snapshot_folder: Option<&str>,
 ) -> NewestSnapshotView {
     NewestSnapshotView {
-        destination: DestinationView::LocalFolder {
-            path: destination.into(),
+        destination: DestinationView {
+            place_id: device_id(8),
+            subfolder: Some(destination.to_string()),
         },
         is_reachable,
         snapshot_folder: snapshot_folder.map(Into::into),
@@ -796,8 +796,8 @@ fn should_close_the_list_of_backup_folders() {
     assert_eq!(listed_newest_snapshots(&view_model), None);
 }
 
-fn device_id(number: u128) -> DeviceId {
-    DeviceId(Uuid::from_u128(number))
+fn device_id(number: u128) -> BackupPlaceId {
+    BackupPlaceId(Uuid::from_u128(number))
 }
 
 fn ready_event(plan_number: u128, device_number: u128) -> Event {
@@ -858,8 +858,9 @@ fn should_stop_showing_a_plan_ready_once_it_runs() {
         &mut view_model,
         Event::RunStarted {
             plan_id: plan_id(1),
-            destination: DestinationView::LocalFolder {
-                path: "/media/stick".into(),
+            destination: DestinationView {
+                place_id: device_id(7),
+                subfolder: None,
             },
             is_resumed: false,
         },
@@ -872,44 +873,219 @@ fn stick(registered: Option<&str>) -> ConnectedDriveView {
     ConnectedDriveView {
         mount_path: "/media/stick".into(),
         volume_label: "STICK".to_string(),
-        registered: registered.map(|label| UsbDeviceView {
+        registered: registered.map(|name| BackupPlaceView {
             id: device_id(7),
-            label: label.to_string(),
+            name: name.to_string(),
+            kind: PlaceKindView::UsbDrive,
         }),
         capabilities: None,
     }
 }
 
-/// A view model with the drives screen open, showing `drives`.
+/// A view model with the places screen open, showing `drives` plugged in and the NAS as the only place.
 fn showing_drives(drives: Vec<ConnectedDriveView>) -> ViewModel {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
-    let outgoing = view_model.open_drives();
+    let outgoing = view_model.open_places_screen();
     view_model.receive(Incoming::QueryAnswered {
-        request_id: single_request(&outgoing),
+        request_id: request_for(&outgoing, &Query::ListConnectedDrives),
         result: QueryResult::ConnectedDrives(drives),
+    });
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &Query::GetBackupPlacesOverview),
+        result: QueryResult::BackupPlacesOverview(vec![nas_overview()]),
     });
     view_model
 }
 
-fn drives_screen(view_model: &mut ViewModel) -> &mut DrivesScreen {
-    view_model.drives.as_mut().unwrap()
+fn nas_overview() -> BackupPlaceOverviewView {
+    BackupPlaceOverviewView {
+        place: nas(),
+        used_by: vec!["Photos".to_string()],
+        location: Some("/mnt/nas".into()),
+        free_space_in_bytes: Some(5_000_000_000),
+        capabilities: None,
+    }
+}
+
+/// The only command among `outgoing`, panicking otherwise.
+fn single_command(outgoing: &[Outgoing]) -> Command {
+    match outgoing {
+        [Outgoing::Command { command, .. }] => command.clone(),
+        other => panic!("expected exactly one command, got {other:?}"),
+    }
+}
+
+fn places_screen(view_model: &mut ViewModel) -> &mut PlacesScreen {
+    view_model.places_screen.as_mut().unwrap()
 }
 
 #[test]
-fn should_ask_for_the_connected_drives_when_opening_the_drives_screen() {
+fn should_ask_for_the_places_and_the_connected_drives_when_opening_the_places_screen() {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
 
-    let outgoing = view_model.open_drives();
+    let outgoing = view_model.open_places_screen();
 
-    assert_eq!(queries(&outgoing), vec![Query::ListConnectedDrives]);
-    assert!(view_model.drives.as_ref().unwrap().is_loading());
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::GetBackupPlacesOverview, Query::ListConnectedDrives]
+    );
+    assert!(view_model.places_screen.as_ref().unwrap().is_loading());
+}
+
+#[test]
+fn should_show_the_places_with_their_plans() {
+    let view_model = showing_drives(Vec::new());
+
+    let screen = view_model.places_screen.as_ref().unwrap();
+    assert_eq!(screen.overview(), [nas_overview()]);
+    assert!(!screen.is_loading());
+}
+
+#[test]
+fn should_offer_only_drives_that_are_not_used_for_backups_yet_as_new() {
+    let mut registered = stick(Some("Blue stick"));
+    registered.mount_path = "/media/blue".into();
+    let view_model = showing_drives(vec![registered, stick(None)]);
+
+    let screen = view_model.places_screen.as_ref().unwrap();
+    assert_eq!(screen.new_drives(), vec![stick(None)]);
+}
+
+#[test]
+fn should_add_a_picked_folder_as_a_place_named_after_it() {
+    let mut view_model = showing_drives(Vec::new());
+
+    view_model.start_adding_folder_place("/mnt/backups".into());
+    let suggested = places_screen(&mut view_model).editing.clone();
+    let outgoing = view_model.save_place_edit();
+
+    assert_eq!(
+        suggested,
+        Some(PlaceEditing::AddFolder {
+            path: "/mnt/backups".into(),
+            name: "backups".to_string(),
+        })
+    );
+    assert_eq!(
+        single_command(&outgoing),
+        Command::AddFolderPlace {
+            name: "backups".to_string(),
+            path: "/mnt/backups".into(),
+        }
+    );
+    assert!(view_model.save_place_edit().is_empty(), "sent only once");
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::PlaceAdded(device_id(9))),
+    });
+    assert_eq!(places_screen(&mut view_model).editing, None);
+}
+
+#[test]
+fn should_rename_a_place_starting_from_its_name() {
+    let mut view_model = showing_drives(Vec::new());
+
+    view_model.start_renaming_place(nas().id);
+    let suggested = places_screen(&mut view_model).editing.clone();
+    places_screen(&mut view_model).editing = Some(PlaceEditing::Rename {
+        id: nas().id,
+        name: "Server".to_string(),
+    });
+    let outgoing = view_model.save_place_edit();
+
+    assert_eq!(
+        suggested,
+        Some(PlaceEditing::Rename {
+            id: nas().id,
+            name: "NAS".to_string(),
+        })
+    );
+    assert_eq!(
+        single_command(&outgoing),
+        Command::RenamePlace {
+            id: nas().id,
+            name: "Server".to_string(),
+        }
+    );
+}
+
+#[test]
+fn should_send_nothing_for_a_place_without_a_name() {
+    let mut view_model = showing_drives(Vec::new());
+    view_model.start_renaming_place(nas().id);
+    places_screen(&mut view_model).editing = Some(PlaceEditing::Rename {
+        id: nas().id,
+        name: "  ".to_string(),
+    });
+
+    assert!(view_model.save_place_edit().is_empty());
+}
+
+#[test]
+fn should_move_and_delete_a_place() {
+    let mut view_model = showing_drives(Vec::new());
+
+    let moved = view_model.move_folder_place(nas().id, "/mnt/server".into());
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&moved),
+        result: Ok(CommandAccepted::Done),
+    });
+    let deleted = view_model.delete_place(nas().id);
+
+    assert_eq!(
+        single_command(&moved),
+        Command::MoveFolderPlace {
+            id: nas().id,
+            path: "/mnt/server".into(),
+        }
+    );
+    assert_eq!(
+        single_command(&deleted),
+        Command::DeletePlace { id: nas().id }
+    );
+}
+
+#[test]
+fn should_show_why_a_change_of_a_place_was_refused() {
+    let mut view_model = showing_drives(Vec::new());
+    view_model.start_adding_folder_place("/mnt/nas".into());
+    let outgoing = view_model.save_place_edit();
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::FolderAlreadySaved {
+                path: "/mnt/nas".into(),
+            },
+        }),
+    });
+
+    let screen = places_screen(&mut view_model);
+    assert!(!screen.is_saving);
+    assert!(screen.editing.is_some(), "the name field stays open");
+    assert_eq!(
+        screen.rejection,
+        Some(RejectionReason::FolderAlreadySaved {
+            path: "/mnt/nas".into()
+        })
+    );
+    assert!(view_model.rejection.is_none(), "shown on the places screen");
+}
+
+#[test]
+fn should_reload_the_places_while_the_places_screen_is_open() {
+    let mut view_model = showing_drives(Vec::new());
+
+    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+
+    assert!(queries(&outgoing).contains(&Query::GetBackupPlacesOverview));
 }
 
 #[test]
 fn should_show_the_connected_drives() {
     let view_model = showing_drives(vec![stick(None)]);
 
-    let screen = view_model.drives.as_ref().unwrap();
+    let screen = view_model.places_screen.as_ref().unwrap();
     assert_eq!(screen.connected(), [stick(None)]);
     assert!(!screen.is_loading());
 }
@@ -919,17 +1095,17 @@ fn should_show_the_connected_drives() {
 fn should_suggest_a_name_when_naming_a_drive(registered: Option<&str>, expected: &str) {
     let mut view_model = showing_drives(vec![stick(registered)]);
 
-    drives_screen(&mut view_model).start_naming("/media/stick".into());
+    places_screen(&mut view_model).start_naming("/media/stick".into());
 
-    let naming = drives_screen(&mut view_model).naming.clone().unwrap();
+    let naming = places_screen(&mut view_model).naming.clone().unwrap();
     assert_eq!(naming.label, expected);
 }
 
 #[test]
 fn should_register_the_named_drive_and_close_the_name_field() {
     let mut view_model = showing_drives(vec![stick(None)]);
-    drives_screen(&mut view_model).start_naming("/media/stick".into());
-    drives_screen(&mut view_model)
+    places_screen(&mut view_model).start_naming("/media/stick".into());
+    places_screen(&mut view_model)
         .naming
         .as_mut()
         .unwrap()
@@ -946,7 +1122,7 @@ fn should_register_the_named_drive_and_close_the_name_field() {
         result: Ok(CommandAccepted::UsbDriveRegistered(device_id(7))),
     });
 
-    let screen = drives_screen(&mut view_model);
+    let screen = places_screen(&mut view_model);
     assert_eq!(screen.naming, None);
     assert!(!screen.is_registering);
 }
@@ -954,8 +1130,8 @@ fn should_register_the_named_drive_and_close_the_name_field() {
 #[test]
 fn should_send_nothing_for_a_drive_without_a_name() {
     let mut view_model = showing_drives(vec![stick(None)]);
-    drives_screen(&mut view_model).start_naming("/media/stick".into());
-    drives_screen(&mut view_model)
+    places_screen(&mut view_model).start_naming("/media/stick".into());
+    places_screen(&mut view_model)
         .naming
         .as_mut()
         .unwrap()
@@ -967,7 +1143,7 @@ fn should_send_nothing_for_a_drive_without_a_name() {
 #[test]
 fn should_show_why_a_drive_was_not_registered() {
     let mut view_model = showing_drives(vec![stick(None)]);
-    drives_screen(&mut view_model).start_naming("/media/stick".into());
+    places_screen(&mut view_model).start_naming("/media/stick".into());
     let outgoing = view_model.register_drive();
 
     view_model.receive(Incoming::CommandAnswered {
@@ -979,7 +1155,7 @@ fn should_show_why_a_drive_was_not_registered() {
         }),
     });
 
-    let screen = drives_screen(&mut view_model);
+    let screen = places_screen(&mut view_model);
     assert!(
         screen.naming.is_some(),
         "the name can be changed and sent again"
@@ -1012,24 +1188,21 @@ fn should_not_ask_for_drives_while_the_drives_screen_is_closed() {
 }
 
 #[test]
-fn should_offer_the_registered_drives_in_the_wizard() {
+fn should_offer_the_backup_places_in_the_wizard() {
     let mut view_model = showing(Vec::new());
-    let blue_stick = UsbDeviceView {
-        id: device_id(7),
-        label: "Blue stick".to_string(),
-    };
 
     let outgoing = view_model.open_wizard();
-    assert_eq!(queries(&outgoing), vec![Query::ListRegisteredDrives]);
+    assert_eq!(queries(&outgoing), vec![Query::ListBackupPlaces]);
     view_model.receive(Incoming::QueryAnswered {
         request_id: single_request(&outgoing),
-        result: QueryResult::RegisteredDrives(vec![blue_stick.clone()]),
+        result: QueryResult::BackupPlaces(vec![blue_stick(), nas()]),
     });
 
     assert_eq!(
-        view_model.wizard.as_ref().unwrap().available_drives,
-        vec![blue_stick]
+        view_model.wizard.as_ref().unwrap().available_places,
+        vec![blue_stick(), nas()]
     );
+    assert_eq!(view_model.places(), [blue_stick(), nas()]);
 }
 
 #[test]
@@ -1170,9 +1343,7 @@ fn should_tell_how_a_plan_is_doing(
             &mut view_model,
             Event::RunStarted {
                 plan_id: plan_id(1),
-                destination: DestinationView::LocalFolder {
-                    path: "/mnt/nas".into(),
-                },
+                destination: nas_destination(),
                 is_resumed: false,
             },
         );
@@ -1182,13 +1353,13 @@ fn should_tell_how_a_plan_is_doing(
 }
 
 #[test_case(Section::Plans ; "the plans")]
-#[test_case(Section::Drives ; "the drives")]
+#[test_case(Section::BackupPlaces ; "the drives")]
 #[test_case(Section::Settings ; "the settings")]
 fn should_show_only_the_chosen_section(section: Section) {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
     view_model.open_wizard();
     view_model.open_history(plan_id(1));
-    view_model.open_drives();
+    view_model.open_places_screen();
     view_model.open_editor(plan_id(1));
     view_model.is_settings_open = true;
 
@@ -1201,18 +1372,21 @@ fn should_show_only_the_chosen_section(section: Section) {
 }
 
 #[test]
-fn should_ask_for_the_connected_drives_when_showing_the_drives() {
+fn should_ask_for_the_places_and_drives_when_showing_the_backup_places() {
     let mut view_model = showing(Vec::new());
 
-    let outgoing = view_model.show_section(Section::Drives);
+    let outgoing = view_model.show_section(Section::BackupPlaces);
 
-    assert_eq!(queries(&outgoing), vec![Query::ListConnectedDrives]);
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::GetBackupPlacesOverview, Query::ListConnectedDrives]
+    );
 }
 
 #[test]
 fn should_count_the_wizard_and_the_history_as_part_of_the_plans() {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
-    view_model.open_drives();
+    view_model.open_places_screen();
 
     view_model.open_wizard();
 
@@ -1259,10 +1433,28 @@ fn destination_group(number: u128, destinations: Vec<DestinationView>) -> Destin
     }
 }
 
-fn blue_stick() -> UsbDeviceView {
-    UsbDeviceView {
+fn blue_stick() -> BackupPlaceView {
+    BackupPlaceView {
         id: device_id(7),
-        label: "Blue stick".to_string(),
+        name: "Blue stick".to_string(),
+        kind: PlaceKindView::UsbDrive,
+    }
+}
+
+fn nas() -> BackupPlaceView {
+    BackupPlaceView {
+        id: device_id(8),
+        name: "NAS".to_string(),
+        kind: PlaceKindView::Folder {
+            path: "/mnt/nas".into(),
+        },
+    }
+}
+
+fn nas_destination() -> DestinationView {
+    DestinationView {
+        place_id: device_id(8),
+        subfolder: None,
     }
 }
 
@@ -1281,19 +1473,17 @@ fn answer_editor(view_model: &mut ViewModel, outgoing: &[Outgoing]) {
             QueryResult::DestinationGroups(vec![destination_group(
                 200,
                 vec![
-                    DestinationView::LocalFolder {
-                        path: "/mnt/nas".into(),
-                    },
-                    DestinationView::UsbDrive {
-                        device_id: device_id(7),
+                    nas_destination(),
+                    DestinationView {
+                        place_id: device_id(7),
                         subfolder: None,
                     },
                 ],
             )]),
         ),
         (
-            Query::ListRegisteredDrives,
-            QueryResult::RegisteredDrives(vec![blue_stick()]),
+            Query::ListBackupPlaces,
+            QueryResult::BackupPlaces(vec![blue_stick(), nas()]),
         ),
     ];
     for (query, result) in answers {
@@ -1322,7 +1512,7 @@ fn should_ask_for_the_folders_destinations_and_drives_when_opening_the_editor() 
         vec![
             Query::ListSourceGroups,
             Query::ListDestinationGroups,
-            Query::ListRegisteredDrives
+            Query::ListBackupPlaces
         ]
     );
     let editor = view_model.editor.as_ref().unwrap();
@@ -1341,8 +1531,13 @@ fn should_fill_the_editor_with_the_plan_once_everything_arrived() {
         form.source_folders,
         vec![PathBuf::from("/home/anna/Pictures")]
     );
-    assert_eq!(form.destinations, vec![PathBuf::from("/mnt/nas")]);
-    assert_eq!(form.drives[0].drive, blue_stick());
+    assert_eq!(
+        form.chosen_places
+            .iter()
+            .map(|chosen| chosen.place.clone())
+            .collect::<Vec<_>>(),
+        vec![PlaceChoice::Saved(nas()), PlaceChoice::Saved(blue_stick())]
+    );
 }
 
 #[test]

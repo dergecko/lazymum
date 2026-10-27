@@ -113,15 +113,23 @@ impl<P: Ports> Engine<P> {
                     ..preferences.to_view()
                 })
             }
-            Query::ListRegisteredDrives => {
-                let mut drives = self
+            Query::GetBackupPlacesOverview => {
+                let places = self
+                    .backup_places
+                    .overview()
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::BackupPlacesOverview(places.to_view())
+            }
+            Query::ListBackupPlaces => {
+                let mut places = self
                     .ports
-                    .usb_devices()
+                    .backup_places()
                     .list()
                     .await
                     .map_err(IntoRejection::into_rejection)?;
-                drives.sort_by_key(|drive| by_name(drive.label()));
-                QueryResult::RegisteredDrives(drives.to_view())
+                places.sort_by_key(|place| by_name(place.name()));
+                QueryResult::BackupPlaces(places.to_view())
             }
         })
     }

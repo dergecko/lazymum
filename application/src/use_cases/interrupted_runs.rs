@@ -43,7 +43,6 @@ impl<P: Ports> InterruptedRuns<P> {
 mod tests {
     use std::sync::Arc;
 
-    use domain::configuration::destination_group::Destination;
     use domain::ids::{BackupPlanId, ExecutionRecordId};
     use domain::run::execution_record::{ExecutionRecord, RunOutcome, RunStatistics, RunTrigger};
     use jiff::Timestamp;
@@ -51,7 +50,8 @@ mod tests {
 
     use super::*;
     use crate::testing::in_memory_ports::InMemoryPorts;
-    use crate::testing::paths::absolute_path;
+
+    use crate::testing::places::folder_destination;
 
     const STARTUP: &str = "2026-05-12T10:00:00Z";
 
@@ -63,9 +63,7 @@ mod tests {
         ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
             BackupPlanId::from_uuid(Uuid::from_u128(300)),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            folder_destination("/mnt/nas"),
             RunTrigger::Manual,
             at(started_at),
             None,

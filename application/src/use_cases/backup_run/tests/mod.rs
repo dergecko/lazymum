@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::destination_group::Destination;
-use domain::ids::{BackupPlanId, DeviceId, ExecutionRecordId};
+use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
@@ -20,6 +19,7 @@ use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second};
+use crate::testing::places::folder_destination;
 use crate::testing::stored_plan::StoredPlan;
 use crate::use_cases::EntityKind;
 
@@ -108,7 +108,7 @@ impl Fixture {
         plan_id: BackupPlanId,
         device_id: u128,
     ) -> Vec<ExecutionRecord> {
-        let scope = RunScope::OnlyDrive(DeviceId::from_uuid(Uuid::from_u128(device_id)));
+        let scope = RunScope::OnlyDrive(BackupPlaceId::from_uuid(Uuid::from_u128(device_id)));
         self.run_in_scope(plan_id, scope, CancellationToken::new())
             .await
             .0
@@ -181,7 +181,7 @@ impl Fixture {
     /// Mounts a registered drive at `mount_path`, with its marker at the root.
     fn plug_in_drive(&self, device_id: u128, mount_path: &str) {
         let marker = Marker {
-            device_id: DeviceId::from_uuid(Uuid::from_u128(device_id)),
+            place_id: BackupPlaceId::from_uuid(Uuid::from_u128(device_id)),
         };
         self.ports.file_system.add_file(
             &marker_file_on(&absolute_path(mount_path)),
@@ -225,9 +225,7 @@ impl Fixture {
         let mut record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
             plan_id,
-            Destination::LocalFolder {
-                path: absolute_path(destination),
-            },
+            folder_destination(destination),
             RunTrigger::Manual,
             at_second(id as i64),
             None,

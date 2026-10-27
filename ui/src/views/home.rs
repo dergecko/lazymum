@@ -1,14 +1,16 @@
 //! The plan list: one card per plan with its state, latest results and main button.
 
 use api::ids::BackupPlanId;
-use api::views::{NewestSnapshotView, OutcomeView, StatisticsView};
+use api::views::{BackupPlaceView, NewestSnapshotView, OutcomeView, StatisticsView};
 use eframe::egui::{self, Color32, ProgressBar, RichText};
 use jiff::Timestamp;
 
 use super::UserAction;
 use super::tiles::{self, CARD_SPACING};
 use crate::localization::Localization;
-use crate::text::{self, Describe, day_and_time, describe_schedule, moment, remaining};
+use crate::text::{
+    self, Describe, day_and_time, describe_destination, describe_schedule, moment, remaining,
+};
 use crate::theme;
 use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
@@ -83,7 +85,14 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
     }
     for card in view_model.plans() {
         tiles::full_width_card(ui, |ui| {
-            show_card(ui, card, now, &mut actions, localization)
+            show_card(
+                ui,
+                card,
+                view_model.places(),
+                now,
+                &mut actions,
+                localization,
+            )
         });
         ui.add_space(CARD_SPACING - ui.spacing().item_spacing.y);
     }
@@ -106,6 +115,7 @@ pub(crate) fn problem_notice(
 fn show_card(
     ui: &mut egui::Ui,
     card: &PlanCard,
+    places: &[BackupPlaceView],
     now: Timestamp,
     actions: &mut Vec<UserAction>,
     localization: &Localization,
@@ -208,7 +218,7 @@ fn show_card(
         }
     });
     if let Some(snapshots) = &card.newest_snapshots {
-        show_newest_snapshots(ui, plan_id, snapshots, actions, localization);
+        show_newest_snapshots(ui, plan_id, snapshots, places, actions, localization);
     }
 }
 
@@ -354,13 +364,18 @@ fn show_newest_snapshots(
     ui: &mut egui::Ui,
     plan_id: BackupPlanId,
     snapshots: &[NewestSnapshotView],
+    places: &[BackupPlaceView],
     actions: &mut Vec<UserAction>,
     localization: &Localization,
 ) {
     ui.separator();
     for snapshot in snapshots {
         ui.horizontal(|ui| {
-            ui.label(snapshot.destination.describe(localization));
+            ui.label(describe_destination(
+                &snapshot.destination,
+                places,
+                localization,
+            ));
             match &snapshot.snapshot_folder {
                 Some(snapshot_folder) => {
                     if ui.small_button(localization.text("button-open")).clicked() {

@@ -1,6 +1,7 @@
 //! A plan together with its own source and destination group, created or changed as one.
 
 use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{
     BackupPlan, UsbTriggerMode, check_destinations_outside_sources,
 };
@@ -8,8 +9,8 @@ use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
 use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
-use domain::name::{EveryNumberTaken, Name};
+use domain::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
+use domain::name::{EveryNumberTaken, MAXIMUM_NAME_LENGTH, Name};
 
 use super::{Configuration, ConfigurationError, Named, ensure_name_is_free};
 use crate::ports::Ports;
@@ -25,7 +26,7 @@ pub struct PlanWithGroups {
     /// The folders to back up.
     pub source_folders: Vec<AbsolutePath>,
     /// Where to back them up to.
-    pub destinations: Vec<Destination>,
+    pub destinations: Vec<DestinationChoice>,
     /// When it runs automatically. `None` for manual and USB runs only.
     pub schedule: Option<Schedule>,
     /// How many versions are kept.
@@ -36,6 +37,15 @@ pub struct PlanWithGroups {
     pub source_group_suffix: String,
     /// Appended to the plan name to name its destination group.
     pub destination_group_suffix: String,
+}
+
+/// Where the user wants a plan to back up to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DestinationChoice {
+    /// A stored backup place, or a folder inside it.
+    Place(Destination),
+    /// A folder picked right now, saved as a backup place with the plan unless one has its path.
+    NewFolder(AbsolutePath),
 }
 
 impl<P: Ports> Configuration<P> {
@@ -56,6 +66,7 @@ impl<P: Ports> Configuration<P> {
             .await?,
             new_plan.source_folders,
         )?;
+        let (destinations, new_places) = self.resolve_choices(new_plan.destinations).await?;
         let destination_group = DestinationGroup::new(
             DestinationGroupId::from_uuid(self.ports.id_generator().new_uuid()),
             free_group_name(
@@ -65,9 +76,14 @@ impl<P: Ports> Configuration<P> {
                 None,
             )
             .await?,
-            new_plan.destinations,
+            destinations,
         )?;
-        check_destinations_outside_sources(&source_group, &destination_group)?;
+        check_destinations_outside_sources(
+            &source_group,
+            &self
+                .local_folders_of(&destination_group, &new_places)
+                .await?,
+        )?;
         let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.ports.id_generator().new_uuid()),
             new_plan.name,
@@ -79,7 +95,11 @@ impl<P: Ports> Configuration<P> {
         plan.change_usb_trigger_mode(new_plan.usb_trigger_mode);
 
         // Everything is valid now. Only the storage can still fail, and then nothing may remain.
-        self.ports.source_groups().save(&source_group).await?;
+        self.save_places(&new_places).await?;
+        if let Err(error) = self.ports.source_groups().save(&source_group).await {
+            self.remove_places(&new_places).await;
+            return Err(error.into());
+        }
         if let Err(error) = self
             .ports
             .destination_groups()
@@ -87,6 +107,7 @@ impl<P: Ports> Configuration<P> {
             .await
         {
             let _ = self.ports.source_groups().delete(source_group.id()).await;
+            self.remove_places(&new_places).await;
             return Err(error.into());
         }
         if let Err(error) = self.ports.plans().save(&plan).await {
@@ -96,6 +117,7 @@ impl<P: Ports> Configuration<P> {
                 .delete(destination_group.id())
                 .await;
             let _ = self.ports.source_groups().delete(source_group.id()).await;
+            self.remove_places(&new_places).await;
             return Err(error.into());
         }
         Ok(plan.id())
@@ -143,6 +165,7 @@ impl<P: Ports> Configuration<P> {
             );
         }
         source_group.replace_source_folders(edited.source_folders)?;
+        let (destinations, new_places) = self.resolve_choices(edited.destinations).await?;
         let mut destination_group = previous_destination_group.clone();
         if !other_plans.iter().any(shares_destination_group) {
             destination_group.rename(
@@ -155,22 +178,25 @@ impl<P: Ports> Configuration<P> {
                 .await?,
             );
         }
-        destination_group.replace_destinations(edited.destinations)?;
-        check_destinations_outside_sources(&source_group, &destination_group)?;
+        destination_group.replace_destinations(destinations)?;
+        let local_folders = self
+            .local_folders_of(&destination_group, &new_places)
+            .await?;
+        check_destinations_outside_sources(&source_group, &local_folders)?;
         for other_plan in &other_plans {
             if shares_source_group(other_plan) {
-                let other_destination_group = find_existing(
-                    self.ports.destination_groups(),
-                    other_plan.destination_group_id(),
-                    EntityKind::DestinationGroup,
-                )
-                .await?;
-                let other_destination_group = if shares_destination_group(other_plan) {
-                    &destination_group
+                let other_local_folders = if shares_destination_group(other_plan) {
+                    local_folders.clone()
                 } else {
-                    &other_destination_group
+                    let other_destination_group = find_existing(
+                        self.ports.destination_groups(),
+                        other_plan.destination_group_id(),
+                        EntityKind::DestinationGroup,
+                    )
+                    .await?;
+                    self.local_folders_of(&other_destination_group, &[]).await?
                 };
-                check_destinations_outside_sources(&source_group, other_destination_group)?;
+                check_destinations_outside_sources(&source_group, &other_local_folders)?;
             } else if shares_destination_group(other_plan) {
                 let other_source_group = find_existing(
                     self.ports.source_groups(),
@@ -178,7 +204,7 @@ impl<P: Ports> Configuration<P> {
                     EntityKind::SourceGroup,
                 )
                 .await?;
-                check_destinations_outside_sources(&other_source_group, &destination_group)?;
+                check_destinations_outside_sources(&other_source_group, &local_folders)?;
             }
         }
         let mut plan = previous_plan;
@@ -188,7 +214,11 @@ impl<P: Ports> Configuration<P> {
         plan.change_usb_trigger_mode(edited.usb_trigger_mode);
 
         // Everything is valid now. Only the storage can still fail, and then the old versions return.
-        self.ports.source_groups().save(&source_group).await?;
+        self.save_places(&new_places).await?;
+        if let Err(error) = self.ports.source_groups().save(&source_group).await {
+            self.remove_places(&new_places).await;
+            return Err(error.into());
+        }
         if let Err(error) = self
             .ports
             .destination_groups()
@@ -200,6 +230,7 @@ impl<P: Ports> Configuration<P> {
                 .source_groups()
                 .save(&previous_source_group)
                 .await;
+            self.remove_places(&new_places).await;
             return Err(error.into());
         }
         if let Err(error) = self.ports.plans().save(&plan).await {
@@ -213,10 +244,95 @@ impl<P: Ports> Configuration<P> {
                 .source_groups()
                 .save(&previous_source_group)
                 .await;
+            self.remove_places(&new_places).await;
             return Err(error.into());
         }
         Ok(())
     }
+
+    /// The destinations the user chose, and the folder places to save for newly picked folders.
+    async fn resolve_choices(
+        &self,
+        choices: Vec<DestinationChoice>,
+    ) -> Result<(Vec<Destination>, Vec<BackupPlace>), ConfigurationError> {
+        let stored = self.ports.backup_places().list().await?;
+        let mut new_places: Vec<BackupPlace> = Vec::new();
+        let mut destinations = Vec::new();
+        for choice in choices {
+            let destination = match choice {
+                DestinationChoice::Place(destination) => destination,
+                DestinationChoice::NewFolder(path) => {
+                    let kind = PlaceKind::Folder { path: path.clone() };
+                    let existing = stored
+                        .iter()
+                        .chain(&new_places)
+                        .find(|place| place.kind() == &kind);
+                    let place_id = match existing {
+                        Some(place) => place.id(),
+                        None => {
+                            let taken: Vec<Name> = stored
+                                .iter()
+                                .chain(&new_places)
+                                .map(|place| place.name().clone())
+                                .collect();
+                            let place = BackupPlace::new(
+                                BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
+                                folder_place_name(&path, &taken)?,
+                                kind,
+                            );
+                            let place_id = place.id();
+                            new_places.push(place);
+                            place_id
+                        }
+                    };
+                    Destination {
+                        place_id,
+                        subfolder: None,
+                    }
+                }
+            };
+            destinations.push(destination);
+        }
+        Ok((destinations, new_places))
+    }
+
+    async fn save_places(&self, places: &[BackupPlace]) -> Result<(), ConfigurationError> {
+        for (index, place) in places.iter().enumerate() {
+            if let Err(error) = self.ports.backup_places().save(place).await {
+                self.remove_places(&places[..index]).await;
+                return Err(error.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes back places saved for a change that failed afterwards.
+    async fn remove_places(&self, places: &[BackupPlace]) {
+        for place in places {
+            // A place that can't be removed now only shows up as an unused place.
+            let _ = self.ports.backup_places().delete(place.id()).await;
+        }
+    }
+}
+
+/// The folder's own name, numbered when another place has it, e.g. `Backups 2`.
+///
+/// A folder without a usable name, like the root of a drive, is named after its whole path.
+fn folder_place_name(path: &AbsolutePath, taken: &[Name]) -> Result<Name, ConfigurationError> {
+    let whole_path = path.as_path().display().to_string();
+    let folder_name = path
+        .as_path()
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let base = folder_name
+        .into_iter()
+        .chain(std::iter::once(whole_path))
+        .find_map(|text| {
+            Name::new(&text.chars().take(MAXIMUM_NAME_LENGTH).collect::<String>()).ok()
+        })
+        .expect("an absolute path is never blank");
+    base.with_free_number("", taken)
+        .map_err(|EveryNumberTaken(name)| ConfigurationError::NameTaken(name))
 }
 
 /// `<plan><suffix>`, numbered when taken by a group other than `except`.
@@ -259,7 +375,7 @@ mod tests {
             source_folders: absolute_paths(sources),
             destinations: absolute_paths(destinations)
                 .into_iter()
-                .map(|path| Destination::LocalFolder { path })
+                .map(DestinationChoice::NewFolder)
                 .collect(),
             schedule: Some(Schedule::Daily {
                 time_of_day: time(8, 0, 0, 0),
@@ -451,6 +567,77 @@ mod tests {
             ))
         );
         assert_eq!(stored_counts(&fixture).await, (0, 0, 0));
+        assert_eq!(
+            fixture.ports.backup_places.list().await.unwrap(),
+            Vec::new(),
+            "the folder place is taken back too"
+        );
+    }
+
+    async fn place_names(fixture: &Fixture) -> Vec<String> {
+        let mut names: Vec<String> = fixture
+            .ports
+            .backup_places
+            .list()
+            .await
+            .unwrap()
+            .iter()
+            .map(|place| place.name().as_str().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn should_save_a_newly_picked_folder_as_a_place_named_after_it() {
+        let fixture = Fixture::new();
+
+        let plan_id = fixture
+            .configuration
+            .create_plan_with_new_groups(new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"]))
+            .await
+            .unwrap();
+
+        let (_, _, destination_group) = stored(&fixture, plan_id).await;
+        assert_eq!(place_names(&fixture).await, vec!["nas".to_string()]);
+        assert_eq!(
+            fixture.stored_folders(&destination_group).await,
+            absolute_paths(&["/mnt/nas"])
+        );
+    }
+
+    #[tokio::test]
+    async fn should_reuse_the_place_of_a_folder_that_is_saved_already() {
+        let fixture = Fixture::new();
+        fixture.store_folder_places(&["/mnt/nas"]).await;
+
+        fixture
+            .configuration
+            .create_plan_with_new_groups(new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"]))
+            .await
+            .unwrap();
+
+        assert_eq!(place_names(&fixture).await, vec!["/mnt/nas".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn should_number_the_name_of_a_new_folder_place_when_it_is_taken() {
+        let fixture = Fixture::new();
+
+        fixture
+            .configuration
+            .create_plan_with_new_groups(new_plan(
+                "Photos",
+                &["/home/anna/photos"],
+                &["/mnt/one/backups", "/mnt/two/backups"],
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            place_names(&fixture).await,
+            vec!["backups".to_string(), "backups 2".to_string()]
+        );
     }
 
     async fn created_plan(fixture: &Fixture) -> BackupPlanId {
@@ -520,10 +707,8 @@ mod tests {
             &name("Family photos (destinations)")
         );
         assert_eq!(
-            destination_group.destinations(),
-            [Destination::LocalFolder {
-                path: absolute_paths(&["/mnt/usb"]).remove(0)
-            }]
+            fixture.stored_folders(&destination_group).await,
+            absolute_paths(&["/mnt/usb"])
         );
         assert_eq!(stored_counts(&fixture).await, (1, 1, 1));
     }

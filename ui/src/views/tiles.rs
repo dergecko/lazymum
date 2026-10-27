@@ -70,7 +70,8 @@ pub(crate) fn card<R>(
     frame
         .show(ui, |ui| {
             ui.set_width(width - 2.0 * f32::from(CARD_MARGIN) - 2.0);
-            add_contents(ui)
+            // Tiles sit in a row, but what a card shows is always stacked from top to bottom.
+            ui.vertical(add_contents).inner
         })
         .inner
 }
@@ -95,5 +96,45 @@ mod tests {
     #[test_case(1010.0, 3 ; "three tiles")]
     fn should_fit_as_many_columns_as_the_width_allows(available_width: f32, expected: usize) {
         assert_eq!(columns_that_fit(available_width, 320.0, 25.0), expected);
+    }
+
+    #[test]
+    fn should_stack_what_a_tile_shows_from_top_to_bottom() {
+        let context = egui::Context::default();
+        let mut rects = Vec::new();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1200.0, 800.0),
+            )),
+            ..Default::default()
+        };
+
+        let mut output = context.run_ui(input, |ui| {
+            rects.clear();
+            tiles(ui, &[1, 2], |ui, _| {
+                rects.push(ui.label("Blue stick").rect);
+                rects.push(ui.label("Used by Documents").rect);
+                ui.horizontal(|ui| {
+                    ui.add_space(48.0);
+                    ui.vertical(|ui| rects.push(ui.label("/media/stick").rect));
+                });
+            });
+        });
+        // Nothing is drawn, so the fonts the frame prepared are thrown away.
+        output.textures_delta.clear();
+
+        let [name, used_by, location, ..] = rects[..] else {
+            panic!("all labels are shown");
+        };
+        assert!(
+            location.height() < 2.0 * name.height(),
+            "a short location next to an icon stays on one line"
+        );
+        assert!(
+            used_by.min.y >= name.max.y,
+            "the second line is below the first, not next to it"
+        );
+        assert_eq!(used_by.min.x, name.min.x, "both lines start at the left");
     }
 }

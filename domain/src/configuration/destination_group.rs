@@ -1,31 +1,22 @@
 //! A named list of places backups are written to.
 
-use crate::absolute_path::AbsolutePath;
-use crate::ids::{DestinationGroupId, DeviceId};
+use crate::ids::{BackupPlaceId, DestinationGroupId};
 use crate::name::Name;
 use crate::relative_path::RelativePath;
 
-/// A place backups are written to.
+/// Where a plan writes backups: a backup place and the folder inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Destination {
-    /// A folder on a local disk or a mounted network share.
-    LocalFolder {
-        /// The folder.
-        path: AbsolutePath,
-    },
-    /// A registered USB drive, found by its marker file wherever it is mounted.
-    UsbDrive {
-        /// The drive.
-        device_id: DeviceId,
-        /// Folder on the drive. `None` means the drive's root.
-        subfolder: Option<RelativePath>,
-    },
+pub struct Destination {
+    /// The backup place.
+    pub place_id: BackupPlaceId,
+    /// Folder inside the place. `None` means the place itself.
+    pub subfolder: Option<RelativePath>,
 }
 
 impl Destination {
-    /// Whether this destination is on the registered drive `device_id`.
-    pub fn is_on_drive(&self, device_id: DeviceId) -> bool {
-        matches!(self, Destination::UsbDrive { device_id: on, .. } if *on == device_id)
+    /// Whether this destination is in the backup place `place_id`.
+    pub fn is_at(&self, place_id: BackupPlaceId) -> bool {
+        self.place_id == place_id
     }
 }
 
@@ -93,11 +84,11 @@ impl DestinationGroup {
         Ok(())
     }
 
-    /// Whether the group writes to the given USB drive.
-    pub fn targets_device(&self, device_id: DeviceId) -> bool {
-        self.destinations.iter().any(|destination| {
-            matches!(destination, Destination::UsbDrive { device_id: targeted, .. } if *targeted == device_id)
-        })
+    /// Whether the group writes into the backup place `place_id`.
+    pub fn targets_place(&self, place_id: BackupPlaceId) -> bool {
+        self.destinations
+            .iter()
+            .any(|destination| destination.is_at(place_id))
     }
 }
 
@@ -118,25 +109,13 @@ fn validate_destinations(destinations: &[Destination]) -> Result<(), Destination
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{local_folder, relative_path};
+    use crate::test_support::{destination, place_id};
     use uuid::Uuid;
 
-    fn device(number: u128) -> DeviceId {
-        DeviceId::from_uuid(Uuid::from_u128(number))
-    }
-
     #[test]
-    fn should_tell_whether_a_destination_is_on_a_drive() {
-        assert!(usb(1, Some("Backups")).is_on_drive(device(1)));
-        assert!(!usb(2, None).is_on_drive(device(1)));
-        assert!(!local_folder("/mnt/nas").is_on_drive(device(1)));
-    }
-
-    fn usb(number: u128, subfolder: Option<&str>) -> Destination {
-        Destination::UsbDrive {
-            device_id: device(number),
-            subfolder: subfolder.map(relative_path),
-        }
+    fn should_tell_whether_a_destination_is_in_a_place() {
+        assert!(destination(1, Some("Backups")).is_at(place_id(1)));
+        assert!(!destination(2, None).is_at(place_id(1)));
     }
 
     fn create(destinations: Vec<Destination>) -> Result<DestinationGroup, DestinationGroupError> {
@@ -149,11 +128,11 @@ mod tests {
 
     #[test]
     fn should_keep_destinations_in_the_order_they_were_added() {
-        let group = create(vec![usb(1, Some("backups")), local_folder("/mnt/nas")]).unwrap();
+        let group = create(vec![destination(1, Some("backups")), destination(2, None)]).unwrap();
 
         assert_eq!(
             group.destinations(),
-            [usb(1, Some("backups")), local_folder("/mnt/nas")]
+            [destination(1, Some("backups")), destination(2, None)]
         );
     }
 
@@ -168,31 +147,43 @@ mod tests {
     #[test]
     fn should_reject_destination_listed_twice() {
         assert_eq!(
-            create(vec![usb(1, None), local_folder("/mnt/nas"), usb(1, None)]),
-            Err(DestinationGroupError::DuplicateDestination(usb(1, None)))
+            create(vec![
+                destination(1, None),
+                destination(2, None),
+                destination(1, None)
+            ]),
+            Err(DestinationGroupError::DuplicateDestination(destination(
+                1, None
+            )))
         );
     }
 
     #[test]
-    fn should_allow_two_folders_on_the_same_usb_drive() {
-        assert!(create(vec![usb(1, Some("anna")), usb(1, Some("bob"))]).is_ok());
+    fn should_allow_two_folders_in_the_same_place() {
+        assert!(
+            create(vec![
+                destination(1, Some("anna")),
+                destination(1, Some("bob"))
+            ])
+            .is_ok()
+        );
     }
 
     #[test]
     fn should_keep_destinations_when_replacement_is_invalid() {
-        let mut group = create(vec![local_folder("/mnt/nas")]).unwrap();
+        let mut group = create(vec![destination(2, None)]).unwrap();
 
         let result = group.replace_destinations(Vec::new());
 
         assert_eq!(result, Err(DestinationGroupError::NoDestinations));
-        assert_eq!(group.destinations(), [local_folder("/mnt/nas")]);
+        assert_eq!(group.destinations(), [destination(2, None)]);
     }
 
     #[test]
-    fn should_tell_whether_group_targets_usb_drive() {
-        let group = create(vec![local_folder("/mnt/nas"), usb(1, None)]).unwrap();
+    fn should_tell_whether_group_writes_into_a_place() {
+        let group = create(vec![destination(2, None), destination(1, None)]).unwrap();
 
-        assert!(group.targets_device(device(1)));
-        assert!(!group.targets_device(device(2)));
+        assert!(group.targets_place(place_id(1)));
+        assert!(!group.targets_place(place_id(3)));
     }
 }

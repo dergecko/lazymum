@@ -12,10 +12,10 @@ pub mod mounted_volumes;
 pub mod preferences_repository;
 pub mod repository;
 
+use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::source_group::SourceGroup;
-use domain::configuration::usb_device::UsbDevice;
 
 use crate::ports::autostart::Autostart;
 use crate::ports::clock::Clock;
@@ -34,8 +34,8 @@ pub trait Ports: Send + Sync + 'static {
     type DestinationGroups: Repository<DestinationGroup>;
     /// Storage of backup plans.
     type Plans: Repository<BackupPlan>;
-    /// Storage of the registered USB drives.
-    type UsbDevices: Repository<UsbDevice>;
+    /// Storage of the backup places, folders and registered USB drives.
+    type BackupPlaces: Repository<BackupPlace>;
     /// Storage of the backup history.
     type History: HistoryRepository;
     /// Storage of the user's preferences.
@@ -57,8 +57,8 @@ pub trait Ports: Send + Sync + 'static {
     fn destination_groups(&self) -> &Self::DestinationGroups;
     /// Storage of backup plans.
     fn plans(&self) -> &Self::Plans;
-    /// Storage of the registered USB drives.
-    fn usb_devices(&self) -> &Self::UsbDevices;
+    /// Storage of the backup places, folders and registered USB drives.
+    fn backup_places(&self) -> &Self::BackupPlaces;
     /// Storage of the backup history.
     fn history(&self) -> &Self::History;
     /// Storage of the user's preferences.

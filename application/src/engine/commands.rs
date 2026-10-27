@@ -139,6 +139,28 @@ impl<P: Ports> Engine<P> {
                 self.publish(Event::PreferencesChanged { preferences });
                 Ok(CommandAccepted::Done)
             }
+            Command::AddFolderPlace { name, path } => {
+                let result = configuration
+                    .add_folder_place(name.try_into_domain()?, path.try_into_domain()?)
+                    .await;
+                self.accept_change(result, |id| CommandAccepted::PlaceAdded(id.to_view()))
+            }
+            Command::RenamePlace { id, name } => {
+                let result = configuration
+                    .rename_place(id.into_domain(), name.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
+            Command::MoveFolderPlace { id, path } => {
+                let result = configuration
+                    .move_folder_place(id.into_domain(), path.try_into_domain()?)
+                    .await;
+                self.accept_done(result)
+            }
+            Command::DeletePlace { id } => {
+                let result = configuration.delete_place(id.into_domain()).await;
+                self.accept_done(result)
+            }
             Command::RegisterUsbDrive { mount_path, label } => {
                 let device_id = self
                     .drives

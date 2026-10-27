@@ -5,21 +5,22 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    ConnectedDriveView, DestinationCapabilitiesView, DestinationGroupView, DestinationView,
-    PlanSettingsView, PlanView, PlanWithGroupsView, SourceGroupView, UsbDeviceView,
-    UsbTriggerModeView,
+    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationCapabilitiesView,
+    DestinationChoiceView, DestinationGroupView, DestinationView, PlaceKindView, PlanSettingsView,
+    PlanView, PlanWithGroupsView, SourceGroupView, UsbTriggerModeView,
 };
 use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::source_group::SourceGroup;
-use domain::configuration::usb_device::UsbDevice;
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
 
-use crate::use_cases::configuration::{PlanSettings, PlanWithGroups};
+use crate::use_cases::backup_places::PlaceOverview;
+use crate::use_cases::configuration::{DestinationChoice, PlanSettings, PlanWithGroups};
 use crate::use_cases::drives::ConnectedDrive;
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
@@ -52,22 +53,15 @@ impl TryIntoDomain for DestinationView {
     type Domain = Destination;
 
     fn try_into_domain(self) -> Result<Destination, RejectionReason> {
-        Ok(match self {
-            DestinationView::LocalFolder { path } => Destination::LocalFolder {
-                path: path.try_into_domain()?,
-            },
-            DestinationView::UsbDrive {
-                device_id,
-                subfolder,
-            } => Destination::UsbDrive {
-                device_id: device_id.into_domain(),
-                subfolder: subfolder
-                    .map(|subfolder| match RelativePath::new(&subfolder) {
-                        Ok(relative_path) => Ok(relative_path),
-                        Err(_) => Err(RejectionReason::InvalidSubfolder { subfolder }),
-                    })
-                    .transpose()?,
-            },
+        Ok(Destination {
+            place_id: self.place_id.into_domain(),
+            subfolder: self
+                .subfolder
+                .map(|subfolder| match RelativePath::new(&subfolder) {
+                    Ok(relative_path) => Ok(relative_path),
+                    Err(_) => Err(RejectionReason::InvalidSubfolder { subfolder }),
+                })
+                .transpose()?,
         })
     }
 }
@@ -76,20 +70,28 @@ impl ToView for Destination {
     type View = DestinationView;
 
     fn to_view(&self) -> DestinationView {
-        match self {
-            Destination::LocalFolder { path } => DestinationView::LocalFolder {
-                path: path.to_view(),
-            },
-            Destination::UsbDrive {
-                device_id,
-                subfolder,
-            } => DestinationView::UsbDrive {
-                device_id: device_id.to_view(),
-                subfolder: subfolder
-                    .as_ref()
-                    .map(|subfolder| subfolder.as_str().to_string()),
-            },
+        DestinationView {
+            place_id: self.place_id.to_view(),
+            subfolder: self
+                .subfolder
+                .as_ref()
+                .map(|subfolder| subfolder.as_str().to_string()),
         }
+    }
+}
+
+impl TryIntoDomain for DestinationChoiceView {
+    type Domain = DestinationChoice;
+
+    fn try_into_domain(self) -> Result<DestinationChoice, RejectionReason> {
+        Ok(match self {
+            DestinationChoiceView::Place(destination) => {
+                DestinationChoice::Place(destination.try_into_domain()?)
+            }
+            DestinationChoiceView::NewFolder { path } => {
+                DestinationChoice::NewFolder(path.try_into_domain()?)
+            }
+        })
     }
 }
 
@@ -159,13 +161,37 @@ impl ToView for UsbTriggerMode {
     }
 }
 
-impl ToView for UsbDevice {
-    type View = UsbDeviceView;
+impl ToView for BackupPlace {
+    type View = BackupPlaceView;
 
-    fn to_view(&self) -> UsbDeviceView {
-        UsbDeviceView {
+    fn to_view(&self) -> BackupPlaceView {
+        BackupPlaceView {
             id: self.id().to_view(),
-            label: self.label().as_str().to_string(),
+            name: self.name().as_str().to_string(),
+            kind: match self.kind() {
+                PlaceKind::Folder { path } => PlaceKindView::Folder {
+                    path: path.to_view(),
+                },
+                PlaceKind::UsbDrive => PlaceKindView::UsbDrive,
+            },
+        }
+    }
+}
+
+impl ToView for PlaceOverview {
+    type View = BackupPlaceOverviewView;
+
+    fn to_view(&self) -> BackupPlaceOverviewView {
+        BackupPlaceOverviewView {
+            place: self.place.to_view(),
+            used_by: self
+                .used_by
+                .iter()
+                .map(|name| name.as_str().to_string())
+                .collect(),
+            location: self.root.as_ref().map(ToView::to_view),
+            free_space_in_bytes: self.free_space_in_bytes,
+            capabilities: self.capabilities.as_ref().map(ToView::to_view),
         }
     }
 }
@@ -254,11 +280,9 @@ mod tests {
     use api::messages::RejectionReason;
     use api::views::{DestinationView, PlanSettingsView, ScheduleView, TimeOfDayView, WeekdayView};
 
-    use domain::configuration::destination_group::Destination;
     use domain::configuration::schedule::{Schedule, Weekdays};
 
     use domain::name::Name;
-    use domain::relative_path::RelativePath;
 
     use jiff::civil::{Weekday, time};
 
@@ -267,6 +291,7 @@ mod tests {
 
     use super::*;
     use crate::testing::paths::{absolute_path, path};
+    use crate::testing::places::{drive_destination, folder_destination};
 
     fn settings() -> PlanSettingsView {
         PlanSettingsView {
@@ -341,9 +366,9 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_usb_subfolder_leaving_the_drive() {
-        let destination = DestinationView::UsbDrive {
-            device_id: api_ids::DeviceId(Uuid::from_u128(4)),
+    fn should_reject_a_subfolder_leaving_the_place() {
+        let destination = DestinationView {
+            place_id: api_ids::BackupPlaceId(Uuid::from_u128(4)),
             subfolder: Some("../outside".to_string()),
         };
 
@@ -358,13 +383,8 @@ mod tests {
     #[test]
     fn should_keep_a_destination_unchanged_through_its_view() {
         let destinations = [
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
-            Destination::UsbDrive {
-                device_id: domain::ids::DeviceId::from_uuid(Uuid::from_u128(4)),
-                subfolder: Some(RelativePath::new("backups/anna").unwrap()),
-            },
+            folder_destination("/mnt/nas"),
+            drive_destination(4, Some("backups/anna")),
         ];
 
         for destination in destinations {
@@ -376,7 +396,7 @@ mod tests {
         PlanWithGroupsView {
             name: "Photos".to_string(),
             source_folders: vec![path("/home/anna/photos")],
-            destinations: vec![DestinationView::LocalFolder {
+            destinations: vec![DestinationChoiceView::NewFolder {
                 path: path("/mnt/nas"),
             }],
             schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
@@ -398,9 +418,7 @@ mod tests {
         );
         assert_eq!(
             converted.destinations,
-            vec![Destination::LocalFolder {
-                path: absolute_path("/mnt/nas")
-            }]
+            vec![DestinationChoice::NewFolder(absolute_path("/mnt/nas"))]
         );
         assert!(converted.schedule.is_some());
         assert_eq!(converted.retention_policy.versions_to_keep().get(), 5);

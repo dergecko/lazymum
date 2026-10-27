@@ -122,7 +122,7 @@ mod tests {
     use std::num::NonZeroU8;
 
     use domain::configuration::backup_plan::BackupPlan;
-    use domain::configuration::destination_group::Destination;
+
     use domain::configuration::schedule::Schedule;
     use domain::ids::ExecutionRecordId;
     use domain::run::execution_record::{
@@ -134,7 +134,8 @@ mod tests {
 
     use super::*;
     use crate::testing::in_memory_ports::InMemoryPorts;
-    use crate::testing::paths::absolute_path;
+
+    use crate::testing::places::folder_destination;
     use crate::testing::stored_plan::StoredPlan;
 
     const NOW: &str = "2026-05-12T10:00[Europe/Berlin]";
@@ -191,9 +192,7 @@ mod tests {
             let mut record = ExecutionRecord::start(
                 ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
                 plan_id(1),
-                Destination::LocalFolder {
-                    path: absolute_path("/mnt/nas"),
-                },
+                folder_destination("/mnt/nas"),
                 trigger,
                 started_at,
                 None,

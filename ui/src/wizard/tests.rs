@@ -72,7 +72,7 @@ fn should_stay_at_the_first_step_when_going_back() {
     assert_eq!(wizard.step, WizardStep::SourceFolders);
 }
 
-#[test_case(Wizard { destinations: Vec::new(), ..at_step(WizardStep::Destinations) } ; "no destination")]
+#[test_case(Wizard { chosen_places: Vec::new(), ..at_step(WizardStep::Destinations) } ; "no destination")]
 #[test_case(Wizard { schedule_choice: ScheduleChoice::Weekly, weekdays: Vec::new(), ..at_step(WizardStep::Schedule) } ; "weekly without weekdays")]
 #[test_case(Wizard { schedule_choice: ScheduleChoice::EveryNumberOfHours, hours: 0, ..at_step(WizardStep::Schedule) } ; "zero hours")]
 #[test_case(Wizard { versions_to_keep: 0, ..at_step(WizardStep::VersionsToKeep) } ; "zero versions")]
@@ -139,7 +139,7 @@ fn should_build_the_new_plan_from_everything_entered() {
         PlanWithGroupsView {
             name: "Documents".to_string(),
             source_folders: vec![PathBuf::from("/home/anna/Documents")],
-            destinations: vec![DestinationView::LocalFolder {
+            destinations: vec![DestinationChoiceView::NewFolder {
                 path: PathBuf::from("/mnt/nas")
             }],
             schedule: Some(ScheduleView::Weekly {
@@ -189,44 +189,84 @@ fn should_show_a_rejection_on_the_step_it_concerns(reason: RejectionReason, expe
     assert!(!wizard.is_creating);
 }
 
-fn blue_stick() -> UsbDeviceView {
-    UsbDeviceView {
-        id: api::ids::DeviceId(uuid::Uuid::from_u128(7)),
-        label: "Blue stick".to_string(),
+fn blue_stick() -> BackupPlaceView {
+    BackupPlaceView {
+        id: api::ids::BackupPlaceId(uuid::Uuid::from_u128(7)),
+        name: "Blue stick".to_string(),
+        kind: PlaceKindView::UsbDrive,
     }
+}
+
+fn nas() -> BackupPlaceView {
+    BackupPlaceView {
+        id: api::ids::BackupPlaceId(uuid::Uuid::from_u128(8)),
+        name: "NAS".to_string(),
+        kind: PlaceKindView::Folder {
+            path: PathBuf::from("/mnt/nas"),
+        },
+    }
+}
+
+fn place_destination(place: &BackupPlaceView, subfolder: Option<&str>) -> DestinationChoiceView {
+    DestinationChoiceView::Place(DestinationView {
+        place_id: place.id,
+        subfolder: subfolder.map(str::to_string),
+    })
 }
 
 #[test]
 fn should_go_on_with_only_a_drive_to_back_up_to() {
     let mut wizard = at_step(WizardStep::Destinations);
-    wizard.destinations.clear();
+    wizard.chosen_places.clear();
 
-    wizard.add_drive(blue_stick());
+    wizard.add_place(blue_stick());
 
     assert!(wizard.can_go_next());
 }
 
 #[test]
-fn should_offer_only_the_drives_not_chosen_yet() {
-    let mut wizard = Wizard::default();
-    let red_disk = UsbDeviceView {
-        id: api::ids::DeviceId(uuid::Uuid::from_u128(8)),
-        label: "Red disk".to_string(),
+fn should_offer_only_the_places_not_chosen_yet() {
+    let mut wizard = Wizard {
+        available_places: vec![blue_stick(), nas()],
+        ..Wizard::default()
     };
-    wizard.available_drives = vec![blue_stick(), red_disk.clone()];
 
-    wizard.add_drive(blue_stick());
-    wizard.add_drive(blue_stick());
+    wizard.add_place(blue_stick());
+    wizard.add_place(blue_stick());
 
-    assert_eq!(wizard.drives.len(), 1);
-    assert_eq!(wizard.drives[0].drive, blue_stick());
-    assert_eq!(wizard.drives_to_add(), vec![red_disk]);
+    assert_eq!(wizard.chosen_places.len(), 1);
+    assert_eq!(wizard.places_to_add(), vec![nas()]);
 }
 
 #[test]
-fn should_send_drives_with_the_chosen_trigger_mode() {
+fn should_choose_the_saved_place_of_a_picked_folder() {
+    let mut wizard = Wizard {
+        available_places: vec![nas()],
+        ..Wizard::default()
+    };
+
+    wizard.add_destination(PathBuf::from("/mnt/nas"));
+    wizard.add_destination(PathBuf::from("/mnt/usb"));
+    wizard.add_destination(PathBuf::from("/mnt/usb"));
+
+    assert_eq!(
+        wizard
+            .chosen_places
+            .iter()
+            .map(|chosen| chosen.place.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            PlaceChoice::Saved(nas()),
+            PlaceChoice::NewFolder(PathBuf::from("/mnt/usb"))
+        ]
+    );
+    assert!(wizard.places_to_add().is_empty());
+}
+
+#[test]
+fn should_send_places_with_the_chosen_trigger_mode() {
     let mut wizard = wizard_with_folders();
-    wizard.add_drive(blue_stick());
+    wizard.add_place(blue_stick());
     wizard.usb_trigger_mode = UsbTriggerModeView::AskFirst;
 
     let new_plan = wizard.new_plan(&Localization::default());
@@ -234,16 +274,14 @@ fn should_send_drives_with_the_chosen_trigger_mode() {
     assert_eq!(
         new_plan.destinations,
         vec![
-            DestinationView::LocalFolder {
+            DestinationChoiceView::NewFolder {
                 path: PathBuf::from("/mnt/nas")
             },
-            DestinationView::UsbDrive {
-                device_id: blue_stick().id,
-                subfolder: None
-            },
+            place_destination(&blue_stick(), None),
         ]
     );
     assert_eq!(new_plan.usb_trigger_mode, UsbTriggerModeView::AskFirst);
+    assert!(wizard.has_usb_drive());
 }
 
 #[test]
@@ -256,23 +294,20 @@ fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
     );
 }
 
-#[test_case("", None ; "the drive itself")]
+#[test_case("", None ; "the place itself")]
 #[test_case("  Backups ", Some("Backups") ; "spaces around")]
 #[test_case("Backups\\Photos", Some("Backups/Photos") ; "windows separators")]
 #[test_case("/Backups/", Some("Backups") ; "slashes around")]
-fn should_send_the_folder_on_the_drive(typed: &str, expected: Option<&str>) {
-    let mut wizard = wizard_with_folders();
-    wizard.add_drive(blue_stick());
-    wizard.drives[0].subfolder = typed.to_string();
+fn should_send_the_folder_inside_the_place(typed: &str, expected: Option<&str>) {
+    let mut wizard = Wizard::default();
+    wizard.add_place(blue_stick());
+    wizard.chosen_places[0].subfolder = typed.to_string();
 
     let new_plan = wizard.new_plan(&Localization::default());
 
     assert_eq!(
-        new_plan.destinations.last(),
-        Some(&DestinationView::UsbDrive {
-            device_id: blue_stick().id,
-            subfolder: expected.map(str::to_string),
-        })
+        new_plan.destinations,
+        vec![place_destination(&blue_stick(), expected)]
     );
 }
 
@@ -299,11 +334,12 @@ fn settings(schedule: Option<ScheduleView>) -> PlanSettingsView {
 
 fn plan_destinations() -> Vec<DestinationView> {
     vec![
-        DestinationView::LocalFolder {
-            path: PathBuf::from("/mnt/nas"),
+        DestinationView {
+            place_id: nas().id,
+            subfolder: None,
         },
-        DestinationView::UsbDrive {
-            device_id: blue_stick().id,
+        DestinationView {
+            place_id: blue_stick().id,
             subfolder: Some("Backups".to_string()),
         },
     ]
@@ -314,7 +350,7 @@ fn wizard_from_plan(schedule: Option<ScheduleView>) -> Wizard {
         &settings(schedule),
         &[PathBuf::from("/home/anna/Pictures")],
         &plan_destinations(),
-        vec![blue_stick()],
+        vec![blue_stick(), nas()],
         &Localization::default(),
     )
 }
@@ -328,15 +364,20 @@ fn should_fill_the_form_with_the_plan() {
         wizard.source_folders,
         vec![PathBuf::from("/home/anna/Pictures")]
     );
-    assert_eq!(wizard.destinations, vec![PathBuf::from("/mnt/nas")]);
     assert_eq!(
-        wizard.drives,
-        vec![ChosenDrive {
-            drive: blue_stick(),
-            subfolder: "Backups".to_string(),
-        }]
+        wizard.chosen_places,
+        vec![
+            ChosenPlace {
+                place: PlaceChoice::Saved(nas()),
+                subfolder: String::new(),
+            },
+            ChosenPlace {
+                place: PlaceChoice::Saved(blue_stick()),
+                subfolder: "Backups".to_string(),
+            },
+        ]
     );
-    assert_eq!(wizard.available_drives, vec![blue_stick()]);
+    assert_eq!(wizard.available_places, vec![blue_stick(), nas()]);
     assert_eq!(wizard.schedule_choice, ScheduleChoice::Weekly);
     assert_eq!(
         wizard.weekdays,
@@ -360,14 +401,20 @@ fn should_send_the_plan_unchanged_when_nothing_was_edited(schedule: Option<Sched
         plan.source_folders,
         vec![PathBuf::from("/home/anna/Pictures")]
     );
-    assert_eq!(plan.destinations, plan_destinations());
+    assert_eq!(
+        plan.destinations,
+        vec![
+            place_destination(&nas(), None),
+            place_destination(&blue_stick(), Some("Backups"))
+        ]
+    );
     assert_eq!(plan.schedule, schedule);
     assert_eq!(plan.versions_to_keep, 7);
     assert_eq!(plan.usb_trigger_mode, UsbTriggerModeView::AskFirst);
 }
 
 #[test]
-fn should_name_a_drive_that_is_no_longer_registered_after_its_kind() {
+fn should_name_a_place_that_is_gone_with_a_placeholder() {
     let wizard = Wizard::from_plan(
         &settings(None),
         &[PathBuf::from("/home/anna/Pictures")],
@@ -376,12 +423,15 @@ fn should_name_a_drive_that_is_no_longer_registered_after_its_kind() {
         &Localization::default(),
     );
 
-    assert_eq!(wizard.drives[0].drive.label, "USB drive");
+    let PlaceChoice::Saved(place) = &wizard.chosen_places[0].place else {
+        panic!("a saved place");
+    };
+    assert_eq!(place.name, "a removed backup place");
 }
 
 #[test_case(wizard_from_plan(None), true ; "a complete plan")]
 #[test_case(Wizard { source_folders: Vec::new(), ..wizard_from_plan(None) }, false ; "without folders")]
-#[test_case(Wizard { destinations: Vec::new(), drives: Vec::new(), ..wizard_from_plan(None) }, false ; "without destinations")]
+#[test_case(Wizard { chosen_places: Vec::new(), ..wizard_from_plan(None) }, false ; "without destinations")]
 #[test_case(Wizard { schedule_choice: ScheduleChoice::Weekly, weekdays: Vec::new(), ..wizard_from_plan(None) }, false ; "weekly without days")]
 #[test_case(Wizard { versions_to_keep: 0, ..wizard_from_plan(None) }, false ; "without versions")]
 fn should_tell_whether_every_part_of_the_form_is_complete(wizard: Wizard, expected: bool) {

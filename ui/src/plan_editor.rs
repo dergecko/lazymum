@@ -1,7 +1,7 @@
-//! Changing a plan on one page: its folders, destinations and drives are loaded, then filled into the form.
+//! Changing a plan on one page: its folders, destinations and the backup places are loaded, then filled into the form.
 
 use api::ids::BackupPlanId;
-use api::views::{DestinationGroupView, PlanSettingsView, SourceGroupView, UsbDeviceView};
+use api::views::{BackupPlaceView, DestinationGroupView, PlanSettingsView, SourceGroupView};
 
 use crate::localization::Localization;
 use crate::wizard::Wizard;
@@ -15,18 +15,18 @@ pub struct PlanEditor {
     pub plan_name: String,
     /// Names of the other plans that share the folder or destination list, which change with it.
     pub shared_with: Vec<String>,
-    /// What the user changes, once the folders, destinations and drives arrived.
+    /// What the user changes, once the folders, destinations and places arrived.
     pub form: Option<Wizard>,
     /// The changes are sent and the editor waits for the engine.
     pub is_saving: bool,
     settings: PlanSettingsView,
     source_groups: Option<Vec<SourceGroupView>>,
     destination_groups: Option<Vec<DestinationGroupView>>,
-    registered_drives: Option<Vec<UsbDeviceView>>,
+    places: Option<Vec<BackupPlaceView>>,
 }
 
 impl PlanEditor {
-    /// An editor waiting for the plan's folders, destinations and the registered drives.
+    /// An editor waiting for the plan's folders, destinations and the backup places.
     pub fn new(
         plan_id: BackupPlanId,
         settings: PlanSettingsView,
@@ -41,7 +41,7 @@ impl PlanEditor {
             settings,
             source_groups: None,
             destination_groups: None,
-            registered_drives: None,
+            places: None,
         }
     }
 
@@ -65,13 +65,9 @@ impl PlanEditor {
         self.fill_form(localization);
     }
 
-    /// Takes in the registered drives and fills the form if everything arrived.
-    pub fn receive_registered_drives(
-        &mut self,
-        drives: Vec<UsbDeviceView>,
-        localization: &Localization,
-    ) {
-        self.registered_drives = Some(drives);
+    /// Takes in the backup places and fills the form if everything arrived.
+    pub fn receive_places(&mut self, places: Vec<BackupPlaceView>, localization: &Localization) {
+        self.places = Some(places);
         self.fill_form(localization);
     }
 
@@ -81,11 +77,9 @@ impl PlanEditor {
     }
 
     fn fill_form(&mut self, localization: &Localization) {
-        let (Some(source_groups), Some(destination_groups), Some(drives)) = (
-            &self.source_groups,
-            &self.destination_groups,
-            &self.registered_drives,
-        ) else {
+        let (Some(source_groups), Some(destination_groups), Some(places)) =
+            (&self.source_groups, &self.destination_groups, &self.places)
+        else {
             return;
         };
         let source_folders = source_groups
@@ -102,7 +96,7 @@ impl PlanEditor {
             &self.settings,
             source_folders,
             destinations,
-            drives.clone(),
+            places.clone(),
             localization,
         ));
     }

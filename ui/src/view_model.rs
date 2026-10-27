@@ -3,19 +3,19 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use api::ids::{BackupPlanId, DeviceId};
+use api::ids::{BackupPlaceId, BackupPlanId};
 use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{
-    HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView, PreferencesView,
-    ProgressView,
+    BackupPlaceView, HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView,
+    PreferencesView, ProgressView,
 };
 
 use crate::connection::{Incoming, Outgoing, RequestId};
-use crate::drives::DrivesScreen;
 use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::localization::Localization;
+use crate::places::{PlaceEditing, PlacesScreen};
 use crate::plan_editor::PlanEditor;
 use crate::wizard::{Wizard, WizardStep};
 
@@ -104,8 +104,8 @@ impl PlanStatus {
 pub enum Section {
     /// The plans, with the wizard and the history.
     Plans,
-    /// The drives plugged in.
-    Drives,
+    /// The backup places, folders and drives.
+    BackupPlaces,
     /// The settings of lazymum itself.
     Settings,
 }
@@ -159,7 +159,7 @@ impl PlanCard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadyDrive {
     /// The drive.
-    pub device_id: DeviceId,
+    pub device_id: BackupPlaceId,
     /// Its name, e.g. "Blue stick".
     pub label: String,
 }
@@ -179,8 +179,10 @@ enum Pending {
     },
     NewestSnapshots(BackupPlanId),
     ConnectedDrives,
+    PlacesOverview,
     RegisterDrive,
-    RegisteredDrives,
+    PlaceChange,
+    BackupPlaces,
     EditorSourceGroups,
     EditorDestinationGroups,
     EditPlan,
@@ -195,6 +197,8 @@ enum Pending {
 #[derive(Debug, Default)]
 pub struct ViewModel {
     plans: Vec<PlanCard>,
+    /// The backup places, for naming destinations and offering them in the forms.
+    places: Vec<BackupPlaceView>,
     pending: HashMap<RequestId, Pending>,
     next_request_id: u64,
     /// The engine's latest refusal, shown until the user dismisses it.
@@ -205,8 +209,8 @@ pub struct ViewModel {
     pub editor: Option<PlanEditor>,
     /// The history screen, while it is open.
     pub history: Option<History>,
-    /// The drives screen, while it is open.
-    pub drives: Option<DrivesScreen>,
+    /// The places screen, while it is open.
+    pub places_screen: Option<PlacesScreen>,
     /// What the user chose for lazymum itself.
     pub preferences: PreferencesView,
     /// Whether the settings are shown.
@@ -239,6 +243,7 @@ impl ViewModel {
         };
         let outgoing = vec![
             view_model.ask(Query::ListPlans, Pending::ListPlans),
+            view_model.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
             view_model.ask(Query::GetPreferences, Pending::Preferences),
         ];
         (view_model, outgoing)
@@ -247,6 +252,11 @@ impl ViewModel {
     /// The plans in the engine's order.
     pub fn plans(&self) -> &[PlanCard] {
         &self.plans
+    }
+
+    /// The backup places sorted by name.
+    pub fn places(&self) -> &[BackupPlaceView] {
+        &self.places
     }
 
     /// How the plan needing the most attention is doing, `None` without plans.
@@ -261,8 +271,8 @@ impl ViewModel {
     pub fn section(&self) -> Section {
         if self.wizard.is_some() || self.editor.is_some() || self.history.is_some() {
             Section::Plans
-        } else if self.drives.is_some() {
-            Section::Drives
+        } else if self.places_screen.is_some() {
+            Section::BackupPlaces
         } else if self.is_settings_open {
             Section::Settings
         } else {
@@ -275,11 +285,11 @@ impl ViewModel {
         self.close_wizard();
         self.close_editor();
         self.close_history();
-        self.close_drives();
+        self.close_places_screen();
         self.is_settings_open = false;
         match section {
             Section::Plans => Vec::new(),
-            Section::Drives => self.open_drives(),
+            Section::BackupPlaces => self.open_places_screen(),
             Section::Settings => {
                 self.is_settings_open = true;
                 Vec::new()
@@ -320,10 +330,10 @@ impl ViewModel {
         }
     }
 
-    /// Opens an empty new-plan wizard and asks for the drives it can back up to.
+    /// Opens an empty new-plan wizard and asks for the backup places it can back up to.
     pub fn open_wizard(&mut self) -> Vec<Outgoing> {
         self.wizard = Some(Wizard::default());
-        vec![self.ask(Query::ListRegisteredDrives, Pending::RegisteredDrives)]
+        vec![self.ask(Query::ListBackupPlaces, Pending::BackupPlaces)]
     }
 
     /// Closes the wizard without creating anything.
@@ -374,7 +384,7 @@ impl ViewModel {
                 Query::ListDestinationGroups,
                 Pending::EditorDestinationGroups,
             ),
-            self.ask(Query::ListRegisteredDrives, Pending::RegisteredDrives),
+            self.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
         ]
     }
 
@@ -480,20 +490,82 @@ impl ViewModel {
         )]
     }
 
-    /// Opens the drives screen and asks for the drives plugged in right now.
-    pub fn open_drives(&mut self) -> Vec<Outgoing> {
-        self.drives = Some(DrivesScreen::default());
-        self.reload_connected_drives()
+    /// Opens the places screen and asks for the places and the drives plugged in right now.
+    pub fn open_places_screen(&mut self) -> Vec<Outgoing> {
+        self.places_screen = Some(PlacesScreen::default());
+        self.reload_places_screen()
     }
 
-    /// Closes the drives screen.
-    pub fn close_drives(&mut self) {
-        self.drives = None;
+    /// Opens the name field for a picked folder to save as a place, suggesting the folder's name.
+    pub fn start_adding_folder_place(&mut self, path: PathBuf) {
+        let Some(screen) = self.places_screen.as_mut() else {
+            return;
+        };
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        screen.editing = Some(PlaceEditing::AddFolder { path, name });
+        screen.rejection = None;
+    }
+
+    /// Opens the name field for a place, starting from the name it has.
+    pub fn start_renaming_place(&mut self, id: BackupPlaceId) {
+        if let Some(screen) = self.places_screen.as_mut() {
+            screen.start_renaming(id);
+        }
+    }
+
+    /// Saves the place being named, if it has a name.
+    pub fn save_place_edit(&mut self) -> Vec<Outgoing> {
+        let Some(editing) = self
+            .places_screen
+            .as_ref()
+            .and_then(|screen| screen.editing.clone())
+        else {
+            return Vec::new();
+        };
+        if editing.name().trim().is_empty() {
+            return Vec::new();
+        }
+        let command = match editing {
+            PlaceEditing::AddFolder { path, name } => Command::AddFolderPlace { name, path },
+            PlaceEditing::Rename { id, name } => Command::RenamePlace { id, name },
+        };
+        self.change_place(command)
+    }
+
+    /// Points a folder place at another folder.
+    pub fn move_folder_place(&mut self, id: BackupPlaceId, path: PathBuf) -> Vec<Outgoing> {
+        self.change_place(Command::MoveFolderPlace { id, path })
+    }
+
+    /// Deletes a place no plan backs up to.
+    pub fn delete_place(&mut self, id: BackupPlaceId) -> Vec<Outgoing> {
+        self.change_place(Command::DeletePlace { id })
+    }
+
+    /// Sends a change of a place, one at a time.
+    fn change_place(&mut self, command: Command) -> Vec<Outgoing> {
+        let Some(screen) = self.places_screen.as_mut() else {
+            return Vec::new();
+        };
+        if screen.is_saving {
+            return Vec::new();
+        }
+        screen.is_saving = true;
+        screen.rejection = None;
+        vec![self.command(command, Pending::PlaceChange)]
+    }
+
+    /// Closes the places screen.
+    pub fn close_places_screen(&mut self) {
+        self.places_screen = None;
     }
 
     /// Registers the drive being named, if it has a name.
     pub fn register_drive(&mut self) -> Vec<Outgoing> {
-        let Some(screen) = self.drives.as_mut() else {
+        let Some(screen) = self.places_screen.as_mut() else {
             return Vec::new();
         };
         let Some(naming) = screen.naming.clone() else {
@@ -587,12 +659,13 @@ impl ViewModel {
                 self.follow_preferences(preferences);
                 Vec::new()
             }
-            (Some(Pending::RegisteredDrives), QueryResult::RegisteredDrives(drives)) => {
+            (Some(Pending::BackupPlaces), QueryResult::BackupPlaces(places)) => {
                 if let Some(wizard) = self.wizard.as_mut() {
-                    wizard.available_drives = drives;
+                    wizard.available_places = places.clone();
                 } else if let Some(editor) = self.editor.as_mut() {
-                    editor.receive_registered_drives(drives, &self.localization);
+                    editor.receive_places(places.clone(), &self.localization);
                 }
+                self.places = places;
                 Vec::new()
             }
             (Some(Pending::EditorSourceGroups), QueryResult::SourceGroups(groups)) => {
@@ -607,8 +680,14 @@ impl ViewModel {
                 }
                 Vec::new()
             }
+            (Some(Pending::PlacesOverview), QueryResult::BackupPlacesOverview(overview)) => {
+                if let Some(screen) = self.places_screen.as_mut() {
+                    screen.show_overview(overview);
+                }
+                Vec::new()
+            }
             (Some(Pending::ConnectedDrives), QueryResult::ConnectedDrives(drives)) => {
-                if let Some(screen) = self.drives.as_mut() {
+                if let Some(screen) = self.places_screen.as_mut() {
                     screen.show(drives);
                 }
                 Vec::new()
@@ -669,8 +748,17 @@ impl ViewModel {
                 self.follow_preferences(previous);
                 self.rejection = Some(rejected.reason);
             }
+            (Some(Pending::PlaceChange), result) => {
+                if let Some(screen) = self.places_screen.as_mut() {
+                    screen.is_saving = false;
+                    match result {
+                        Ok(_) => screen.editing = None,
+                        Err(rejected) => screen.rejection = Some(rejected.reason),
+                    }
+                }
+            }
             (Some(Pending::RegisterDrive), result) => {
-                if let Some(screen) = self.drives.as_mut() {
+                if let Some(screen) = self.places_screen.as_mut() {
                     screen.is_registering = false;
                     match result {
                         Ok(_) => screen.naming = None,
@@ -695,8 +783,11 @@ impl ViewModel {
     fn apply(&mut self, event: Event) -> Vec<Outgoing> {
         match event {
             Event::ConfigurationChanged => {
-                let mut outgoing = vec![self.ask(Query::ListPlans, Pending::ListPlans)];
-                outgoing.extend(self.reload_connected_drives_if_shown());
+                let mut outgoing = vec![
+                    self.ask(Query::ListPlans, Pending::ListPlans),
+                    self.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
+                ];
+                outgoing.extend(self.reload_places_screen_if_shown());
                 return outgoing;
             }
             Event::RunStarted { plan_id, .. } => {
@@ -759,7 +850,7 @@ impl ViewModel {
                     }
                 }
             }
-            Event::DrivesChanged => return self.reload_connected_drives_if_shown(),
+            Event::DrivesChanged => return self.reload_places_screen_if_shown(),
             Event::PreferencesChanged { preferences } => self.follow_preferences(preferences),
             // The plan still runs, so only an open history shows the skipped run.
             Event::RunSkipped { plan_id, entry } => {
@@ -820,18 +911,23 @@ impl ViewModel {
         self.preferences = preferences;
     }
 
-    fn reload_connected_drives_if_shown(&mut self) -> Vec<Outgoing> {
-        if self.drives.is_none() {
+    fn reload_places_screen_if_shown(&mut self) -> Vec<Outgoing> {
+        if self.places_screen.is_none() {
             return Vec::new();
         }
-        self.reload_connected_drives()
+        self.reload_places_screen()
     }
 
-    fn reload_connected_drives(&mut self) -> Vec<Outgoing> {
-        if let Some(screen) = self.drives.as_mut() {
+    /// Asks for the places and the drives again, as plans, drives and free space change.
+    fn reload_places_screen(&mut self) -> Vec<Outgoing> {
+        if let Some(screen) = self.places_screen.as_mut() {
+            screen.start_loading_overview();
             screen.start_loading();
         }
-        vec![self.ask(Query::ListConnectedDrives, Pending::ConnectedDrives)]
+        vec![
+            self.ask(Query::GetBackupPlacesOverview, Pending::PlacesOverview),
+            self.ask(Query::ListConnectedDrives, Pending::ConnectedDrives),
+        ]
     }
 
     fn history_mut(&mut self, plan_id: BackupPlanId) -> Option<&mut History> {

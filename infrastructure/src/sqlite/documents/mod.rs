@@ -2,9 +2,9 @@
 //!
 //! The layers never share types, so these mirror the domain and are read back through its constructors.
 
+mod backup_place;
 mod execution_record;
 mod plan;
-mod usb_device;
 mod user_preferences;
 
 use std::path::PathBuf;
@@ -12,16 +12,16 @@ use std::path::PathBuf;
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
-use domain::ids::{DestinationGroupId, DeviceId, SourceGroupId};
+use domain::ids::{BackupPlaceId, DestinationGroupId, SourceGroupId};
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub(super) use backup_place::BackupPlaceDocument;
 pub(super) use execution_record::{ExecutionRecordDocument, destination_key};
 pub(super) use plan::PlanDocument;
-pub(super) use usb_device::UsbDeviceDocument;
 pub(super) use user_preferences::UserPreferencesDocument;
 
 /// An aggregate's stored form.
@@ -70,49 +70,30 @@ impl Document for SourceGroupDocument {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) enum DestinationDocument {
-    LocalFolder {
-        path: PathBuf,
-    },
-    UsbDrive {
-        device_id: Uuid,
-        subfolder: Option<String>,
-    },
+pub(super) struct DestinationDocument {
+    place_id: Uuid,
+    subfolder: Option<String>,
 }
 
 impl DestinationDocument {
     pub(super) fn from_destination(destination: &Destination) -> Self {
-        match destination {
-            Destination::LocalFolder { path } => Self::LocalFolder {
-                path: path.as_path().to_path_buf(),
-            },
-            Destination::UsbDrive {
-                device_id,
-                subfolder,
-            } => Self::UsbDrive {
-                device_id: device_id.as_uuid(),
-                subfolder: subfolder
-                    .as_ref()
-                    .map(|subfolder| subfolder.as_str().to_string()),
-            },
+        Self {
+            place_id: destination.place_id.as_uuid(),
+            subfolder: destination
+                .subfolder
+                .as_ref()
+                .map(|subfolder| subfolder.as_str().to_string()),
         }
     }
 
     pub(super) fn into_destination(self) -> Result<Destination, String> {
-        Ok(match self {
-            Self::LocalFolder { path } => Destination::LocalFolder {
-                path: AbsolutePath::new(path).map_err(|error| error.to_string())?,
-            },
-            Self::UsbDrive {
-                device_id,
-                subfolder,
-            } => Destination::UsbDrive {
-                device_id: DeviceId::from_uuid(device_id),
-                subfolder: subfolder
-                    .map(|subfolder| RelativePath::new(&subfolder))
-                    .transpose()
-                    .map_err(|error| error.to_string())?,
-            },
+        Ok(Destination {
+            place_id: BackupPlaceId::from_uuid(self.place_id),
+            subfolder: self
+                .subfolder
+                .map(|subfolder| RelativePath::new(&subfolder))
+                .transpose()
+                .map_err(|error| error.to_string())?,
         })
     }
 }

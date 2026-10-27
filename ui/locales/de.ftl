@@ -50,6 +50,8 @@ rejection-not-found = { $kind } existiert nicht mehr.
 rejection-name-taken = Der Name { $name } wird schon verwendet.
 rejection-in-use = Wird noch verwendet von { $plans }.
 rejection-destination-inside-source = { $destination } liegt in einem Ordner, der gesichert wird.
+rejection-folder-already-saved = { $path } ist schon als Sicherungsort gespeichert.
+rejection-not-a-folder = Nur ein Ordner kann verschoben werden. Ein Laufwerk wird gefunden, wo immer es angesteckt ist.
 rejection-already-running = Diese Sicherung läuft bereits.
 rejection-not-running = Diese Sicherung läuft nicht.
 rejection-storage-unavailable = lazymum kann seine Einstellungen gerade nicht öffnen. Andere lazymum-Fenster schließen und erneut versuchen. (Details: { $message })
@@ -62,6 +64,7 @@ rejection-engine-stopped = lazymum funktioniert nicht mehr. Bitte neu starten.
 
 entity-source-group = Die Liste der zu sichernden Ordner
 entity-destination-group = Die Liste der Sicherungsziele
+entity-backup-place = Der Sicherungsort
 entity-plan = Der Sicherungsplan
 
 ## Details im Verlauf
@@ -69,8 +72,8 @@ entity-plan = Der Sicherungsplan
 trigger-manual = Von Hand
 trigger-schedule = Zeitplan
 trigger-usb-drive = USB-Laufwerk
-destination-usb-drive = USB-Laufwerk
-destination-usb-drive-subfolder = USB-Laufwerk, { $subfolder }
+destination-in-place = { $place }, Ordner { $subfolder }
+destination-unknown-place = ein entfernter Sicherungsort
 statistics-no-changes = keine Änderungen
 statistics-new = { $count } neu
 statistics-changed = { $count } geändert
@@ -130,7 +133,7 @@ button-back-to-plans = Zurück zu den Plänen
 ## Seitenleiste
 
 sidebar-plans = Sicherungspläne
-sidebar-drives = Laufwerke
+sidebar-places = Sicherungsorte
 sidebar-settings = Einstellungen
 sidebar-status-no-plans = Noch nichts gesichert
 sidebar-status-no-plans-explanation = Zum Start einen Sicherungsplan erstellen.
@@ -193,17 +196,32 @@ history-column-took = Dauer
 history-load-older = Ältere Läufe laden
 history-running = Läuft
 
+## Sicherungsorte
+
+places-heading = Sicherungsorte
+places-explanation = Alle sicheren Orte, an denen lazymum die Dateien aufbewahrt. Ein USB-Laufwerk wird erkannt, wo immer es angesteckt ist.
+places-add-folder = +  Ordner hinzufügen…
+places-looking = Sicherungsorte werden gesucht…
+places-none = Noch keine Sicherungsorte. Einen Ordner hinzufügen oder ein USB-Laufwerk anstecken.
+places-new-folder = Neuer Sicherungsort
+places-rename = Umbenennen
+places-name = Name:
+places-not-available = Gerade nicht erreichbar
+places-not-plugged-in = Nicht angesteckt
+places-free-space = { $size } frei
+places-used-by = Verwendet von { $plans }
+places-unused = Noch von keinem Plan verwendet
+places-change-folder = Ordner ändern…
+places-delete = Löschen
+places-delete-used = Pläne sichern noch hierher. Erst aus den Plänen entfernen. Vorhandene Sicherungen bleiben.
+places-new-drives = Angesteckt, noch nicht verwendet
+places-new-drives-explanation = Laufwerke, die gerade angesteckt sind und noch nicht für Sicherungen verwendet werden.
+
 ## Laufwerke
 
-drives-heading = Laufwerke
-drives-explanation = Gerade angesteckte Laufwerke. Ein Laufwerk für Sicherungen wird überall erkannt, wo es angesteckt wird.
-drives-looking = Suche nach Laufwerken…
-drives-none = Keine Laufwerke angesteckt.
 drives-name = Name:
 drives-saving = Wird gespeichert…
 drives-save = Speichern
-drives-used-for-backups = Wird für Sicherungen verwendet
-drives-rename = Umbenennen…
 drives-use-for-backups = Für Sicherungen verwenden…
 drives-not-writable = lazymum kann auf dieses Laufwerk nicht schreiben.
 drives-full-copies = Jede Version ist eine vollständige Kopie, deshalb füllt sich dieses Laufwerk schneller.
@@ -220,13 +238,13 @@ wizard-title-schedule = Wann soll sie laufen?
 wizard-title-versions = Wie viele Versionen sollen bleiben?
 wizard-title-summary = Name und Überblick
 wizard-add-folder = + Ordner hinzufügen…
-wizard-add-drive = + Laufwerk hinzufügen
+wizard-add-place = + Sicherungsort hinzufügen
+wizard-add-new-folder = + Neuer Ordner…
+wizard-place-subfolder = Ordner darin:
+wizard-place-subfolder-hint = der Ort selbst
+wizard-new-folder-note = neu, wird mit dem Plan als Sicherungsort gespeichert
 wizard-source-folders-explanation = Einen oder mehrere Ordner hinzufügen. Alles darin wird gesichert.
-wizard-destinations-explanation = Ein Ordner, eine verbundene Netzwerkfreigabe oder ein unter „Laufwerke“ eingerichtetes USB-Laufwerk.
-wizard-drive = { $drive } (USB-Laufwerk)
-wizard-drive-subfolder = Ordner auf dem Laufwerk:
-wizard-drive-subfolder-hint = das Laufwerk selbst
-wizard-drive-with-subfolder = { $drive } (USB-Laufwerk), Ordner { $subfolder }
+wizard-destinations-explanation = Ein gespeicherter Sicherungsort, etwa ein Ordner, eine verbundene Netzwerkfreigabe oder ein USB-Laufwerk, oder ein neuer Ordner. Die Orte werden unter „Sicherungsorte“ verwaltet.
 wizard-keep-the-last = Die letzten
 wizard-backups = Sicherungen behalten
 wizard-versions-explanation = Ältere werden automatisch gelöscht. Unveränderte Dateien brauchen keinen zusätzlichen Platz.

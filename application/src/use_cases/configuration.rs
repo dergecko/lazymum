@@ -1,5 +1,6 @@
-//! Creating, changing and deleting source groups, destination groups and backup plans.
+//! Creating, changing and deleting source groups, destination groups, backup places and plans.
 
+mod backup_places;
 mod destination_groups;
 mod plan_with_groups;
 mod plans;
@@ -7,9 +8,11 @@ mod source_groups;
 
 use std::sync::Arc;
 
-pub use plan_with_groups::PlanWithGroups;
+pub use plan_with_groups::{DestinationChoice, PlanWithGroups};
 pub use plans::PlanSettings;
 
+use domain::absolute_path::AbsolutePath;
+use domain::configuration::backup_place::{BackupPlace, BackupPlaceError};
 use domain::configuration::backup_plan::{BackupPlan, DestinationInsideSource};
 use domain::configuration::destination_group::{DestinationGroup, DestinationGroupError};
 use domain::configuration::source_group::{SourceGroup, SourceGroupError};
@@ -17,7 +20,7 @@ use domain::name::Name;
 
 use crate::ports::Ports;
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
-use crate::use_cases::{EntityKind, LookupError};
+use crate::use_cases::{EntityKind, LookupError, find_existing};
 
 /// Reasons a configuration change was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -43,6 +46,12 @@ pub enum ConfigurationError {
     /// A plan would write into one of its own source folders.
     #[error(transparent)]
     DestinationInsideSource(#[from] DestinationInsideSource),
+    /// Another backup place is this folder already.
+    #[error("`{0}` is saved as a backup place already")]
+    FolderAlreadySaved(AbsolutePath),
+    /// The change doesn't fit the kind of place.
+    #[error(transparent)]
+    InvalidBackupPlace(#[from] BackupPlaceError),
     /// The storage failed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
@@ -57,6 +66,35 @@ impl<P: Ports> Configuration<P> {
     /// Creates the use cases on top of the given ports.
     pub fn new(ports: Arc<P>) -> Self {
         Self { ports }
+    }
+
+    /// The local folders the group writes to, for checking them against source folders.
+    ///
+    /// `unsaved_places` are places saved together with the group, looked at before the stored ones.
+    async fn local_folders_of(
+        &self,
+        destination_group: &DestinationGroup,
+        unsaved_places: &[BackupPlace],
+    ) -> Result<Vec<AbsolutePath>, ConfigurationError> {
+        let mut folders = Vec::new();
+        for destination in destination_group.destinations() {
+            let place = match unsaved_places
+                .iter()
+                .find(|place| place.id() == destination.place_id)
+            {
+                Some(place) => place.clone(),
+                None => {
+                    find_existing(
+                        self.ports.backup_places(),
+                        destination.place_id,
+                        EntityKind::BackupPlace,
+                    )
+                    .await?
+                }
+            };
+            folders.extend(place.local_folder(destination.subfolder.as_ref()));
+        }
+        Ok(folders)
     }
 
     async fn plans_matching(
@@ -88,6 +126,12 @@ impl Named for SourceGroup {
 impl Named for DestinationGroup {
     fn name(&self) -> &Name {
         DestinationGroup::name(self)
+    }
+}
+
+impl Named for BackupPlace {
+    fn name(&self) -> &Name {
+        BackupPlace::name(self)
     }
 }
 
@@ -139,7 +183,7 @@ pub(crate) mod test_support {
 
     use domain::absolute_path::AbsolutePath;
     use domain::configuration::backup_plan::BackupPlan;
-    use domain::configuration::destination_group::{Destination, DestinationGroup};
+    use domain::configuration::destination_group::DestinationGroup;
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::source_group::SourceGroup;
     use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
@@ -150,6 +194,7 @@ pub(crate) mod test_support {
     use crate::ports::repository::Repository;
     use crate::testing::in_memory_ports::InMemoryPorts;
     use crate::testing::paths::absolute_path;
+    use crate::testing::places::{folder_destination, folder_place};
 
     /// Configuration use cases on fakes, with access to the fakes.
     pub(crate) struct Fixture {
@@ -186,15 +231,43 @@ pub(crate) mod test_support {
             group.id()
         }
 
+        /// Stores a folder place for each `/`-separated folder, as picking them would.
+        pub(crate) async fn store_folder_places(&self, folders: &[&str]) {
+            for folder in folders {
+                self.ports
+                    .backup_places
+                    .save(&folder_place(folder))
+                    .await
+                    .unwrap();
+            }
+        }
+
+        /// The folders the group's destinations write to, `None` for drives.
+        pub(crate) async fn stored_folders(&self, group: &DestinationGroup) -> Vec<AbsolutePath> {
+            let mut folders = Vec::new();
+            for destination in group.destinations() {
+                let place = self
+                    .ports
+                    .backup_places
+                    .find(destination.place_id)
+                    .await
+                    .unwrap()
+                    .expect("the place is stored");
+                folders.extend(place.local_folder(destination.subfolder.as_ref()));
+            }
+            folders
+        }
+
         pub(crate) async fn store_destination_group(
             &self,
             id: u128,
             name: &str,
             folders: &[&str],
         ) -> DestinationGroupId {
-            let destinations = absolute_paths(folders)
-                .into_iter()
-                .map(|path| Destination::LocalFolder { path })
+            self.store_folder_places(folders).await;
+            let destinations = folders
+                .iter()
+                .map(|folder| folder_destination(folder))
                 .collect();
             let group =
                 DestinationGroup::new(destination_group_id(id), self::name(name), destinations)

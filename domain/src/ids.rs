@@ -59,8 +59,8 @@ define_id!(
     BackupPlanId
 );
 define_id!(
-    /// Identifies a USB drive, stored in the drive's marker file.
-    DeviceId
+    /// Identifies a backup place. A drive keeps it in its marker file.
+    BackupPlaceId
 );
 define_id!(
     /// Identifies one entry of the backup history.
@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn should_display_as_hyphenated_lowercase_uuid() {
-        let id = DeviceId::from_uuid(Uuid::parse_str(TEXT).unwrap());
+        let id = BackupPlaceId::from_uuid(Uuid::parse_str(TEXT).unwrap());
 
         assert_eq!(id.to_string(), TEXT);
     }
@@ -85,7 +85,7 @@ mod tests {
     #[test_case("67E55044-10B1-426F-9247-BB680E5FE0C8" ; "uppercase")]
     #[test_case(" 67e55044-10b1-426f-9247-bb680e5fe0c8\n" ; "surrounding whitespace")]
     fn should_parse_uuid_text(text: &str) {
-        let id: DeviceId = text.parse().unwrap();
+        let id: BackupPlaceId = text.parse().unwrap();
 
         assert_eq!(id.to_string(), TEXT);
     }

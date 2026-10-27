@@ -1,5 +1,6 @@
 //! What the user can do, each use case working on domain aggregates through the ports.
 
+pub mod backup_places;
 pub mod backup_run;
 pub mod configuration;
 pub mod drives;
@@ -38,6 +39,8 @@ pub enum EntityKind {
     SourceGroup,
     /// A destination group.
     DestinationGroup,
+    /// A backup place.
+    BackupPlace,
     /// A backup plan.
     Plan,
 }

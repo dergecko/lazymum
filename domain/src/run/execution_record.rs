@@ -315,7 +315,7 @@ impl ExecutionRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{at_second, local_folder, relative_path};
+    use crate::test_support::{at_second, destination, relative_path};
     use test_case::test_case;
     use uuid::Uuid;
 
@@ -323,7 +323,7 @@ mod tests {
         ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::nil()),
             BackupPlanId::from_uuid(Uuid::nil()),
-            local_folder("/mnt/nas"),
+            destination(1, None),
             RunTrigger::Manual,
             at_second(0),
             None,
@@ -427,7 +427,7 @@ mod tests {
         let record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(2)),
             BackupPlanId::from_uuid(Uuid::nil()),
-            local_folder("/mnt/nas"),
+            destination(1, None),
             RunTrigger::UsbDrive,
             at_second(100),
             Some(first_attempt),

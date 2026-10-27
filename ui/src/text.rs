@@ -2,9 +2,9 @@
 
 use api::messages::{EntityKind, RejectionReason};
 use api::views::{
-    CannotStoreReasonView, DestinationView, FailedFileView, FailureView, FileProblemView,
-    HistoryEntryView, OutcomeView, ScheduleView, SkipReasonView, StatisticsView, TimeOfDayView,
-    TriggerView, WeekdayView,
+    BackupPlaceView, CannotStoreReasonView, DestinationView, FailedFileView, FailureView,
+    FileProblemView, HistoryEntryView, OutcomeView, ScheduleView, SkipReasonView, StatisticsView,
+    TimeOfDayView, TriggerView, WeekdayView,
 };
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
@@ -178,6 +178,11 @@ impl Describe for RejectionReason {
                 "rejection-destination-inside-source",
                 &[("destination", destination.display().to_string().into())],
             ),
+            Self::FolderAlreadySaved { path } => localization.text_with(
+                "rejection-folder-already-saved",
+                &[("path", path.display().to_string().into())],
+            ),
+            Self::NotAFolder => localization.text("rejection-not-a-folder"),
             Self::AlreadyRunning => localization.text("rejection-already-running"),
             Self::NotRunning => localization.text("rejection-not-running"),
             Self::DriveNotMounted { mount_path } => {
@@ -208,6 +213,7 @@ impl Describe for EntityKind {
         localization.text(match self {
             Self::SourceGroup => "entity-source-group",
             Self::DestinationGroup => "entity-destination-group",
+            Self::BackupPlace => "entity-backup-place",
             Self::Plan => "entity-plan",
         })
     }
@@ -223,21 +229,28 @@ impl Describe for TriggerView {
     }
 }
 
-impl Describe for DestinationView {
-    fn describe(&self, localization: &Localization) -> String {
-        match self {
-            Self::LocalFolder { path } => path.display().to_string(),
-            Self::UsbDrive {
-                subfolder: Some(subfolder),
-                ..
-            } => localization.text_with(
-                "destination-usb-drive-subfolder",
-                &[("subfolder", subfolder.clone().into())],
-            ),
-            Self::UsbDrive {
-                subfolder: None, ..
-            } => localization.text("destination-usb-drive"),
-        }
+/// A destination by the name of its place, e.g. `NAS` or `Blue stick, folder Photos`.
+pub fn describe_destination(
+    destination: &DestinationView,
+    places: &[BackupPlaceView],
+    localization: &Localization,
+) -> String {
+    let place = places
+        .iter()
+        .find(|place| place.id == destination.place_id)
+        .map_or_else(
+            || localization.text("destination-unknown-place"),
+            |place| place.name.clone(),
+        );
+    match &destination.subfolder {
+        Some(subfolder) => localization.text_with(
+            "destination-in-place",
+            &[
+                ("place", place.into()),
+                ("subfolder", subfolder.clone().into()),
+            ],
+        ),
+        None => place,
     }
 }
 
@@ -593,5 +606,32 @@ mod tests {
     #[test_case(Some(ScheduleView::EveryNumberOfHours { hours: 6 }), "Every 6 hours" ; "every few hours")]
     fn should_describe_when_a_plan_runs(schedule: Option<ScheduleView>, expected: &str) {
         assert_eq!(describe_schedule(schedule.as_ref(), &english()), expected);
+    }
+
+    fn places() -> Vec<BackupPlaceView> {
+        vec![BackupPlaceView {
+            id: api::ids::BackupPlaceId(uuid::Uuid::from_u128(7)),
+            name: "Blue stick".to_string(),
+            kind: api::views::PlaceKindView::UsbDrive,
+        }]
+    }
+
+    #[test_case(7, None, "Blue stick" ; "a place by its name")]
+    #[test_case(7, Some("Photos"), "Blue stick, folder Photos" ; "a folder inside a place")]
+    #[test_case(8, None, "a removed backup place" ; "a place that is gone")]
+    fn should_describe_a_destination_by_its_place(
+        place: u128,
+        subfolder: Option<&str>,
+        expected: &str,
+    ) {
+        let destination = DestinationView {
+            place_id: api::ids::BackupPlaceId(uuid::Uuid::from_u128(place)),
+            subfolder: subfolder.map(str::to_string),
+        };
+
+        assert_eq!(
+            describe_destination(&destination, &places(), &english()),
+            expected
+        );
     }
 }

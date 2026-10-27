@@ -2,14 +2,16 @@
 
 use std::path::PathBuf;
 
-use api::views::UsbTriggerModeView;
+use api::views::{PlaceKindView, UsbTriggerModeView};
 use eframe::egui::{self, Color32, CornerRadius, DragValue, Margin, RichText, Stroke};
 
 use super::{FolderKind, UserAction, tiles};
 use crate::localization::Localization;
 use crate::text::{Describe, WEEKDAYS, describe_schedule};
 use crate::theme;
-use crate::wizard::{MAXIMUM_VERSIONS_TO_KEEP, ScheduleChoice, Wizard, WizardStep};
+use crate::wizard::{
+    ChosenPlace, MAXIMUM_VERSIONS_TO_KEEP, PlaceChoice, ScheduleChoice, Wizard, WizardStep,
+};
 
 /// How many steps the wizard has.
 const STEP_COUNT: usize = 5;
@@ -136,30 +138,56 @@ pub(super) fn source_folders_section(
         .then_some(UserAction::PickFolder(FolderKind::SourceFolder))
 }
 
-/// The folders and drives to back up to, with buttons adding more.
+/// The places to back up to, with a menu of saved places and a button for a new folder.
 pub(super) fn destinations_section(
     ui: &mut egui::Ui,
     form: &mut Wizard,
     localization: &Localization,
 ) -> Option<UserAction> {
-    folder_list(ui, &mut form.destinations, "🗀", theme::SUCCESS);
-    drive_list(ui, form, localization);
+    chosen_place_list(ui, form, localization);
     ui.horizontal(|ui| {
-        let asks_for_folder = ui.button(localization.text("wizard-add-folder")).clicked();
-        let drives_to_add = form.drives_to_add();
-        ui.add_enabled_ui(!drives_to_add.is_empty(), |ui| {
-            ui.menu_button(localization.text("wizard-add-drive"), |ui| {
-                for drive in drives_to_add {
-                    if ui.button(&drive.label).clicked() {
-                        form.add_drive(drive);
+        let places_to_add = form.places_to_add();
+        ui.add_enabled_ui(!places_to_add.is_empty(), |ui| {
+            ui.menu_button(localization.text("wizard-add-place"), |ui| {
+                for place in places_to_add {
+                    let label = format!("{}  {}", place_icon(&place.kind), place.name);
+                    if ui.button(label).clicked() {
+                        form.add_place(place);
                         ui.close();
                     }
                 }
             });
         });
-        asks_for_folder.then_some(UserAction::PickFolder(FolderKind::Destination))
+        ui.button(localization.text("wizard-add-new-folder"))
+            .clicked()
+            .then_some(UserAction::PickFolder(FolderKind::Destination))
     })
     .inner
+}
+
+/// The icon of a kind of place.
+fn place_icon(kind: &PlaceKindView) -> &'static str {
+    match kind {
+        PlaceKindView::Folder { .. } => "🗀",
+        PlaceKindView::UsbDrive => "🖴",
+    }
+}
+
+/// A chosen place in words, e.g. `NAS`, `Blue stick, folder Photos` or the path of a new folder.
+fn chosen_place_text(chosen: &ChosenPlace, localization: &Localization) -> String {
+    match &chosen.place {
+        PlaceChoice::NewFolder(path) => path.display().to_string(),
+        PlaceChoice::Saved(place) => match chosen.subfolder() {
+            Some(subfolder) => localization.text_with(
+                "destination-in-place",
+                &[
+                    ("place", place.name.clone().into()),
+                    ("subfolder", subfolder.into()),
+                ],
+            ),
+            None => place.name.clone(),
+        },
+    }
 }
 
 /// How many backups are kept, with an example of what that means.
@@ -264,35 +292,53 @@ fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>, icon: &str, color:
     }
 }
 
-/// Lists the chosen drives with the folder on each, and a button removing it.
-fn drive_list(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
+/// Lists the chosen places, saved ones with the folder inside them, each with a button removing it.
+fn chosen_place_list(ui: &mut egui::Ui, form: &mut Wizard, localization: &Localization) {
     let mut removed = None;
-    for (index, chosen) in wizard.drives.iter_mut().enumerate() {
-        chosen_row(ui, "🖴", theme::SUCCESS, |ui| {
-            ui.label(localization.text_with(
-                "wizard-drive",
-                &[("drive", chosen.drive.label.clone().into())],
-            ));
-            ui.label(
-                RichText::new(localization.text("wizard-drive-subfolder")).color(theme::MUTED_TEXT),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut chosen.subfolder)
-                    .hint_text(localization.text("wizard-drive-subfolder-hint"))
-                    .desired_width(160.0),
-            );
+    for (index, chosen) in form.chosen_places.iter_mut().enumerate() {
+        let icon = match &chosen.place {
+            PlaceChoice::Saved(place) => place_icon(&place.kind),
+            PlaceChoice::NewFolder(_) => "🗀",
+        };
+        chosen_row(ui, icon, theme::SUCCESS, |ui| {
+            match &chosen.place {
+                PlaceChoice::Saved(place) => {
+                    ui.label(RichText::new(&place.name).strong());
+                    if let PlaceKindView::Folder { path } = &place.kind {
+                        ui.label(
+                            RichText::new(path.display().to_string()).color(theme::MUTED_TEXT),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(localization.text("wizard-place-subfolder"))
+                            .color(theme::MUTED_TEXT),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut chosen.subfolder)
+                            .hint_text(localization.text("wizard-place-subfolder-hint"))
+                            .desired_width(140.0),
+                    );
+                }
+                PlaceChoice::NewFolder(path) => {
+                    ui.label(path.display().to_string());
+                    ui.label(
+                        RichText::new(localization.text("wizard-new-folder-note"))
+                            .color(theme::MUTED_TEXT),
+                    );
+                }
+            }
             if remove_button(ui) {
                 removed = Some(index);
             }
         });
     }
     if let Some(index) = removed {
-        wizard.drives.remove(index);
+        form.chosen_places.remove(index);
     }
 }
 
 pub(super) fn schedule(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) {
-    if !wizard.drives.is_empty() {
+    if wizard.has_usb_drive() {
         theme::notice(ui, "🔌", theme::SUCCESS_TEXT, theme::SUCCESS_TINT, |ui| {
             ui.label(RichText::new(localization.text("wizard-when-plugged-in")).strong());
             ui.horizontal(|ui| {
@@ -395,21 +441,10 @@ fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) 
                 ui.label(join(&wizard.source_folders));
                 ui.end_row();
                 ui.label(theme::caption(&localization.text("wizard-summary-to")));
-                let drives = wizard.drives.iter().map(|chosen| {
-                    let drive = ("drive", chosen.drive.label.clone().into());
-                    match chosen.subfolder() {
-                        Some(subfolder) => localization.text_with(
-                            "wizard-drive-with-subfolder",
-                            &[drive, ("subfolder", subfolder.into())],
-                        ),
-                        None => localization.text_with("wizard-drive", &[drive]),
-                    }
-                });
                 let destinations: Vec<String> = wizard
-                    .destinations
+                    .chosen_places
                     .iter()
-                    .map(|folder| folder.display().to_string())
-                    .chain(drives)
+                    .map(|chosen| chosen_place_text(chosen, localization))
                     .collect();
                 ui.label(destinations.join(", "));
                 ui.end_row();

@@ -200,6 +200,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use application::testing::places::folder_destination;
 
     async fn database() -> SqliteDatabase {
         SqliteDatabase::in_memory().await.unwrap()
@@ -209,9 +210,7 @@ mod tests {
         let mut record = ExecutionRecord::start(
             ExecutionRecordId::from_uuid(Uuid::from_u128(id)),
             BackupPlanId::from_uuid(Uuid::from_u128(300)),
-            Destination::LocalFolder {
-                path: absolute_path("/mnt/nas"),
-            },
+            folder_destination("/mnt/nas"),
             RunTrigger::UsbDrive,
             at_second(0),
             Some(ExecutionRecordId::from_uuid(Uuid::from_u128(99))),

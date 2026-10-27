@@ -3,13 +3,13 @@
 use std::future::Future;
 
 use application::ports::repository::{Aggregate, Repository, RepositoryError};
+use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::DestinationGroup;
 use domain::configuration::source_group::SourceGroup;
-use domain::configuration::usb_device::UsbDevice;
 
 use super::documents::{
-    DestinationGroupDocument, Document, PlanDocument, SourceGroupDocument, UsbDeviceDocument,
+    BackupPlaceDocument, DestinationGroupDocument, Document, PlanDocument, SourceGroupDocument,
 };
 use super::{IntoRepositoryError, SqliteDatabase};
 
@@ -128,13 +128,13 @@ document_repository!(
 );
 
 document_repository!(
-    UsbDevice,
-    UsbDeviceDocument,
-    find: "SELECT document FROM usb_devices WHERE id = ?",
-    list: "SELECT document FROM usb_devices",
-    save: "INSERT INTO usb_devices (id, document) VALUES (?, ?)
+    BackupPlace,
+    BackupPlaceDocument,
+    find: "SELECT document FROM backup_places WHERE id = ?",
+    list: "SELECT document FROM backup_places",
+    save: "INSERT INTO backup_places (id, document) VALUES (?, ?)
            ON CONFLICT (id) DO UPDATE SET document = excluded.document",
-    delete: "DELETE FROM usb_devices WHERE id = ?",
+    delete: "DELETE FROM backup_places WHERE id = ?",
 );
 
 #[cfg(test)]
@@ -143,17 +143,19 @@ mod tests {
     use application::testing::repository_contract::check_repository_contract;
     use std::num::NonZeroU8;
 
+    use domain::configuration::backup_place::PlaceKind;
     use domain::configuration::backup_plan::UsbTriggerMode;
     use domain::configuration::destination_group::Destination;
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::{Schedule, Weekdays};
-    use domain::ids::{BackupPlanId, DestinationGroupId, DeviceId, SourceGroupId};
+    use domain::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
     use domain::name::Name;
     use domain::relative_path::RelativePath;
     use jiff::civil::{Weekday, time};
     use uuid::Uuid;
 
     use super::*;
+    use application::testing::places::folder_destination;
 
     async fn database() -> SqliteDatabase {
         SqliteDatabase::in_memory().await.unwrap()
@@ -189,8 +191,8 @@ mod tests {
     }
 
     fn usb_drive(device: u128, subfolder: Option<&str>) -> Destination {
-        Destination::UsbDrive {
-            device_id: DeviceId::from_uuid(Uuid::from_u128(device)),
+        Destination {
+            place_id: BackupPlaceId::from_uuid(Uuid::from_u128(device)),
             subfolder: subfolder.map(|subfolder| RelativePath::new(subfolder).unwrap()),
         }
     }
@@ -210,10 +212,11 @@ mod tests {
         plan
     }
 
-    fn usb_device(id: u128, label: &str) -> UsbDevice {
-        UsbDevice::new(
-            DeviceId::from_uuid(Uuid::from_u128(id)),
-            Name::new(label).unwrap(),
+    fn place(id: u128, name: &str, kind: PlaceKind) -> BackupPlace {
+        BackupPlace::new(
+            BackupPlaceId::from_uuid(Uuid::from_u128(id)),
+            Name::new(name).unwrap(),
+            kind,
         )
     }
 
@@ -221,13 +224,7 @@ mod tests {
     async fn should_satisfy_the_repository_contract_for_destination_groups() {
         check_repository_contract(
             database,
-            destination_group(
-                1,
-                "NAS",
-                vec![Destination::LocalFolder {
-                    path: absolute_path("/mnt/nas"),
-                }],
-            ),
+            destination_group(1, "NAS", vec![folder_destination("/mnt/nas")]),
             destination_group(
                 2,
                 "USB",
@@ -276,12 +273,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_satisfy_the_repository_contract_for_usb_devices() {
+    async fn should_satisfy_the_repository_contract_for_backup_places() {
         check_repository_contract(
             database,
-            usb_device(1, "Blue stick"),
-            usb_device(2, "Red drive"),
-            usb_device(1, "Photos stick"),
+            place(1, "Blue stick", PlaceKind::UsbDrive),
+            place(
+                2,
+                "NAS",
+                PlaceKind::Folder {
+                    path: absolute_path("/mnt/nas"),
+                },
+            ),
+            place(1, "Photos stick", PlaceKind::UsbDrive),
         )
         .await;
     }

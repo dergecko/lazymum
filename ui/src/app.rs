@@ -75,12 +75,29 @@ impl LazymumApp {
         };
         let kind = *kind;
         self.folder_dialog = None;
-        if let (Some(folder), Some(form)) = (picked, self.view_model.open_form_mut()) {
-            match kind {
-                FolderKind::SourceFolder => form.add_source_folder(folder),
-                FolderKind::Destination => form.add_destination(folder),
+        let Some(folder) = picked else {
+            return;
+        };
+        let outgoing = match kind {
+            FolderKind::SourceFolder => {
+                if let Some(form) = self.view_model.open_form_mut() {
+                    form.add_source_folder(folder);
+                }
+                Vec::new()
             }
-        }
+            FolderKind::Destination => {
+                if let Some(form) = self.view_model.open_form_mut() {
+                    form.add_destination(folder);
+                }
+                Vec::new()
+            }
+            FolderKind::NewPlace => {
+                self.view_model.start_adding_folder_place(folder);
+                Vec::new()
+            }
+            FolderKind::MovePlace(id) => self.view_model.move_folder_place(id, folder),
+        };
+        self.connection.send(outgoing);
     }
 
     fn apply(&mut self, action: UserAction, context: &egui::Context) {
@@ -112,6 +129,8 @@ impl LazymumApp {
             UserAction::LoadOlderRuns => self.view_model.load_older_runs(),
             UserAction::ShowSection(section) => self.view_model.show_section(section),
             UserAction::RegisterDrive => self.view_model.register_drive(),
+            UserAction::SavePlaceEdit => self.view_model.save_place_edit(),
+            UserAction::DeletePlace(id) => self.view_model.delete_place(id),
             UserAction::SetStartsWithComputer(starts_with_computer) => self
                 .view_model
                 .set_starts_with_computer(starts_with_computer),
@@ -199,11 +218,19 @@ fn show_page(ui: &mut egui::Ui, view_model: &mut ViewModel) -> Vec<UserAction> {
     } else if let Some(history) = &view_model.history {
         let rejection = view_model.rejection.as_ref();
         page(ui, HISTORY_WIDTH, |ui| {
-            views::history::show(ui, history, rejection, Timestamp::now(), localization)
+            let places = view_model.places();
+            views::history::show(
+                ui,
+                history,
+                places,
+                rejection,
+                Timestamp::now(),
+                localization,
+            )
         })
-    } else if let Some(drives) = view_model.drives.as_mut() {
+    } else if let Some(screen) = view_model.places_screen.as_mut() {
         page(ui, PAGE_WIDTH, |ui| {
-            views::drives::show(ui, drives, localization)
+            views::places::show(ui, screen, localization)
         })
     } else if view_model.is_settings_open {
         page(ui, SETTINGS_WIDTH, |ui| {

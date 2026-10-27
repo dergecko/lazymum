@@ -1,9 +1,9 @@
 //! The screens. They only read the view model and report what the user did.
 
-pub(crate) mod drives;
 pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod language;
+pub(crate) mod places;
 pub(crate) mod plan_editor;
 pub(crate) mod settings;
 pub(crate) mod sidebar;
@@ -12,7 +12,7 @@ pub(crate) mod wizard;
 
 use std::path::PathBuf;
 
-use api::ids::BackupPlanId;
+use api::ids::{BackupPlaceId, BackupPlanId};
 use api::views::LanguageView;
 
 use crate::view_model::Section;
@@ -54,6 +54,10 @@ pub(crate) enum UserAction {
     OpenFolder(PathBuf),
     /// Chose a section in the sidebar.
     ShowSection(Section),
+    /// Saved the folder being added as a place, or the new name of a place.
+    SavePlaceEdit,
+    /// Deleted a place no plan backs up to.
+    DeletePlace(BackupPlaceId),
     /// Saved the name of the drive being named.
     RegisterDrive,
     /// Clicked the flag to switch to the other language.
@@ -71,4 +75,8 @@ pub(crate) enum FolderKind {
     SourceFolder,
     /// A folder the backups go to.
     Destination,
+    /// A folder to save as a backup place.
+    NewPlace,
+    /// The new folder of a folder place.
+    MovePlace(BackupPlaceId),
 }

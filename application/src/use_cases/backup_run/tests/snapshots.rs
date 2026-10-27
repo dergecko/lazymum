@@ -1,6 +1,7 @@
 //! Writing, linking, pruning and reporting snapshots.
 
 use super::*;
+use crate::testing::places::folder_destination;
 
 #[tokio::test]
 async fn should_copy_source_files_into_a_new_snapshot_that_mirrors_their_paths() {
@@ -322,12 +323,8 @@ async fn should_announce_each_destination_before_writing_and_report_its_record_a
         .run_collecting_events(plan, CancellationToken::new())
         .await;
 
-    let nas = Destination::LocalFolder {
-        path: absolute_path("/mnt/nas"),
-    };
-    let usb = Destination::LocalFolder {
-        path: absolute_path("/mnt/usb"),
-    };
+    let nas = folder_destination("/mnt/nas");
+    let usb = folder_destination("/mnt/usb");
     assert_eq!(
         milestones(&events),
         vec![

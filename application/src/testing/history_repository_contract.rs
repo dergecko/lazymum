@@ -10,7 +10,8 @@ use domain::run::execution_record::{
 use uuid::Uuid;
 
 use crate::ports::history_repository::{HistoryRepository, Page};
-use crate::testing::paths::{absolute_path, at_second};
+use crate::testing::paths::at_second;
+use crate::testing::places::folder_destination;
 
 /// Runs all contract checks, each on a fresh repository.
 pub async fn check_history_repository_contract<R: HistoryRepository>(
@@ -43,9 +44,7 @@ fn plan(number: u128) -> BackupPlanId {
 }
 
 fn destination(folder: &str) -> Destination {
-    Destination::LocalFolder {
-        path: absolute_path(folder),
-    }
+    folder_destination(folder)
 }
 
 fn running(id: u128, plan_number: u128, folder: &str, started_second: i64) -> ExecutionRecord {

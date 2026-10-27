@@ -1,14 +1,14 @@
 //! Configuration commands, queries and the startup check.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::{OutcomeView, PlanWithGroupsView, UsbTriggerModeView};
-use domain::configuration::destination_group::Destination;
+use api::views::{DestinationChoiceView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView};
 use domain::ids::ExecutionRecordId;
 use domain::run::execution_record::{ExecutionRecord, RunTrigger};
 use uuid::Uuid;
 
 use super::*;
 use crate::ports::repository::Repository;
+use crate::testing::places::folder_destination;
 
 #[tokio::test]
 async fn should_create_a_source_group_and_announce_the_change() {
@@ -85,7 +85,7 @@ async fn should_create_a_plan_with_its_own_groups_in_one_command() {
             new_plan: PlanWithGroupsView {
                 name: "Photos".to_string(),
                 source_folders: vec![path("/home/anna")],
-                destinations: vec![DestinationView::LocalFolder {
+                destinations: vec![DestinationChoiceView::NewFolder {
                     path: path("/mnt/nas"),
                 }],
                 schedule: None,
@@ -118,7 +118,7 @@ fn plan_with_groups(name: &str, source_folders: &[&str]) -> PlanWithGroupsView {
     PlanWithGroupsView {
         name: name.to_string(),
         source_folders: source_folders.iter().map(|folder| path(folder)).collect(),
-        destinations: vec![DestinationView::LocalFolder {
+        destinations: vec![DestinationChoiceView::NewFolder {
             path: path("/mnt/nas"),
         }],
         schedule: None,
@@ -242,9 +242,7 @@ async fn should_mark_runs_left_open_by_an_earlier_session_as_interrupted() {
     let left_open = ExecutionRecord::start(
         ExecutionRecordId::from_uuid(Uuid::from_u128(50)),
         plan_id,
-        Destination::LocalFolder {
-            path: absolute_path("/mnt/nas"),
-        },
+        folder_destination("/mnt/nas"),
         RunTrigger::Manual,
         at_second(0),
         None,
@@ -342,4 +340,113 @@ async fn should_change_nothing_when_the_system_refuses_to_start_lazymum_at_login
         QueryResult::Preferences(api::views::PreferencesView::default()),
         "the language wasn't stored either, and the start with the computer reads as off"
     );
+}
+
+async fn places(fixture: &Fixture) -> Vec<api::views::BackupPlaceView> {
+    match fixture.query(Query::ListBackupPlaces).await {
+        QueryResult::BackupPlaces(places) => places,
+        other => panic!("no places: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn should_add_rename_move_and_delete_a_folder_place_and_announce_each_change() {
+    let mut fixture = Fixture::new();
+
+    let Ok(CommandAccepted::PlaceAdded(id)) = fixture
+        .command(Command::AddFolderPlace {
+            name: "NAS".to_string(),
+            path: path("/mnt/nas"),
+        })
+        .await
+    else {
+        panic!("place not added");
+    };
+    let renamed = fixture
+        .command(Command::RenamePlace {
+            id,
+            name: "Server".to_string(),
+        })
+        .await;
+    let moved = fixture
+        .command(Command::MoveFolderPlace {
+            id,
+            path: path("/mnt/server"),
+        })
+        .await;
+    let after_changes = places(&fixture).await;
+    let deleted = fixture.command(Command::DeletePlace { id }).await;
+
+    assert_eq!(renamed, Ok(CommandAccepted::Done));
+    assert_eq!(moved, Ok(CommandAccepted::Done));
+    assert_eq!(deleted, Ok(CommandAccepted::Done));
+    assert_eq!(
+        after_changes,
+        vec![api::views::BackupPlaceView {
+            id,
+            name: "Server".to_string(),
+            kind: api::views::PlaceKindView::Folder {
+                path: path("/mnt/server")
+            },
+        }]
+    );
+    assert_eq!(places(&fixture).await, Vec::new());
+    assert_eq!(
+        fixture.published_events(),
+        vec![Event::ConfigurationChanged; 4]
+    );
+}
+
+#[tokio::test]
+async fn should_refuse_a_folder_saved_as_a_place_already() {
+    let fixture = Fixture::new();
+    fixture
+        .command(Command::AddFolderPlace {
+            name: "NAS".to_string(),
+            path: path("/mnt/nas"),
+        })
+        .await
+        .unwrap();
+
+    let result = fixture
+        .command(Command::AddFolderPlace {
+            name: "Server".to_string(),
+            path: path("/mnt/nas"),
+        })
+        .await;
+
+    assert_eq!(
+        result.map_err(|rejected| rejected.reason),
+        Err(RejectionReason::FolderAlreadySaved {
+            path: path("/mnt/nas")
+        })
+    );
+}
+
+#[tokio::test]
+async fn should_show_the_backup_places_with_their_plans_and_free_space() {
+    let fixture = Fixture::new();
+    fixture
+        .ports
+        .file_system
+        .add_directory(&absolute_path("/mnt/nas"));
+    fixture.ports.file_system.set_free_space_in_bytes(5_000);
+    fixture
+        .command(Command::CreatePlanWithNewGroups {
+            new_plan: plan_with_groups("Photos", &["/home/anna/photos"]),
+        })
+        .await
+        .unwrap();
+
+    let answer = fixture.query(Query::GetBackupPlacesOverview).await;
+
+    let QueryResult::BackupPlacesOverview(places) = answer else {
+        panic!("no overview: {answer:?}");
+    };
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0].place.name, "nas");
+    assert_eq!(places[0].used_by, vec!["Photos".to_string()]);
+    assert_eq!(places[0].location, Some(path("/mnt/nas")));
+    assert_eq!(places[0].free_space_in_bytes, Some(5_000));
+    assert!(places[0].capabilities.is_some());
 }

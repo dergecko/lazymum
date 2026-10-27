@@ -13,7 +13,7 @@ const ITEM_HEIGHT: f32 = 44.0;
 /// The sections with their icons and the keys of their names.
 const SECTIONS: [(Section, &str, &str); 3] = [
     (Section::Plans, "🕓", "sidebar-plans"),
-    (Section::Drives, "🖴", "sidebar-drives"),
+    (Section::BackupPlaces, "🖴", "sidebar-places"),
     (Section::Settings, "⚙", "sidebar-settings"),
 ];
 

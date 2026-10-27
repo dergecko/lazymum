@@ -64,7 +64,7 @@ convert_id!(DestinationGroupId);
 
 convert_id!(BackupPlanId);
 
-convert_id!(DeviceId);
+convert_id!(BackupPlaceId);
 
 convert_id!(ExecutionRecordId);
 
