@@ -293,25 +293,61 @@ fn latest_results(
         }
         place_result(ui, entry, places, localization);
     }
-    if let Some(progress) = &card.progress {
-        let percent = format!("{:.0}", progress.percent_complete);
-        let text = match progress.estimated_time_remaining_in_seconds {
-            Some(seconds) => localization.text_with(
-                "plan-progress-with-estimate",
-                &[
-                    ("percent", percent.into()),
-                    ("remaining", remaining(seconds, localization).into()),
-                ],
-            ),
-            None => localization.text_with("plan-progress", &[("percent", percent.into())]),
+    progress(ui, card, localization);
+}
+
+/// Shortest time a run's progress bar stays visible, so a quick backup is still noticed.
+const MINIMUM_PROGRESS_SECONDS: f64 = 1.0;
+
+/// The progress bar while the plan runs, kept full for a moment after a quick run. Returns whether it is shown.
+fn progress(ui: &mut egui::Ui, card: &PlanCard, localization: &Localization) -> bool {
+    let shown_since = egui::Id::new(("progress_shown_since", card.plan.id));
+    let now = ui.input(|input| input.time);
+    if card.run_state != RunState::Idle {
+        ui.ctx().data_mut(|data| {
+            data.get_temp_mut_or_insert_with(shown_since, || now);
+        });
+        let (fraction, text) = match &card.progress {
+            Some(progress) => {
+                let percent = format!("{:.0}", progress.percent_complete);
+                let text = match progress.estimated_time_remaining_in_seconds {
+                    Some(seconds) => localization.text_with(
+                        "plan-progress-with-estimate",
+                        &[
+                            ("percent", percent.into()),
+                            ("remaining", remaining(seconds, localization).into()),
+                        ],
+                    ),
+                    None => localization.text_with("plan-progress", &[("percent", percent.into())]),
+                };
+                ((progress.percent_complete / 100.0) as f32, text)
+            }
+            None => (0.0, localization.text("plan-starting")),
         };
-        ui.add(
-            ProgressBar::new((progress.percent_complete / 100.0) as f32)
-                .fill(theme::ACCENT)
-                .corner_radius(6.0)
-                .text(text),
-        );
+        progress_bar(ui, fraction, text);
+        return true;
     }
+    let Some(since) = ui.ctx().data(|data| data.get_temp::<f64>(shown_since)) else {
+        return false;
+    };
+    let left = since + MINIMUM_PROGRESS_SECONDS - now;
+    if left <= 0.0 {
+        ui.ctx().data_mut(|data| data.remove::<f64>(shown_since));
+        return false;
+    }
+    progress_bar(ui, 1.0, localization.text("plan-progress-done"));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f64(left));
+    true
+}
+
+fn progress_bar(ui: &mut egui::Ui, fraction: f32, text: String) {
+    ui.add(
+        ProgressBar::new(fraction)
+            .fill(theme::ACCENT)
+            .corner_radius(6.0)
+            .text(text),
+    );
 }
 
 /// Size of a place's name above its result, a little larger than the result.
@@ -496,6 +532,67 @@ mod tests {
             leaves_resumable_snapshot: false,
             is_unfinished_snapshot_discarded: false,
         }
+    }
+
+    fn card(run_state: RunState) -> PlanCard {
+        PlanCard {
+            plan: api::views::PlanView {
+                id: BackupPlanId(Uuid::nil()),
+                settings: api::views::PlanSettingsView {
+                    name: "Photos".to_string(),
+                    source_group_id: api::ids::SourceGroupId(Uuid::nil()),
+                    destination_group_id: api::ids::DestinationGroupId(Uuid::nil()),
+                    schedule: None,
+                    versions_to_keep: 3,
+                    usb_trigger_mode: api::views::UsbTriggerModeView::StartAtOnce,
+                },
+                is_enabled: true,
+                next_scheduled_run_at: None,
+            },
+            run_state,
+            progress: None,
+            latest_entries: Vec::new(),
+            ready_drive: None,
+            newest_snapshots: None,
+        }
+    }
+
+    /// Whether a progress bar is shown for `card` in a frame at `seconds` on egui's clock.
+    fn shows_progress_at(context: &egui::Context, seconds: f64, card: &PlanCard) -> bool {
+        let mut is_shown = false;
+        let input = egui::RawInput {
+            time: Some(seconds),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            is_shown = progress(ui, card, &Localization::default());
+        });
+        // Nothing is drawn, so the fonts the frame prepared are thrown away.
+        output.textures_delta.clear();
+        is_shown
+    }
+
+    #[test]
+    fn should_keep_the_progress_of_a_quick_run_visible_for_a_moment() {
+        let context = egui::Context::default();
+
+        let while_starting = shows_progress_at(&context, 0.0, &card(RunState::Starting));
+        let right_after = shows_progress_at(&context, 0.3, &card(RunState::Idle));
+        let a_second_later = shows_progress_at(&context, 1.1, &card(RunState::Idle));
+
+        assert!(
+            while_starting,
+            "the bar shows as soon as the button is pressed"
+        );
+        assert!(right_after, "a quick run still shows its bar");
+        assert!(!a_second_later, "the bar is gone after a second");
+    }
+
+    #[test]
+    fn should_show_no_progress_for_a_plan_that_did_not_run() {
+        let context = egui::Context::default();
+
+        assert!(!shows_progress_at(&context, 0.0, &card(RunState::Idle)));
     }
 
     #[test]

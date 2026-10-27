@@ -168,6 +168,7 @@ plan-drive-ready = { $drive } connected, ready
 plan-next-backup = Next backup: { $moment }
 plan-progress = { $percent } %
 plan-progress-with-estimate = { $percent } %, { $remaining } left
+plan-progress-done = Done
 plan-backup-now = Backup Now
 plan-resume = Resume
 plan-starting = Starting…
