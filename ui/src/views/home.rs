@@ -287,37 +287,7 @@ fn latest_results(
         );
     }
     for entry in &card.latest_entries {
-        ui.horizontal(|ui| {
-            let place = entry
-                .destination
-                .as_ref()
-                .map_or_else(String::new, |destination| {
-                    describe_destination(destination, places, localization)
-                });
-            ui.label(RichText::new(place).strong());
-            let result = ui.label(
-                RichText::new(localization.text_with(
-                    "plan-latest",
-                    &[
-                        ("outcome", entry.describe(localization).into()),
-                        ("moment", moment(entry.started_at, localization).into()),
-                    ],
-                ))
-                .color(entry_color(entry)),
-            );
-            if let Some(OutcomeView::PartialFailure { failed_files }) = &entry.outcome {
-                result.on_hover_text(text::failed_files(
-                    failed_files,
-                    FAILED_FILES_SHOWN,
-                    localization,
-                ));
-            }
-            if let Some(statistics) = &entry.statistics {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    file_counts(ui, statistics, localization);
-                });
-            }
-        });
+        place_result(ui, entry, places, localization);
     }
     if let Some(progress) = &card.progress {
         let percent = format!("{:.0}", progress.percent_complete);
@@ -338,6 +308,51 @@ fn latest_results(
                 .text(text),
         );
     }
+}
+
+/// One place's newest result: its name with the file counts, and below it the outcome.
+///
+/// The outcome gets a line of its own, so a long error message wraps instead of running into the counts.
+/// Returns the row with the name and the outcome, for checking the layout.
+fn place_result(
+    ui: &mut egui::Ui,
+    entry: &HistoryEntryView,
+    places: &[BackupPlaceView],
+    localization: &Localization,
+) -> (egui::Response, egui::Response) {
+    let row = ui
+        .horizontal(|ui| {
+            let place = entry
+                .destination
+                .as_ref()
+                .map_or_else(String::new, |destination| {
+                    describe_destination(destination, places, localization)
+                });
+            ui.label(RichText::new(place).strong());
+            if let Some(statistics) = &entry.statistics {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    file_counts(ui, statistics, localization);
+                });
+            }
+        })
+        .response;
+    let outcome = ui.label(
+        RichText::new(localization.text_with(
+            "plan-latest",
+            &[
+                ("outcome", entry.describe(localization).into()),
+                ("moment", moment(entry.started_at, localization).into()),
+            ],
+        ))
+        .color(entry_color(entry)),
+    );
+    let outcome = match &entry.outcome {
+        Some(OutcomeView::PartialFailure { failed_files }) => outcome.on_hover_text(
+            text::failed_files(failed_files, FAILED_FILES_SHOWN, localization),
+        ),
+        _ => outcome,
+    };
+    (row, outcome)
 }
 
 /// New, changed and deleted files as small white tags, laid out right to left.
@@ -412,5 +427,73 @@ fn show_newest_snapshots(
     }
     if ui.small_button(localization.text("button-close")).clicked() {
         actions.push(UserAction::CloseBackupFolders(plan_id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use api::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
+    use api::views::{DestinationView, FailureView, TriggerView};
+    use jiff::Timestamp;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn failed_with_counts() -> HistoryEntryView {
+        HistoryEntryView {
+            id: ExecutionRecordId(Uuid::nil()),
+            plan_id: BackupPlanId(Uuid::nil()),
+            destination: Some(DestinationView {
+                place_id: BackupPlaceId(Uuid::nil()),
+                subfolder: None,
+            }),
+            trigger: TriggerView::Manual,
+            started_at: Timestamp::UNIX_EPOCH,
+            finished_at: Some(Timestamp::UNIX_EPOCH),
+            resumed_from: None,
+            outcome: Some(OutcomeView::Failed {
+                reason: FailureView::InsufficientSpace {
+                    required_bytes: 120_000_000_000,
+                    available_bytes: 80_000_000_000,
+                },
+            }),
+            statistics: Some(StatisticsView {
+                files_added: 12,
+                files_changed: 4,
+                files_deleted: 1,
+                files_unchanged: 100,
+                bytes_copied: 0,
+            }),
+            leaves_resumable_snapshot: false,
+            is_unfinished_snapshot_discarded: false,
+        }
+    }
+
+    #[test]
+    fn should_put_a_long_outcome_below_the_file_counts() {
+        let context = egui::Context::default();
+        let mut rects = None;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(500.0, 800.0),
+            )),
+            ..Default::default()
+        };
+
+        let mut output = context.run_ui(input, |ui| {
+            let (row, outcome) =
+                place_result(ui, &failed_with_counts(), &[], &Localization::default());
+            rects = Some((row.rect, outcome.rect));
+        });
+        // Nothing is drawn, so the fonts the frame prepared are thrown away.
+        output.textures_delta.clear();
+
+        let (row, outcome) = rects.expect("the result is shown");
+        assert!(
+            outcome.min.y >= row.max.y,
+            "the outcome starts below the name and the counts"
+        );
+        assert!(outcome.max.x <= 500.0, "the outcome wraps within the width");
     }
 }
