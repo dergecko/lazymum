@@ -327,6 +327,13 @@ pub enum Query {
         /// Entries per page, at least 1.
         page_size: u32,
     },
+    /// The newest history entry on each destination of a plan, in the plan's order.
+    ///
+    /// Destinations the plan never backed up to have none.
+    GetLatestEntries {
+        /// The plan.
+        plan_id: BackupPlanId,
+    },
     /// A plan's newest finished snapshot on each of its destinations.
     ListNewestSnapshots {
         /// The plan.
@@ -578,6 +585,9 @@ mod tests {
         });
         assert_round_trips(RejectionReason::NotAFolder);
         assert_round_trips(Query::GetBackupPlacesOverview);
+        assert_round_trips(Query::GetLatestEntries {
+            plan_id: BackupPlanId(Uuid::from_u128(3)),
+        });
         assert_round_trips(QueryResult::BackupPlacesOverview(vec![
             BackupPlaceOverviewView {
                 place: stick.clone(),

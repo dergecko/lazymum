@@ -7,6 +7,8 @@ use uuid::Uuid;
 use super::*;
 use crate::engine::conversion::ToView;
 use crate::ports::file_system::FileSystem;
+use crate::testing::places::folder_destination_view;
+use crate::testing::stored_plan::StoredPlan;
 
 fn count(events: &[Event], matches: impl Fn(&Event) -> bool) -> usize {
     events.iter().filter(|event| matches(event)).count()
@@ -270,5 +272,55 @@ async fn should_refuse_to_list_the_newest_snapshots_of_an_unknown_plan() {
                 kind: EntityKind::Plan
             }
         }
+    );
+}
+
+#[tokio::test]
+async fn should_tell_the_latest_result_on_each_destination_of_a_plan() {
+    let mut fixture = Fixture::new();
+    fixture.ports.file_system.add_file(
+        &absolute_path("/home/anna/notes.txt"),
+        b"todo",
+        at_second(0),
+    );
+    fixture
+        .ports
+        .file_system
+        .add_directory(&absolute_path("/mnt/nas"));
+    let plan_id = StoredPlan::default()
+        .to(&["/mnt/nas", "/mnt/missing"])
+        .store(&fixture.ports)
+        .await
+        .id()
+        .to_view();
+
+    fixture
+        .command(Command::RunPlanNow { plan_id })
+        .await
+        .unwrap();
+    fixture.events_until_run_finished(plan_id).await;
+    let answer = fixture.query(Query::GetLatestEntries { plan_id }).await;
+
+    let QueryResult::History(entries) = answer else {
+        panic!("no entries: {answer:?}");
+    };
+    let outcomes: Vec<_> = entries
+        .iter()
+        .map(|entry| (entry.destination.clone(), entry.outcome.clone()))
+        .collect();
+    assert_eq!(
+        outcomes,
+        vec![
+            (
+                Some(folder_destination_view("/mnt/nas")),
+                Some(OutcomeView::Success)
+            ),
+            (
+                Some(folder_destination_view("/mnt/missing")),
+                Some(OutcomeView::Failed {
+                    reason: api::views::FailureView::DestinationUnreachable
+                })
+            ),
+        ]
     );
 }

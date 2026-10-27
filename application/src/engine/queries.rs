@@ -83,6 +83,14 @@ impl<P: Ports> Engine<P> {
                     .map_err(IntoRejection::into_rejection)?;
                 QueryResult::History(records.to_view())
             }
+            Query::GetLatestEntries { plan_id } => {
+                let records = self
+                    .backup_run
+                    .latest_records(plan_id.into_domain())
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::History(records.to_view())
+            }
             Query::ListNewestSnapshots { plan_id } => {
                 let folders = self
                     .backup_run

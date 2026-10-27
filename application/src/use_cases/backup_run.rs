@@ -189,6 +189,24 @@ impl<P: Ports> BackupRun<P> {
         Ok(folders)
     }
 
+    /// The newest record of the plan on each destination, in the plan's order, leaving out destinations without any.
+    pub async fn latest_records(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
+        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let mut records = Vec::new();
+        for destination in destination_group.destinations() {
+            records.extend(
+                self.ports
+                    .history()
+                    .latest_for_destination(plan.id(), destination)
+                    .await?,
+            );
+        }
+        Ok(records)
+    }
+
     /// A run that failed on a USB drive that was there at the start and is gone now lost its drive.
     ///
     /// That outcome keeps the unfinished snapshot, so plugging the drive in again continues it.
