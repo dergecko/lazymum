@@ -195,6 +195,8 @@ pub enum RejectionReason {
         /// The name.
         name: String,
     },
+    /// This computer has the plan already, so it can't be set up from a backup again.
+    PlanAlreadySetUp,
     /// The place is used by plans and can't be deleted.
     InUse {
         /// Names of the plans using it.

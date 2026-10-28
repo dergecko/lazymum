@@ -174,6 +174,7 @@ impl Describe for RejectionReason {
             Self::NameTaken { name } => {
                 localization.text_with("rejection-name-taken", &[("name", name.clone().into())])
             }
+            Self::PlanAlreadySetUp => localization.text("rejection-plan-already-set-up"),
             Self::InUse { plan_names } => localization.text_with(
                 "rejection-in-use",
                 &[("plans", plan_names.join(", ").into())],

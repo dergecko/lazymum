@@ -50,6 +50,7 @@ rejection-zero-versions = Please keep at least one version.
 rejection-not-found = The { $kind } no longer exists.
 rejection-name-taken = The name { $name } is already used.
 rejection-in-use = It is still used by { $plans }.
+rejection-plan-already-set-up = This plan is already set up on this computer.
 rejection-destination-inside-source = { $destination } is inside a folder that is backed up.
 rejection-folder-already-saved = { $path } is saved as a backup place already.
 rejection-not-a-folder = Only a folder can be moved. A drive is found wherever it is plugged in.

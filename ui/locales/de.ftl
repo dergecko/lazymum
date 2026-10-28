@@ -50,6 +50,7 @@ rejection-zero-versions = Bitte mindestens eine Version behalten.
 rejection-not-found = { $kind } existiert nicht mehr.
 rejection-name-taken = Der Name { $name } wird schon verwendet.
 rejection-in-use = Wird noch verwendet von { $plans }.
+rejection-plan-already-set-up = Dieser Plan ist auf diesem Computer schon eingerichtet.
 rejection-destination-inside-source = { $destination } liegt in einem Ordner, der gesichert wird.
 rejection-folder-already-saved = { $path } ist schon als Sicherungsort gespeichert.
 rejection-not-a-folder = Nur ein Ordner kann verschoben werden. Ein Laufwerk wird gefunden, wo immer es angesteckt ist.

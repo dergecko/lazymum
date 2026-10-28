@@ -8,7 +8,7 @@ use domain::configuration::backup_plan::{
 use domain::configuration::destinations::{Destination, Destinations};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
-use domain::configuration::sources::Sources;
+use domain::configuration::sources::{Source, Sources};
 use domain::ids::{BackupPlaceId, BackupPlanId};
 use domain::name::{EveryNumberTaken, MAXIMUM_NAME_LENGTH, Name};
 
@@ -44,6 +44,25 @@ pub enum DestinationChoice {
     NewFolder(AbsolutePath),
 }
 
+/// A plan another computer backs up to a place, set up on this computer with its own folders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanAdoption {
+    /// The id from the plan folder's marker, so this computer uses the same plan folder.
+    pub plan_id: BackupPlanId,
+    /// The plan's name on this computer.
+    pub name: Name,
+    /// The source names from the newest snapshot, each with the folder it is on this computer.
+    pub sources: Vec<Source>,
+    /// Where to back up to, at least the place the plan was found on.
+    pub destinations: Vec<DestinationChoice>,
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<Schedule>,
+    /// How many versions are kept.
+    pub retention_policy: RetentionPolicy,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerMode,
+}
+
 impl<P: Ports> Configuration<P> {
     /// Creates the plan and the places of newly picked folders, or nothing at all when anything fails.
     pub async fn create_plan(
@@ -66,6 +85,28 @@ impl<P: Ports> Configuration<P> {
         plan.change_usb_trigger_mode(new_plan.usb_trigger_mode);
         self.save_with_places(&plan, &new_places).await?;
         Ok(plan.id())
+    }
+
+    /// Sets up a plan found on a place under its own id, so its snapshots continue there, or nothing at all when anything fails.
+    pub async fn adopt_plan(&self, adoption: PlanAdoption) -> Result<(), ConfigurationError> {
+        if self.ports.plans().find(adoption.plan_id).await?.is_some() {
+            return Err(ConfigurationError::PlanAlreadySetUp);
+        }
+        ensure_name_is_free(self.ports.plans(), &adoption.name, None).await?;
+        let sources = Sources::with_names(adoption.sources)?;
+        let (destinations, new_places) = self
+            .checked_destinations(&sources, adoption.destinations)
+            .await?;
+        let mut plan = BackupPlan::new(
+            adoption.plan_id,
+            adoption.name,
+            sources,
+            destinations,
+            adoption.schedule,
+            adoption.retention_policy,
+        );
+        plan.change_usb_trigger_mode(adoption.usb_trigger_mode);
+        self.save_with_places(&plan, &new_places).await
     }
 
     /// Changes the plan as one, together with the places of newly picked folders, or nothing at all when anything fails.
@@ -210,7 +251,7 @@ mod tests {
     use std::num::NonZeroU8;
 
     use domain::configuration::backup_plan::DestinationInsideSource;
-    use domain::configuration::sources::SourcesError;
+    use domain::configuration::sources::{SourceName, SourcesError};
     use jiff::civil::time;
 
     use super::*;
@@ -553,6 +594,113 @@ mod tests {
         );
         assert_eq!(stored(&fixture, plan_id).await, before);
         assert_eq!(place_names(&fixture).await, vec!["nas".to_string()]);
+    }
+
+    fn adoption(plan_name: &str, sources: &[(&str, &str)], destination: &str) -> PlanAdoption {
+        PlanAdoption {
+            plan_id: BackupPlanId::from_uuid(uuid::Uuid::from_u128(77)),
+            name: name(plan_name),
+            sources: sources
+                .iter()
+                .map(|(source_name, folder)| Source {
+                    name: SourceName::new(source_name).unwrap(),
+                    folder: absolute_paths(&[folder]).remove(0),
+                })
+                .collect(),
+            destinations: vec![DestinationChoice::NewFolder(
+                absolute_paths(&[destination]).remove(0),
+            )],
+            schedule: None,
+            retention_policy: RetentionPolicy::new(NonZeroU8::new(5).unwrap()),
+            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+        }
+    }
+
+    #[tokio::test]
+    async fn should_set_up_a_plan_found_on_a_place_under_its_id_and_source_names() {
+        let fixture = Fixture::new();
+
+        fixture
+            .configuration
+            .adopt_plan(adoption(
+                "Photos",
+                &[("photos", "/home/anna/Pictures")],
+                "/mnt/nas",
+            ))
+            .await
+            .unwrap();
+
+        let plan = stored(&fixture, BackupPlanId::from_uuid(uuid::Uuid::from_u128(77))).await;
+        assert_eq!(plan.name(), &name("Photos"));
+        assert_eq!(plan.sources().list()[0].name.as_str(), "photos");
+        assert_eq!(
+            plan.sources().folders(),
+            absolute_paths(&["/home/anna/Pictures"])
+        );
+        assert_eq!(
+            fixture.stored_folders(plan.destinations()).await,
+            absolute_paths(&["/mnt/nas"])
+        );
+        assert_eq!(plan.retention_policy().versions_to_keep().get(), 5);
+    }
+
+    #[tokio::test]
+    async fn should_refuse_a_plan_this_computer_has_already() {
+        let fixture = Fixture::new();
+        fixture
+            .store_plan(77, "Daily", &["/home/anna"], &["/mnt/nas"])
+            .await;
+
+        let result = fixture
+            .configuration
+            .adopt_plan(adoption(
+                "Photos",
+                &[("photos", "/home/anna/photos")],
+                "/mnt/nas",
+            ))
+            .await;
+
+        assert_eq!(result, Err(ConfigurationError::PlanAlreadySetUp));
+    }
+
+    #[tokio::test]
+    async fn should_refuse_to_set_up_a_plan_under_a_name_another_plan_has() {
+        let fixture = Fixture::new();
+        fixture
+            .store_plan(300, "Photos", &["/home/anna"], &["/mnt/nas"])
+            .await;
+
+        let result = fixture
+            .configuration
+            .adopt_plan(adoption(
+                "photos",
+                &[("photos", "/home/bob/photos")],
+                "/mnt/usb",
+            ))
+            .await;
+
+        assert_eq!(result, Err(ConfigurationError::NameTaken(name("photos"))));
+        assert_eq!(place_names(&fixture).await, vec!["/mnt/nas".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn should_refuse_to_set_up_a_plan_backing_up_into_its_own_folder() {
+        let fixture = Fixture::new();
+
+        let result = fixture
+            .configuration
+            .adopt_plan(adoption(
+                "Home",
+                &[("anna", "/home/anna")],
+                "/home/anna/backups",
+            ))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(ConfigurationError::DestinationInsideSource(_))
+        ));
+        assert_eq!(stored_plans(&fixture).await, 0);
     }
 
     #[tokio::test]

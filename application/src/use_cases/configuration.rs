@@ -6,7 +6,7 @@ mod plans;
 
 use std::sync::Arc;
 
-pub use plan_choices::{DestinationChoice, PlanChoices};
+pub use plan_choices::{DestinationChoice, PlanAdoption, PlanChoices};
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, BackupPlaceError};
@@ -28,6 +28,9 @@ pub enum ConfigurationError {
     /// Another item of the same kind already has this name.
     #[error("the name `{0}` is already taken")]
     NameTaken(Name),
+    /// This computer has the plan already, so it can't be set up from a place again.
+    #[error("the plan is set up on this computer already")]
+    PlanAlreadySetUp,
     /// The place is used by plans and can't be deleted.
     #[error("still used by the plans {plan_names:?}")]
     InUse {
