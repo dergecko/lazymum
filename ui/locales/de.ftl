@@ -57,6 +57,7 @@ rejection-destination-inside-source = { $destination } liegt in einem Ordner, de
 rejection-folder-already-saved = { $path } ist schon als Sicherungsort gespeichert.
 rejection-not-a-folder = Nur ein Ordner kann verschoben werden. Ein Laufwerk wird gefunden, wo immer es angesteckt ist.
 rejection-already-running = Diese Sicherung läuft bereits.
+rejection-sync-waiting = { $computer } hat neuere Dateien gesichert. Bitte erst hierher abgleichen.
 rejection-not-running = Diese Sicherung läuft nicht.
 rejection-storage-unavailable = lazymum kann seine Einstellungen gerade nicht öffnen. Andere lazymum-Fenster schließen und erneut versuchen. (Details: { $message })
 rejection-storage-corrupt = Die Einstellungsdatei von lazymum ist beschädigt und kann nicht gelesen werden. (Details: { $message })

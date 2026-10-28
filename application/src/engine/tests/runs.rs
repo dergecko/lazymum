@@ -25,7 +25,12 @@ async fn should_run_a_plan_and_report_its_progress() {
     let plan_id = fixture.create_plan("Daily").await;
     fixture.published_events();
 
-    let accepted = fixture.command(Command::RunPlanNow { plan_id }).await;
+    let accepted = fixture
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
+        .await;
     let events = fixture.events_until_run_finished(plan_id).await;
 
     assert_eq!(accepted, Ok(CommandAccepted::Done));
@@ -58,8 +63,14 @@ async fn should_refuse_to_run_a_plan_that_is_already_running() {
     fixture.published_events();
 
     let (first, second) = tokio::join!(
-        fixture.engine.command(Command::RunPlanNow { plan_id }),
-        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        }),
+        fixture.engine.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        }),
     );
     let events = fixture.events_until_run_finished(plan_id).await;
 
@@ -81,12 +92,20 @@ async fn should_let_a_plan_run_again_once_its_run_finished() {
     let mut fixture = Fixture::new();
     let plan_id = fixture.create_plan("Daily").await;
     fixture
-        .command(Command::RunPlanNow { plan_id })
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
         .await
         .unwrap();
     fixture.events_until_run_finished(plan_id).await;
 
-    let again = fixture.command(Command::RunPlanNow { plan_id }).await;
+    let again = fixture
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
+        .await;
 
     assert_eq!(again, Ok(CommandAccepted::Done));
 }
@@ -98,6 +117,7 @@ async fn should_refuse_to_run_an_unknown_plan() {
     let result = fixture
         .command(Command::RunPlanNow {
             plan_id: BackupPlanId(Uuid::from_u128(999)),
+            even_if_sync_waits: false,
         })
         .await;
 
@@ -122,7 +142,10 @@ async fn should_stop_a_running_plan() {
     let plan_id = fixture.create_plan("Daily").await;
 
     let (run, stop) = tokio::join!(
-        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        }),
         fixture.engine.command(Command::StopRun { plan_id }),
     );
     fixture.events_until_run_finished(plan_id).await;
@@ -163,7 +186,10 @@ async fn should_report_progress_at_most_ten_times_a_second() {
     fixture.published_events();
 
     fixture
-        .command(Command::RunPlanNow { plan_id })
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
         .await
         .unwrap();
     let events = fixture.events_until_run_finished(plan_id).await;
@@ -217,7 +243,10 @@ async fn should_refuse_to_start_over_while_the_plan_runs() {
     let plan_id = fixture.create_plan("Daily").await;
 
     let (_, discard) = tokio::join!(
-        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        }),
         fixture
             .engine
             .command(Command::DiscardUnfinishedBackup { plan_id }),
@@ -238,7 +267,10 @@ async fn should_refuse_to_delete_a_plan_while_it_runs() {
     let plan_id = fixture.create_plan("Daily").await;
 
     let (_, delete) = tokio::join!(
-        fixture.engine.command(Command::RunPlanNow { plan_id }),
+        fixture.engine.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        }),
         fixture.engine.command(Command::DeletePlan { id: plan_id }),
     );
     fixture.events_until_run_finished(plan_id).await;
@@ -262,7 +294,10 @@ async fn should_list_the_newest_snapshot_after_a_run() {
     let plan_id = fixture.create_plan("Daily").await;
     fixture.published_events();
     fixture
-        .command(Command::RunPlanNow { plan_id })
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
         .await
         .unwrap();
     fixture.events_until_run_finished(plan_id).await;
@@ -318,7 +353,10 @@ async fn should_tell_the_latest_result_on_each_destination_of_a_plan() {
         .to_view();
 
     fixture
-        .command(Command::RunPlanNow { plan_id })
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
         .await
         .unwrap();
     fixture.events_until_run_finished(plan_id).await;

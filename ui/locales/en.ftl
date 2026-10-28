@@ -57,6 +57,7 @@ rejection-destination-inside-source = { $destination } is inside a folder that i
 rejection-folder-already-saved = { $path } is saved as a backup place already.
 rejection-not-a-folder = Only a folder can be moved. A drive is found wherever it is plugged in.
 rejection-already-running = This backup is already running.
+rejection-sync-waiting = { $computer } backed up newer files. Sync them here first.
 rejection-not-running = This backup is not running.
 rejection-storage-unavailable = lazymum can't open its settings right now. Close other lazymum windows and try again. (Details: { $message })
 rejection-storage-corrupt = lazymum's settings file is damaged and can't be read. (Details: { $message })

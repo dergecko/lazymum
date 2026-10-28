@@ -240,7 +240,7 @@ fn should_show_starting_as_soon_as_backup_now_is_pressed() {
 
     assert!(matches!(
         outgoing.as_slice(),
-        [Outgoing::Command { command: Command::RunPlanNow { plan_id: pressed }, .. }] if *pressed == plan_id(1)
+        [Outgoing::Command { command: Command::RunPlanNow { plan_id: pressed, even_if_sync_waits: false }, .. }] if *pressed == plan_id(1)
     ));
     assert_eq!(button(&view_model, 1), PlanButton::Starting);
     assert!(!button(&view_model, 1).is_enabled());
@@ -1768,10 +1768,37 @@ fn should_back_up_anyway_when_the_user_says_so() {
     assert!(matches!(
         outgoing.as_slice(),
         [Outgoing::Command {
-            command: Command::RunPlanNow { .. },
+            command: Command::RunPlanNow {
+                even_if_sync_waits: true,
+                ..
+            },
             ..
         }]
     ));
+}
+
+#[test]
+fn should_ask_to_sync_first_when_the_engine_finds_a_waiting_sync() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+    let outgoing = view_model.press_plan_button(plan_id(1));
+
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::SyncWaiting {
+                waiting_sync: plan_with_waiting_sync().waiting_sync.unwrap(),
+            },
+        }),
+    });
+
+    let card = &view_model.plans()[0];
+    assert!(card.is_asking_to_sync_first);
+    assert_eq!(card.run_state, RunState::Idle);
+    assert_eq!(
+        card.plan.waiting_sync,
+        plan_with_waiting_sync().waiting_sync
+    );
+    assert_eq!(view_model.rejection, None, "the question is enough");
 }
 
 #[test]

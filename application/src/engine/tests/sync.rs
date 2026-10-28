@@ -126,3 +126,48 @@ async fn should_tell_when_there_is_nothing_to_sync() {
         ]
     );
 }
+
+#[tokio::test]
+async fn should_refuse_backup_now_while_a_sync_waits() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Photos").await;
+    add_desktop_backup(&fixture.ports, plan_id, DESKTOP_SNAPSHOT);
+    fixture.published_events();
+
+    let result = fixture
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
+        .await;
+
+    let Err(CommandRejected {
+        reason: RejectionReason::SyncWaiting { waiting_sync },
+    }) = result
+    else {
+        panic!("not refused: {result:?}");
+    };
+    assert_eq!(waiting_sync.computer_name, "desktop");
+    assert_eq!(fixture.published_events(), Vec::new(), "nothing started");
+}
+
+#[tokio::test]
+async fn should_back_up_now_anyway_when_asked_to() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Photos").await;
+    add_desktop_backup(&fixture.ports, plan_id, DESKTOP_SNAPSHOT);
+
+    let result = fixture
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: true,
+        })
+        .await;
+    let events = fixture.events_until_run_finished(plan_id).await;
+
+    assert_eq!(result, Ok(CommandAccepted::Done));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        Event::DestinationFinished { entry, .. } if entry.trigger == TriggerView::Manual
+    )));
+}

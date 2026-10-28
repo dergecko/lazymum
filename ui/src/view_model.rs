@@ -358,7 +358,11 @@ impl ViewModel {
             }
             PlanButton::BackupNow | PlanButton::Resume => {
                 card.run_state = RunState::Starting;
-                vec![self.command(Command::RunPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+                let command = Command::RunPlanNow {
+                    plan_id,
+                    even_if_sync_waits: false,
+                };
+                vec![self.command(command, Pending::RunPlan(plan_id))]
             }
             PlanButton::Stop => {
                 card.run_state = RunState::Stopping;
@@ -391,7 +395,11 @@ impl ViewModel {
         }
         card.is_asking_to_sync_first = false;
         card.run_state = RunState::Starting;
-        vec![self.command(Command::RunPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+        let command = Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: true,
+        };
+        vec![self.command(command, Pending::RunPlan(plan_id))]
     }
 
     /// Neither syncs nor backs up after asking.
@@ -868,6 +876,19 @@ impl ViewModel {
         result: Result<CommandAccepted, CommandRejected>,
     ) -> Vec<Outgoing> {
         match (pending, result) {
+            (
+                Some(Pending::RunPlan(plan_id)),
+                Err(CommandRejected {
+                    reason: RejectionReason::SyncWaiting { waiting_sync },
+                }),
+            ) => {
+                // The engine found a backup the card didn't know of yet, so it asks like the card would have.
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.run_state = RunState::Idle;
+                    card.plan.waiting_sync = Some(waiting_sync);
+                    card.is_asking_to_sync_first = true;
+                }
+            }
             (Some(Pending::RunPlan(plan_id)), Err(rejected)) => {
                 let is_running_anyway = rejected.reason == RejectionReason::AlreadyRunning;
                 if let Some(card) = self.card_mut(plan_id) {

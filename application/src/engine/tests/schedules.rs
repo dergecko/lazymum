@@ -136,7 +136,10 @@ async fn should_record_a_skipped_run_when_the_schedule_is_due_during_a_run() {
         let _ = released.lock().unwrap().recv_timeout(PATIENCE);
     });
     fixture
-        .command(Command::RunPlanNow { plan_id })
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
         .await
         .unwrap();
     tokio::task::spawn_blocking(move || copying.recv_timeout(PATIENCE))

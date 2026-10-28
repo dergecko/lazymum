@@ -2,7 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use api::ids::BackupPlanId;
-use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
+use api::messages::{
+    Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
+};
 use api::views::{
     DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, TriggerView,
     UsbTriggerModeView,

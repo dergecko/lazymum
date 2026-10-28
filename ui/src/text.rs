@@ -196,6 +196,10 @@ impl Describe for RejectionReason {
             ),
             Self::NotAFolder => localization.text("rejection-not-a-folder"),
             Self::AlreadyRunning => localization.text("rejection-already-running"),
+            Self::SyncWaiting { waiting_sync } => localization.text_with(
+                "rejection-sync-waiting",
+                &[("computer", waiting_sync.computer_name.clone().into())],
+            ),
             Self::NotRunning => localization.text("rejection-not-running"),
             Self::DriveNotMounted { mount_path } => {
                 with_path("rejection-drive-not-mounted", mount_path)

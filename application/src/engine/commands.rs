@@ -48,13 +48,26 @@ impl<P: Ports> Engine<P> {
                     .await;
                 self.accept_done(result)
             }
-            Command::RunPlanNow { plan_id } => {
-                self.start_run(
-                    plan_id.into_domain(),
-                    RunTrigger::Manual,
-                    RunScope::AllDestinations,
-                )
-                .await
+            Command::RunPlanNow {
+                plan_id,
+                even_if_sync_waits,
+            } => {
+                let plan_id = plan_id.into_domain();
+                // Looked at now, because the sync watcher may not have seen the newest backup yet.
+                if !even_if_sync_waits && !self.running_plans.contains_key(&plan_id) {
+                    let waiting = self
+                        .backup_run
+                        .waiting_sync(plan_id)
+                        .await
+                        .map_err(IntoRejection::into_rejection)?;
+                    if let Some(waiting) = waiting {
+                        return Err(RejectionReason::SyncWaiting {
+                            waiting_sync: waiting.to_view(),
+                        });
+                    }
+                }
+                self.start_run(plan_id, RunTrigger::Manual, RunScope::AllDestinations)
+                    .await
             }
             Command::StopRun { plan_id } => self.stop_run(plan_id.into_domain()),
             Command::DiscardUnfinishedBackup { plan_id } => {

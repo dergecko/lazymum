@@ -129,7 +129,11 @@ impl App {
 
     /// Runs the plan and returns its events up to the end of the run.
     async fn run(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
-        self.command(Command::RunPlanNow { plan_id }).await;
+        self.command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
+        .await;
         self.events_until_run_finished(plan_id).await
     }
 

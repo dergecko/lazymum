@@ -52,6 +52,8 @@ pub enum Command {
     RunPlanNow {
         /// The plan to run.
         plan_id: BackupPlanId,
+        /// Back up although another computer's newer backup waits to be synced, as the user decided.
+        even_if_sync_waits: bool,
     },
     /// Stops a running plan, keeping what it wrote for the next run.
     StopRun {
@@ -262,6 +264,11 @@ pub enum RejectionReason {
     AutostartFailed {
         /// The system's message.
         message: String,
+    },
+    /// Another computer's newer backup waits to be synced, so backing up now would hide it.
+    SyncWaiting {
+        /// The backup that waits.
+        waiting_sync: WaitingSyncView,
     },
     /// A history page was asked for with zero entries per page.
     ZeroPageSize,
@@ -592,6 +599,18 @@ mod tests {
         });
         assert_round_trips(Command::SyncPlanNow { plan_id: plan_id() });
         assert_round_trips(Event::AlreadyInSync { plan_id: plan_id() });
+        assert_round_trips(Command::RunPlanNow {
+            plan_id: plan_id(),
+            even_if_sync_waits: true,
+        });
+        assert_round_trips(CommandRejected {
+            reason: RejectionReason::SyncWaiting {
+                waiting_sync: WaitingSyncView {
+                    computer_name: "desktop".to_string(),
+                    backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+                },
+            },
+        });
         assert_round_trips(Event::WaitingSyncChanged {
             plan_id: plan_id(),
             waiting_sync: Some(WaitingSyncView {
