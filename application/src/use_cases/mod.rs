@@ -5,6 +5,7 @@ pub mod backup_run;
 pub mod configuration;
 pub mod drives;
 pub mod interrupted_runs;
+pub mod plans_on_place;
 pub mod scheduled_runs;
 pub mod this_computer;
 
