@@ -140,6 +140,10 @@ impl Describe for RejectionReason {
             Self::DuplicateSourceFolder { path } => {
                 with_path("rejection-duplicate-source-folder", path)
             }
+            Self::DuplicateSourceName { name } => localization.text_with(
+                "rejection-duplicate-source-name",
+                &[("name", name.clone().into())],
+            ),
             Self::NestedSourceFolder { outer, inner } => localization.text_with(
                 "rejection-nested-source-folder",
                 &[

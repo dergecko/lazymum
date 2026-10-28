@@ -390,6 +390,7 @@ impl Wizard {
         Some(match reason {
             RejectionReason::NoSourceFolders
             | RejectionReason::DuplicateSourceFolder { .. }
+            | RejectionReason::DuplicateSourceName { .. }
             | RejectionReason::NestedSourceFolder { .. } => WizardStep::SourceFolders,
             RejectionReason::PathNotAbsolute { path }
             | RejectionReason::PathContainsParentComponent { path } => {

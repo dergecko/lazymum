@@ -30,7 +30,7 @@ impl<P: Ports> BackupRun<P> {
                 Some(prefix) => prefix.join(relative_path),
                 None => relative_path.clone(),
             };
-            match self.ports.file_system().walk(source_folder).await {
+            match self.ports.file_system().walk(&source_folder).await {
                 Ok(walked) => {
                     for file in walked.files {
                         let snapshot_path = in_snapshot(&file.relative_path);

@@ -39,6 +39,7 @@ rejection-invalid-folder = { $path } is not a valid folder.
 rejection-invalid-subfolder = { $subfolder } is not a valid folder on the drive.
 rejection-no-source-folders = Please choose at least one folder to back up.
 rejection-duplicate-source-folder = { $path } is chosen twice.
+rejection-duplicate-source-name = Two folders would be saved as { $name }.
 rejection-nested-source-folder = { $inner } is already backed up as part of { $outer }.
 rejection-no-destinations = Please choose where to back up to.
 rejection-duplicate-destination = A backup location is chosen twice.

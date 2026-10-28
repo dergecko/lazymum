@@ -35,17 +35,22 @@ pub fn marker_file(plan_folder: &AbsolutePath) -> AbsolutePath {
 ///
 /// Names are compared ignoring case, because Windows and macOS do.
 pub fn plan_folder_name(plan_name: &Name, taken_names: &[String]) -> RelativePath {
-    let base = safe_folder_name(plan_name.as_str());
-    let taken: Vec<String> = taken_names.iter().map(|name| name.to_lowercase()).collect();
-    let is_free = |candidate: &String| !taken.contains(&candidate.to_lowercase());
-    let name = std::iter::once(base.clone())
-        .chain((2..).map(|number| format!("{base} {number}")))
-        .find(is_free)
-        .unwrap_or(base);
-    single_folder(&name)
+    single_folder(&free_folder_name(plan_name.as_str(), taken_names))
 }
 
-fn safe_folder_name(plan_name: &str) -> String {
+/// `text` made safe as a folder name and numbered " 2", " 3"… while it is among `taken_names`.
+pub(crate) fn free_folder_name(text: &str, taken_names: &[String]) -> String {
+    let base = safe_folder_name(text);
+    let taken: Vec<String> = taken_names.iter().map(|name| name.to_lowercase()).collect();
+    let is_free = |candidate: &String| !taken.contains(&candidate.to_lowercase());
+    std::iter::once(base.clone())
+        .chain((2..).map(|number| format!("{base} {number}")))
+        .find(is_free)
+        .unwrap_or(base)
+}
+
+/// `text` with everything Windows, FAT and exFAT refuse in a folder name replaced.
+pub(crate) fn safe_folder_name(plan_name: &str) -> String {
     let mut name: String = plan_name
         .chars()
         .map(|character| {

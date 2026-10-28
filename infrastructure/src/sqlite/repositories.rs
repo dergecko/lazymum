@@ -148,6 +148,7 @@ mod tests {
     use domain::configuration::destination_group::Destination;
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::{Schedule, Weekdays};
+    use domain::configuration::source_group::{Source, SourceName};
     use domain::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
     use domain::name::Name;
     use domain::relative_path::RelativePath;
@@ -290,10 +291,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_keep_a_source_name_that_differs_from_its_folder() {
+        let database = database().await;
+        let group = SourceGroup::with_sources(
+            SourceGroupId::from_uuid(Uuid::from_u128(1)),
+            Name::new("Photos").unwrap(),
+            vec![Source {
+                name: SourceName::new("Pictures").unwrap(),
+                folder: absolute_path("/home/anna/photos"),
+            }],
+        )
+        .unwrap();
+
+        Repository::<SourceGroup>::save(&database, &group)
+            .await
+            .unwrap();
+
+        let stored = Repository::<SourceGroup>::find(&database, group.id()).await;
+
+        assert_eq!(stored.unwrap(), Some(group));
+    }
+
+    #[tokio::test]
     async fn should_report_stored_data_that_breaks_domain_rules_as_corrupt() {
         let database = database().await;
         let id = Uuid::from_u128(1);
-        let document = format!(r#"{{"id":"{id}","name":"  ","source_folders":["/home/anna"]}}"#);
+        let document = format!(
+            r#"{{"id":"{id}","name":"  ","sources":[{{"name":"anna","folder":"/home/anna"}}]}}"#
+        );
         sqlx::query("INSERT INTO source_groups (id, document) VALUES (?, ?)")
             .bind(id.to_string())
             .bind(document)

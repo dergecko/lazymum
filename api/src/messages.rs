@@ -216,6 +216,11 @@ pub enum RejectionReason {
         /// The folder.
         path: PathBuf,
     },
+    /// Two sources of a group would be stored under the same name in a snapshot.
+    DuplicateSourceName {
+        /// The name.
+        name: String,
+    },
     /// A source folder lies inside another one of the same group.
     NestedSourceFolder {
         /// The containing folder.

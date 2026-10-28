@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::source_group::{Source, SourceGroup, SourceName};
 use domain::ids::{BackupPlaceId, DestinationGroupId, SourceGroupId};
 use domain::name::Name;
 use domain::relative_path::RelativePath;
@@ -38,7 +38,13 @@ pub(super) trait Document: Serialize + DeserializeOwned {
 pub(super) struct SourceGroupDocument {
     id: Uuid,
     name: String,
-    source_folders: Vec<PathBuf>,
+    sources: Vec<SourceDocument>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SourceDocument {
+    name: String,
+    folder: PathBuf,
 }
 
 impl Document for SourceGroupDocument {
@@ -48,23 +54,30 @@ impl Document for SourceGroupDocument {
         Self {
             id: group.id().as_uuid(),
             name: group.name().as_str().to_string(),
-            source_folders: group
-                .source_folders()
+            sources: group
+                .sources()
                 .iter()
-                .map(|folder| folder.as_path().to_path_buf())
+                .map(|source| SourceDocument {
+                    name: source.name.as_str().to_string(),
+                    folder: source.folder.as_path().to_path_buf(),
+                })
                 .collect(),
         }
     }
 
     fn into_aggregate(self) -> Result<SourceGroup, String> {
         let name = Name::new(&self.name).map_err(|error| error.to_string())?;
-        let source_folders = self
-            .source_folders
+        let sources = self
+            .sources
             .into_iter()
-            .map(AbsolutePath::new)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
-        SourceGroup::new(SourceGroupId::from_uuid(self.id), name, source_folders)
+            .map(|source| {
+                Ok(Source {
+                    name: SourceName::new(&source.name).map_err(|error| error.to_string())?,
+                    folder: AbsolutePath::new(source.folder).map_err(|error| error.to_string())?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        SourceGroup::with_sources(SourceGroupId::from_uuid(self.id), name, sources)
             .map_err(|error| error.to_string())
     }
 }

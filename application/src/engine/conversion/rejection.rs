@@ -48,6 +48,9 @@ impl IntoRejection for SourceGroupError {
                     path: path.to_view(),
                 }
             }
+            SourceGroupError::DuplicateSourceName(name) => RejectionReason::DuplicateSourceName {
+                name: name.to_string(),
+            },
             SourceGroupError::NestedSourceFolder { outer, inner } => {
                 RejectionReason::NestedSourceFolder {
                     outer: outer.to_view(),
