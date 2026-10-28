@@ -158,9 +158,10 @@ impl<P: Ports> BackupRun<P> {
         plan_id: BackupPlanId,
     ) -> Result<(), BackupRunError> {
         let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         for destination in destination_group.destinations() {
             if !self
-                .discard_unfinished_snapshots_on(plan.id(), destination)
+                .discard_unfinished_snapshots_on(plan.id(), destination, computer.id)
                 .await
             {
                 continue;
@@ -356,7 +357,12 @@ impl<P: Ports> BackupRun<P> {
         let bytes_copied = execution.bytes_copied();
         let failed_files = execution.into_failed_files();
         if let Err(reason) = self
-            .finish_snapshot(target.plan, layout, prepared.snapshot)
+            .finish_snapshot(
+                target.plan,
+                layout,
+                prepared.snapshot,
+                &prepared.unfinished_folder,
+            )
             .await
         {
             return (RunOutcome::Failed(reason), statistics(bytes_copied));

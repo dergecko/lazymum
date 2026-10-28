@@ -67,7 +67,9 @@ impl<P: Ports> BackupRun<P> {
                 layout.finished_snapshots.last(),
             ),
         };
-        let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
+        let unfinished_folder = layout
+            .plan_folder
+            .join(&snapshot.unfinished_name(target.computer.id));
         let already_written = if layout.resumable_snapshot.is_some() {
             self.manifest_of(&unfinished_folder).await
         } else {

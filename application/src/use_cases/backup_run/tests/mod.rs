@@ -18,6 +18,7 @@ use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress, Ru
 use crate::ports::file_system::FileSystem;
 use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
+use crate::testing::in_memory_computer::test_computer_id;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second};
 use crate::testing::places::folder_destination;
@@ -58,6 +59,7 @@ impl Fixture {
         ));
         ports.file_system.add_directory(&absolute_path("/mnt/nas"));
         ports.file_system.add_directory(&absolute_path("/mnt/usb"));
+        ports.computer_ids.set(test_computer_id());
         let backup_run = BackupRun::new(Arc::clone(&ports));
         Self { ports, backup_run }
     }
@@ -267,8 +269,9 @@ impl Fixture {
 /// An unfinished snapshot started an hour before the fixture's start time.
 const UNFINISHED_NAME: &str = "2026-05-12T09-00-00+0200";
 
+/// The folder name of a snapshot this computer is still writing.
 fn unfinished(name: &str) -> String {
-    format!("{name}.partial")
+    format!("{name}.partial-{}", test_computer_id())
 }
 
 mod newest_snapshots;

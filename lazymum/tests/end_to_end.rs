@@ -12,6 +12,8 @@ use api::views::{
     DestinationChoiceView, HistoryEntryView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
+use application::ports::this_computer::ComputerIdRepository;
+use domain::ids::ComputerId;
 use filetime::FileTime;
 use infrastructure::sqlite::SqliteDatabase;
 use lazymum::LocalPorts;
@@ -190,10 +192,16 @@ impl App {
     }
 }
 
+/// The id the test gives the computer, so it can name the computer's unfinished snapshots.
+fn computer_id() -> ComputerId {
+    "00000000-0000-0000-0000-000000000384".parse().unwrap()
+}
+
 async fn start_on(root: &Path) -> (EngineHandle, broadcast::Receiver<Event>) {
     let database = SqliteDatabase::open(&root.join("lazymum.db"))
         .await
         .unwrap();
+    database.save(computer_id()).await.unwrap();
     let engine = start_engine(Arc::new(LocalPorts::new(database)));
     let events = engine.subscribe();
     (engine, events)
@@ -291,7 +299,7 @@ async fn should_finish_an_interrupted_snapshot_exactly_like_a_fresh_one() {
     app.write_file("home/b.txt", b"not copied yet", 100);
     let plan_id = app.create_plan(3).await;
     let interrupted = "2026-01-01T00-00-00+0000";
-    let unfinished = format!("{interrupted}.partial");
+    let unfinished = format!("{interrupted}.partial-{}", computer_id());
     app.mark_plan_folder(plan_id);
     let copied = app.in_snapshot(plan_id, &unfinished, "a.txt");
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();

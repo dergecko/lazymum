@@ -4,14 +4,27 @@ use std::future::{Future, ready};
 use std::sync::Mutex;
 
 use domain::ids::ComputerId;
+use uuid::Uuid;
 
 use crate::ports::repository::RepositoryError;
 use crate::ports::this_computer::{ComputerIdRepository, HostName};
+
+/// The id tests give the computer they run on, so they can name its unfinished snapshots.
+pub fn test_computer_id() -> ComputerId {
+    ComputerId::from_uuid(Uuid::from_u128(900))
+}
 
 /// [`ComputerIdRepository`] in memory, for tests.
 #[derive(Debug, Default)]
 pub struct InMemoryComputerIds {
     id: Mutex<Option<ComputerId>>,
+}
+
+impl InMemoryComputerIds {
+    /// Stores `id` as if this computer had created it earlier.
+    pub fn set(&self, id: ComputerId) {
+        *self.id.lock().unwrap() = Some(id);
+    }
 }
 
 impl ComputerIdRepository for InMemoryComputerIds {

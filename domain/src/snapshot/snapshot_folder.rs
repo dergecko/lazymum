@@ -3,14 +3,15 @@
 use jiff::{SignedDuration, Zoned};
 
 use crate::configuration::retention_policy::RetentionPolicy;
+use crate::ids::ComputerId;
 use crate::relative_path::RelativePath;
 use crate::snapshot::single_folder;
 use crate::snapshot::snapshot_id::SnapshotId;
 
 /// Folder on each destination that holds the snapshots of all plans.
 pub const BACKUP_FOLDER_NAME: &str = "lazymum";
-/// Suffix of a snapshot folder that is still being written.
-pub const UNFINISHED_SUFFIX: &str = ".partial";
+/// Between a snapshot's name and the computer writing it, for a snapshot that is still being written.
+pub const UNFINISHED_SEPARATOR: &str = ".partial-";
 
 /// A snapshot folder, named as found on disk so a changed time zone can't break the lookup.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,33 +55,39 @@ impl SnapshotFolder {
         single_folder(&self.name)
     }
 
-    /// The folder's name while the snapshot is being written.
-    pub fn unfinished_name(&self) -> RelativePath {
-        single_folder(&format!("{}{UNFINISHED_SUFFIX}", self.name))
+    /// The folder's name while `computer` writes the snapshot.
+    ///
+    /// The computer is part of the name, so computers sharing a place never take over each other's.
+    pub fn unfinished_name(&self, computer: ComputerId) -> RelativePath {
+        single_folder(&format!("{}{UNFINISHED_SEPARATOR}{computer}", self.name))
     }
 }
 
-/// The snapshot folders of a plan, sorted into what a run does with them.
+/// The snapshot folders of a plan, sorted into what a run of one computer does with them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SnapshotFolders {
-    /// Finished snapshots, oldest first.
+    /// Finished snapshots of every computer, oldest first.
     pub finished: Vec<SnapshotFolder>,
-    /// The unfinished snapshot to continue, if it is newer than every finished one.
+    /// The computer's unfinished snapshot to continue, if it is newer than every finished one.
     pub resumable: Option<SnapshotFolder>,
-    /// Unfinished snapshots to delete.
+    /// The computer's unfinished snapshots to delete.
     pub stale: Vec<SnapshotFolder>,
 }
 
-/// Sorts the folder names found in a plan folder. Names that aren't snapshots are ignored.
+/// Sorts the folder names found in a plan folder for `computer`.
+///
+/// Names that aren't snapshots and snapshots other computers are still writing are ignored.
 pub fn classify_snapshot_folders(
     folder_names: impl IntoIterator<Item = String>,
+    computer: ComputerId,
 ) -> SnapshotFolders {
     let mut finished = Vec::new();
     let mut unfinished = Vec::new();
     for name in folder_names {
         if let Ok(id) = SnapshotId::from_folder_name(&name) {
             finished.push(SnapshotFolder { id, name });
-        } else if let Some(snapshot_name) = name.strip_suffix(UNFINISHED_SUFFIX)
+        } else if let Some((snapshot_name, writer)) = name.rsplit_once(UNFINISHED_SEPARATOR)
+            && writer.parse() == Ok(computer)
             && let Ok(id) = SnapshotId::from_folder_name(snapshot_name)
         {
             unfinished.push(SnapshotFolder {
@@ -111,6 +118,22 @@ pub fn classify_snapshot_folders(
     }
 }
 
+/// The finished snapshots among the folder names found in a plan folder, oldest first.
+pub fn finished_snapshot_folders(
+    folder_names: impl IntoIterator<Item = String>,
+) -> Vec<SnapshotFolder> {
+    let mut finished: Vec<SnapshotFolder> = folder_names
+        .into_iter()
+        .filter_map(|name| {
+            SnapshotId::from_folder_name(&name)
+                .ok()
+                .map(|id| SnapshotFolder { id, name })
+        })
+        .collect();
+    finished.sort();
+    finished
+}
+
 /// The folders the retention policy removes, oldest first. The newest is never among them.
 pub fn folders_to_prune(
     retention_policy: &RetentionPolicy,
@@ -132,15 +155,34 @@ pub fn folders_to_prune(
 mod tests {
     use std::num::NonZeroU8;
 
+    use uuid::Uuid;
+
     use super::*;
     use crate::test_support::relative_path;
 
+    const THIS_COMPUTER: &str = "00000000-0000-0000-0000-000000000001";
+    const OTHER_COMPUTER: &str = "00000000-0000-0000-0000-000000000002";
+
+    fn this_computer() -> ComputerId {
+        ComputerId::from_uuid(Uuid::from_u128(1))
+    }
+
     fn names(texts: &[&str]) -> Vec<String> {
-        texts.iter().map(|text| text.to_string()).collect()
+        texts
+            .iter()
+            .map(|text| {
+                text.replace("{this}", THIS_COMPUTER)
+                    .replace("{other}", OTHER_COMPUTER)
+            })
+            .collect()
+    }
+
+    fn classify(texts: &[&str]) -> SnapshotFolders {
+        classify_snapshot_folders(names(texts), this_computer())
     }
 
     fn folder(name: &str) -> SnapshotFolder {
-        classify_snapshot_folders(names(&[name])).finished.remove(0)
+        classify(&[name]).finished.remove(0)
     }
 
     fn finished_names(folders: &[SnapshotFolder]) -> Vec<String> {
@@ -160,8 +202,8 @@ mod tests {
             relative_path("2026-05-12T10-00-05+0200")
         );
         assert_eq!(
-            folder.unfinished_name(),
-            relative_path("2026-05-12T10-00-05+0200.partial")
+            folder.unfinished_name(this_computer()),
+            relative_path(&format!("2026-05-12T10-00-05+0200.partial-{THIS_COMPUTER}"))
         );
     }
 
@@ -213,10 +255,7 @@ mod tests {
 
     #[test]
     fn should_sort_finished_snapshots_oldest_first() {
-        let folders = classify_snapshot_folders(names(&[
-            "2026-05-12T10-00-00+0200",
-            "2026-05-10T10-00-00+0200",
-        ]));
+        let folders = classify(&["2026-05-12T10-00-00+0200", "2026-05-10T10-00-00+0200"]);
 
         assert_eq!(
             finished_names(&folders.finished),
@@ -227,10 +266,10 @@ mod tests {
 
     #[test]
     fn should_resume_unfinished_snapshot_newer_than_every_finished_one() {
-        let folders = classify_snapshot_folders(names(&[
+        let folders = classify(&[
             "2026-05-10T10-00-00+0200",
-            "2026-05-12T09-00-00+0200.partial",
-        ]));
+            "2026-05-12T09-00-00+0200.partial-{this}",
+        ]);
 
         assert_eq!(folders.resumable, Some(folder("2026-05-12T09-00-00+0200")));
         assert_eq!(folders.stale, Vec::new());
@@ -238,10 +277,10 @@ mod tests {
 
     #[test]
     fn should_treat_unfinished_snapshot_older_than_a_finished_one_as_stale() {
-        let folders = classify_snapshot_folders(names(&[
+        let folders = classify(&[
             "2026-05-12T09-00-00+0200",
-            "2026-05-12T08-00-00+0200.partial",
-        ]));
+            "2026-05-12T08-00-00+0200.partial-{this}",
+        ]);
 
         assert_eq!(folders.resumable, None);
         assert_eq!(
@@ -252,10 +291,10 @@ mod tests {
 
     #[test]
     fn should_resume_only_the_newest_of_several_unfinished_snapshots() {
-        let folders = classify_snapshot_folders(names(&[
-            "2026-05-12T09-00-00+0200.partial",
-            "2026-05-12T08-00-00+0200.partial",
-        ]));
+        let folders = classify(&[
+            "2026-05-12T09-00-00+0200.partial-{this}",
+            "2026-05-12T08-00-00+0200.partial-{this}",
+        ]);
 
         assert_eq!(folders.resumable, Some(folder("2026-05-12T09-00-00+0200")));
         assert_eq!(
@@ -266,15 +305,31 @@ mod tests {
 
     #[test]
     fn should_ignore_folders_that_are_not_snapshots() {
-        let folders =
-            classify_snapshot_folders(names(&["notes.txt", "photos.partial", ".lazymum-id"]));
+        let folders = classify(&["notes.txt", "photos.partial-{this}", ".lazymum-id"]);
 
         assert_eq!(folders, SnapshotFolders::default());
     }
 
     #[test]
+    fn should_leave_snapshots_other_computers_are_writing_alone() {
+        let folders = classify(&[
+            "2026-05-10T10-00-00+0200",
+            "2026-05-12T09-00-00+0200.partial-{other}",
+            "2026-05-09T09-00-00+0200.partial-{other}",
+            "2026-05-12T08-00-00+0200.partial",
+        ]);
+
+        assert_eq!(
+            finished_names(&folders.finished),
+            names(&["2026-05-10T10-00-00+0200"])
+        );
+        assert_eq!(folders.resumable, None);
+        assert_eq!(folders.stale, Vec::new());
+    }
+
+    #[test]
     fn should_keep_folder_names_as_found_on_disk() {
-        let folders = classify_snapshot_folders(names(&["2026-05-12T03-00-00-0500"]));
+        let folders = classify(&["2026-05-12T03-00-00-0500"]);
 
         assert_eq!(
             finished_names(&folders.finished),
@@ -284,11 +339,11 @@ mod tests {
 
     #[test]
     fn should_prune_the_oldest_folders_beyond_the_versions_to_keep() {
-        let folders = classify_snapshot_folders(names(&[
+        let folders = classify(&[
             "2026-05-10T10-00-00+0200",
             "2026-05-11T10-00-00+0200",
             "2026-05-12T10-00-00+0200",
-        ]))
+        ])
         .finished;
         let retention_policy = RetentionPolicy::new(NonZeroU8::new(2).unwrap());
 

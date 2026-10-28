@@ -8,6 +8,7 @@ use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
 use crate::ports::repository::Repository as _;
+use crate::testing::in_memory_computer::test_computer_id;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second, path};
 use crate::testing::places::{folder_destination_view, folder_place};
@@ -23,6 +24,7 @@ fn ports() -> Arc<InMemoryPorts> {
         .file_system
         .add_directory(&absolute_path("/home/anna"));
     ports.file_system.add_directory(&absolute_path("/mnt/nas"));
+    ports.computer_ids.set(test_computer_id());
     ports
 }
 
