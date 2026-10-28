@@ -1,0 +1,21 @@
+# Only the `lazymum` app is released. The other crates share its workspace version and are never published.
+[workspace]
+release = false
+git_only = true
+publish = false
+semver_check = false
+changelog_update = false
+git_tag_enable = false
+git_release_enable = false
+# Release only when a release PR is merged, not on every push to main.
+release_always = false
+
+[[package]]
+name = "lazymum"
+release = true
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["domain", "application", "api", "infrastructure", "ui"]
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = true
