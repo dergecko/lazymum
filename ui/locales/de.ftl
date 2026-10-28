@@ -153,6 +153,7 @@ sidebar-status-failed-explanation = Die Pläne zeigen, was schiefging.
 
 home-heading = Sicherungspläne
 home-explanation = Was gesichert wird, wann und wohin.
+home-set-up-from-backup = Aus einer Sicherung einrichten
 home-new-plan = +  Neuen Plan erstellen
 home-no-plans = Noch keine Sicherungspläne.
 home-unopened-folder = Der Dateimanager konnte { $folder } nicht öffnen.
@@ -172,6 +173,10 @@ plan-starting = Startet…
 plan-stop = Anhalten
 plan-stopping = Hält an…
 plan-start-over = Neu beginnen
+plan-sync = Abgleichen
+plan-sync-waiting = { $computer } hat { $moment } neuere Dateien gesichert
+plan-sync-first-question = { $computer } hat neuere Dateien gesichert. Erst hierher abgleichen, damit deine Sicherung sie nicht verdeckt? Änderungen auf diesem Computer bleiben als Version erhalten.
+plan-back-up-anyway = Trotzdem sichern
 plan-history = Verlauf
 plan-edit = Bearbeiten
 plan-edit-while-running = Eine laufende Sicherung kann nicht geändert werden. Erst anhalten oder abwarten, bis sie fertig ist.
@@ -312,3 +317,28 @@ settings-language = Sprache
 settings-language-system = Wie der Computer
 settings-language-english = English
 settings-language-german = Deutsch
+
+## Einen Plan aus einer Sicherung einrichten
+
+adoption-heading = Aus einer Sicherung einrichten
+adoption-explanation = Einen Plan verwenden, den ein anderer Computer sichert, damit beide Computer dieselben Dateien haben.
+adoption-where = Wo sind die Sicherungen?
+adoption-pick-folder = Ordner wählen
+adoption-looking = Sicherungen werden gesucht…
+adoption-none-found = Hier gibt es keine lazymum-Sicherungen.
+adoption-found = Gefundene Pläne
+adoption-unnamed-plan = Plan ohne Namen
+adoption-newest-backup = Gesichert von { $computer } { $moment }: { $folders }
+adoption-unknown-computer = einem anderen Computer
+adoption-no-backup-yet = Noch nicht gesichert
+adoption-set-up-here = Schon auf diesem Computer
+adoption-choose = Hier einrichten
+adoption-name = Name
+adoption-folders = Ordner auf diesem Computer
+adoption-folders-explanation = Wähle, wo jeder Ordner der Sicherung auf diesem Computer liegt. Beim Abgleichen bekommt er den Inhalt der Sicherung.
+adoption-folder-not-chosen = noch nicht gewählt
+adoption-choose-folder = Wählen
+adoption-versions = Aufzubewahrende Versionen
+adoption-set-up = Plan einrichten
+adoption-setting-up = Wird eingerichtet…
+adoption-after = Danach beim Plan auf Abgleichen drücken, um die Dateien hierher zu holen.

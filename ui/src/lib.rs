@@ -1,5 +1,6 @@
 //! egui user interface. Talks to the engine only through `api` messages.
 
+pub mod adoption;
 mod app;
 pub mod connection;
 pub mod history;

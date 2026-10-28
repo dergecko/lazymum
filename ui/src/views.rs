@@ -1,5 +1,6 @@
 //! The screens. They only read the view model and report what the user did.
 
+pub(crate) mod adoption;
 pub(crate) mod history;
 pub(crate) mod home;
 pub(crate) mod language;
@@ -68,6 +69,22 @@ pub(crate) enum UserAction {
     SetStartsWithComputer(bool),
     /// Chose a language, `None` to follow the computer.
     ChooseLanguage(Option<LanguageView>),
+    /// Asked to sync the plan from another computer's newest backup.
+    SyncPlan(BackupPlanId),
+    /// Chose to back up although another computer's newer backup waits.
+    BackUpAnyway(BackupPlanId),
+    /// Chose neither to sync nor to back up.
+    CancelSyncQuestion(BackupPlanId),
+    /// Opened the screen setting up a plan from a backup.
+    OpenAdoption,
+    /// Left that screen without setting anything up.
+    CloseAdoption,
+    /// Chose a plugged-in drive to look for plans on.
+    LookOnDrive(PathBuf),
+    /// Chose a found plan to set up.
+    ChoosePlanToAdopt(BackupPlanId),
+    /// Set the chosen plan up.
+    AdoptPlan,
 }
 
 /// Which wizard list a picked folder goes into.
@@ -81,4 +98,8 @@ pub(crate) enum FolderKind {
     NewPlace,
     /// The new folder of a folder place.
     MovePlace(BackupPlaceId),
+    /// A folder to look for plans in.
+    AdoptionPlace,
+    /// The folder here for a folder of the plan being set up, by its position.
+    AdoptionSource(usize),
 }

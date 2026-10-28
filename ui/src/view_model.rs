@@ -12,6 +12,7 @@ use api::views::{
     PreferencesView, ProgressView,
 };
 
+use crate::adoption::Adoption;
 use crate::connection::{Incoming, Outgoing, RequestId};
 use crate::history::{HISTORY_PAGE_SIZE, History};
 use crate::localization::Localization;
@@ -69,6 +70,8 @@ pub struct PlanCard {
     pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
+    /// The user pressed "Backup Now" while another computer's newer backup waits, and is asked to sync first.
+    pub is_asking_to_sync_first: bool,
 }
 
 /// How a plan is doing, shown as the colour of its tile.
@@ -168,6 +171,7 @@ impl PlanCard {
             latest_entries: Vec::new(),
             ready_drive: None,
             newest_snapshots: None,
+            is_asking_to_sync_first: false,
         }
     }
 }
@@ -203,6 +207,13 @@ enum Pending {
     EditPlan,
     DeletePlan,
     Preferences,
+    AdoptionDrives,
+    /// A drive picked to look on, made known to this computer first.
+    AdoptionDrive {
+        mount_path: PathBuf,
+    },
+    PlansOnPlace,
+    AdoptPlan,
     /// Changed preferences, shown at once and put back to `previous` if the engine refuses.
     SetPreferences {
         previous: PreferencesView,
@@ -227,6 +238,8 @@ pub struct ViewModel {
     pub history: Option<History>,
     /// The places screen, while it is open.
     pub places_screen: Option<PlacesScreen>,
+    /// The screen setting up a plan from a backup, while it is open.
+    pub adoption: Option<Adoption>,
     /// What the user chose for lazymum itself.
     pub preferences: PreferencesView,
     /// Whether the settings are shown.
@@ -285,7 +298,11 @@ impl ViewModel {
 
     /// The section shown right now.
     pub fn section(&self) -> Section {
-        if self.wizard.is_some() || self.editor.is_some() || self.history.is_some() {
+        if self.wizard.is_some()
+            || self.editor.is_some()
+            || self.history.is_some()
+            || self.adoption.is_some()
+        {
             Section::Plans
         } else if self.places_screen.is_some() {
             Section::BackupPlaces
@@ -302,6 +319,7 @@ impl ViewModel {
         self.close_editor();
         self.close_history();
         self.close_places_screen();
+        self.close_adoption();
         self.is_settings_open = false;
         match section {
             Section::Plans => Vec::new(),
@@ -334,6 +352,10 @@ impl ViewModel {
             return Vec::new();
         };
         match card.button() {
+            PlanButton::BackupNow | PlanButton::Resume if card.plan.waiting_sync.is_some() => {
+                card.is_asking_to_sync_first = true;
+                Vec::new()
+            }
             PlanButton::BackupNow | PlanButton::Resume => {
                 card.run_state = RunState::Starting;
                 vec![self.command(Command::RunPlanNow { plan_id }, Pending::RunPlan(plan_id))]
@@ -344,6 +366,130 @@ impl ViewModel {
             }
             PlanButton::Starting | PlanButton::Stopping => Vec::new(),
         }
+    }
+
+    /// Brings the newest backup another computer made onto the plan's folders.
+    pub fn sync_plan(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.card_mut(plan_id) else {
+            return Vec::new();
+        };
+        if card.run_state != RunState::Idle {
+            return Vec::new();
+        }
+        card.is_asking_to_sync_first = false;
+        card.run_state = RunState::Starting;
+        vec![self.command(Command::SyncPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+    }
+
+    /// Backs up although another computer's newer backup waits, as the user decided.
+    pub fn back_up_anyway(&mut self, plan_id: BackupPlanId) -> Vec<Outgoing> {
+        let Some(card) = self.card_mut(plan_id) else {
+            return Vec::new();
+        };
+        if card.run_state != RunState::Idle {
+            return Vec::new();
+        }
+        card.is_asking_to_sync_first = false;
+        card.run_state = RunState::Starting;
+        vec![self.command(Command::RunPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+    }
+
+    /// Neither syncs nor backs up after asking.
+    pub fn cancel_sync_question(&mut self, plan_id: BackupPlanId) {
+        if let Some(card) = self.card_mut(plan_id) {
+            card.is_asking_to_sync_first = false;
+        }
+    }
+
+    /// Opens the screen setting up a plan from a backup and asks which drives are plugged in.
+    pub fn open_adoption(&mut self) -> Vec<Outgoing> {
+        self.adoption = Some(Adoption::default());
+        vec![self.ask(Query::ListConnectedDrives, Pending::AdoptionDrives)]
+    }
+
+    /// Closes the screen without setting anything up.
+    pub fn close_adoption(&mut self) {
+        self.adoption = None;
+    }
+
+    /// Looks for plans below the picked folder.
+    pub fn look_in_folder(&mut self, folder: PathBuf) -> Vec<Outgoing> {
+        let Some(adoption) = self.adoption.as_mut() else {
+            return Vec::new();
+        };
+        adoption.look_in_folder(folder);
+        self.ask_plans_on_place()
+    }
+
+    /// Looks for plans on a plugged-in drive, making it known to this computer first if needed.
+    ///
+    /// A drive another computer marked keeps its id, so it becomes the same backup place here.
+    pub fn look_on_drive(&mut self, mount_path: PathBuf) -> Vec<Outgoing> {
+        let Some(adoption) = self.adoption.as_mut() else {
+            return Vec::new();
+        };
+        let Some(drive) = adoption
+            .drives
+            .iter()
+            .find(|drive| drive.mount_path == mount_path)
+            .cloned()
+        else {
+            return Vec::new();
+        };
+        if let Some(place) = drive.registered {
+            adoption.look_on_drive(place.id, mount_path);
+            return self.ask_plans_on_place();
+        }
+        adoption.is_waiting = true;
+        adoption.rejection = None;
+        vec![self.command(
+            Command::RegisterUsbDrive {
+                mount_path: mount_path.clone(),
+                label: drive.volume_label,
+            },
+            Pending::AdoptionDrive { mount_path },
+        )]
+    }
+
+    /// Picks a found plan to set up on this computer.
+    pub fn choose_plan_to_adopt(&mut self, plan_id: BackupPlanId) {
+        let Some(adoption) = self.adoption.as_mut() else {
+            return;
+        };
+        let found = adoption
+            .found
+            .iter()
+            .flatten()
+            .find(|plan| plan.plan_id == plan_id && !plan.is_set_up_here)
+            .cloned();
+        if let Some(found) = found {
+            adoption.choose(found);
+        }
+    }
+
+    /// Sets the chosen plan up, if every folder is chosen.
+    pub fn adopt_plan(&mut self) -> Vec<Outgoing> {
+        let Some(adoption) = self.adoption.as_mut() else {
+            return Vec::new();
+        };
+        let Some(sent) = adoption.adoption() else {
+            return Vec::new();
+        };
+        adoption.is_waiting = true;
+        adoption.rejection = None;
+        vec![self.command(Command::AdoptPlan { adoption: sent }, Pending::AdoptPlan)]
+    }
+
+    fn ask_plans_on_place(&mut self) -> Vec<Outgoing> {
+        let Some(folder) = self
+            .adoption
+            .as_ref()
+            .and_then(|adoption| adoption.place.as_ref())
+            .map(|place| place.folder().clone())
+        else {
+            return Vec::new();
+        };
+        vec![self.ask(Query::ListPlansOnPlace { folder }, Pending::PlansOnPlace)]
     }
 
     /// Opens an empty new-plan wizard and asks for the backup places it can back up to.
@@ -685,6 +831,18 @@ impl ViewModel {
                 }
                 Vec::new()
             }
+            (Some(Pending::AdoptionDrives), QueryResult::ConnectedDrives(drives)) => {
+                if let Some(adoption) = self.adoption.as_mut() {
+                    adoption.drives = drives;
+                }
+                Vec::new()
+            }
+            (Some(Pending::PlansOnPlace), QueryResult::PlansOnPlace(plans)) => {
+                if let Some(adoption) = self.adoption.as_mut() {
+                    adoption.found = Some(plans);
+                }
+                Vec::new()
+            }
             (Some(Pending::ConnectedDrives), QueryResult::ConnectedDrives(drives)) => {
                 if let Some(screen) = self.places_screen.as_mut() {
                     screen.show(drives);
@@ -733,6 +891,26 @@ impl ViewModel {
                 }
             }
             (Some(Pending::CreatePlan), Ok(_)) => self.wizard = None,
+            (Some(Pending::AdoptPlan), Ok(_)) => self.adoption = None,
+            (
+                Some(Pending::AdoptionDrive { mount_path }),
+                Ok(CommandAccepted::UsbDriveRegistered(place_id)),
+            ) => {
+                if let Some(adoption) = self.adoption.as_mut() {
+                    adoption.is_waiting = false;
+                    adoption.look_on_drive(place_id, mount_path);
+                }
+                return self.ask_plans_on_place();
+            }
+            (Some(Pending::AdoptPlan | Pending::AdoptionDrive { .. }), Err(rejected)) => {
+                match self.adoption.as_mut() {
+                    Some(adoption) => {
+                        adoption.is_waiting = false;
+                        adoption.rejection = Some(rejected.reason);
+                    }
+                    None => self.rejection = Some(rejected.reason),
+                }
+            }
             (Some(Pending::EditPlan | Pending::DeletePlan), Ok(_)) => self.editor = None,
             (Some(Pending::EditPlan | Pending::DeletePlan), Err(rejected)) => {
                 match self.editor.as_mut().and_then(|editor| {
@@ -866,7 +1044,7 @@ impl ViewModel {
                     history.add_finished_run(entry);
                 }
             }
-            // The window can't start a sync yet, so it never waits for this.
+            // The Sync button only shows while a sync waits, so there is nothing to tell.
             Event::AlreadyInSync { .. } => {}
         }
         Vec::new()

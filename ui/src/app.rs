@@ -96,6 +96,13 @@ impl LazymumApp {
                 Vec::new()
             }
             FolderKind::MovePlace(id) => self.view_model.move_folder_place(id, folder),
+            FolderKind::AdoptionPlace => self.view_model.look_in_folder(folder),
+            FolderKind::AdoptionSource(index) => {
+                if let Some(adoption) = self.view_model.adoption.as_mut() {
+                    adoption.choose_folder(index, folder);
+                }
+                Vec::new()
+            }
         };
         self.connection.send(outgoing);
     }
@@ -154,6 +161,23 @@ impl LazymumApp {
                 self.open_folder_dialog(kind, context);
                 Vec::new()
             }
+            UserAction::SyncPlan(plan_id) => self.view_model.sync_plan(plan_id),
+            UserAction::BackUpAnyway(plan_id) => self.view_model.back_up_anyway(plan_id),
+            UserAction::CancelSyncQuestion(plan_id) => {
+                self.view_model.cancel_sync_question(plan_id);
+                Vec::new()
+            }
+            UserAction::OpenAdoption => self.view_model.open_adoption(),
+            UserAction::CloseAdoption => {
+                self.view_model.close_adoption();
+                Vec::new()
+            }
+            UserAction::LookOnDrive(mount_path) => self.view_model.look_on_drive(mount_path),
+            UserAction::ChoosePlanToAdopt(plan_id) => {
+                self.view_model.choose_plan_to_adopt(plan_id);
+                Vec::new()
+            }
+            UserAction::AdoptPlan => self.view_model.adopt_plan(),
         };
         self.connection.send(outgoing);
     }
@@ -228,6 +252,10 @@ fn show_page(ui: &mut egui::Ui, view_model: &mut ViewModel) -> Vec<UserAction> {
                 Timestamp::now(),
                 localization,
             )
+        })
+    } else if let Some(adoption) = view_model.adoption.as_mut() {
+        page(ui, WIZARD_WIDTH, |ui| {
+            views::adoption::show(ui, adoption, Timestamp::now(), localization)
         })
     } else if let Some(screen) = view_model.places_screen.as_mut() {
         page(ui, PAGE_WIDTH, |ui| {

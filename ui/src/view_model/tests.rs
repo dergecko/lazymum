@@ -1,7 +1,10 @@
 use api::ids::ExecutionRecordId;
+use std::path::Path;
+
 use api::views::{
-    BackupPlaceOverviewView, ConnectedDriveView, DestinationView, LanguageView, OutcomeView,
-    PlaceKindView, PlanSettingsView, PreferencesView, TriggerView, UsbTriggerModeView,
+    BackupOnPlaceView, BackupPlaceOverviewView, ConnectedDriveView, DestinationView, LanguageView,
+    OutcomeView, PlaceKindView, PlanOnPlaceView, PlanSettingsView, PreferencesView, TriggerView,
+    UsbTriggerModeView, WaitingSyncView,
 };
 use test_case::test_case;
 use uuid::Uuid;
@@ -1684,4 +1687,214 @@ fn should_replace_only_the_entry_of_the_destination_that_finished() {
         ]
     );
     assert_eq!(view_model.plans()[0].status(), PlanStatus::BackedUp);
+}
+
+fn plan_with_waiting_sync() -> PlanView {
+    PlanView {
+        waiting_sync: Some(WaitingSyncView {
+            computer_name: "desktop".to_string(),
+            backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+        }),
+        ..plan(1, "Photos")
+    }
+}
+
+#[test]
+fn should_ask_to_sync_first_when_backing_up_while_another_computers_backup_waits() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+
+    let outgoing = view_model.press_plan_button(plan_id(1));
+
+    assert!(outgoing.is_empty());
+    assert!(view_model.plans()[0].is_asking_to_sync_first);
+    assert_eq!(view_model.plans()[0].run_state, RunState::Idle);
+}
+
+#[test]
+fn should_sync_when_asked_and_show_it_as_starting() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+    view_model.press_plan_button(plan_id(1));
+
+    let outgoing = view_model.sync_plan(plan_id(1));
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::SyncPlanNow { plan_id: synced }, .. }] if *synced == plan_id(1)
+    ));
+    assert!(!view_model.plans()[0].is_asking_to_sync_first);
+    assert_eq!(view_model.plans()[0].run_state, RunState::Starting);
+}
+
+#[test]
+fn should_back_up_anyway_when_the_user_says_so() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+    view_model.press_plan_button(plan_id(1));
+
+    let outgoing = view_model.back_up_anyway(plan_id(1));
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command {
+            command: Command::RunPlanNow { .. },
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn should_neither_sync_nor_back_up_when_the_question_is_cancelled() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+    view_model.press_plan_button(plan_id(1));
+
+    view_model.cancel_sync_question(plan_id(1));
+
+    assert!(!view_model.plans()[0].is_asking_to_sync_first);
+}
+
+fn plan_on_nas() -> PlanOnPlaceView {
+    PlanOnPlaceView {
+        plan_id: plan_id(77),
+        plan_name: Some("Photos".to_string()),
+        versions_to_keep: Some(3),
+        newest_backup: Some(BackupOnPlaceView {
+            backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+            computer_name: Some("desktop".to_string()),
+            source_names: vec!["photos".to_string()],
+        }),
+        is_set_up_here: false,
+    }
+}
+
+fn plugged_in_stick(registered: Option<BackupPlaceView>) -> ConnectedDriveView {
+    ConnectedDriveView {
+        mount_path: PathBuf::from("/media/anna/STICK"),
+        volume_label: "STICK".to_string(),
+        registered,
+        capabilities: None,
+    }
+}
+
+/// A view model with the adoption screen open and the stick plugged in.
+fn adopting(registered: Option<BackupPlaceView>) -> ViewModel {
+    let mut view_model = showing(Vec::new());
+    let outgoing = view_model.open_adoption();
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &Query::ListConnectedDrives),
+        result: QueryResult::ConnectedDrives(vec![plugged_in_stick(registered)]),
+    });
+    view_model
+}
+
+#[test]
+fn should_look_for_plans_in_a_picked_folder_and_show_them() {
+    let mut view_model = adopting(None);
+
+    let outgoing = view_model.look_in_folder(PathBuf::from("/mnt/nas"));
+    let query = Query::ListPlansOnPlace {
+        folder: PathBuf::from("/mnt/nas"),
+    };
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(&outgoing, &query),
+        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+    });
+
+    assert_eq!(queries(&outgoing), vec![query]);
+    assert_eq!(
+        view_model.adoption.as_ref().unwrap().found,
+        Some(vec![plan_on_nas()])
+    );
+    assert_eq!(view_model.section(), Section::Plans);
+}
+
+#[test]
+fn should_make_a_drive_known_before_looking_on_it() {
+    let mut view_model = adopting(None);
+
+    let outgoing = view_model.look_on_drive(PathBuf::from("/media/anna/STICK"));
+    let follow_ups = view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::UsbDriveRegistered(device_id(7))),
+    });
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::RegisterUsbDrive { label, .. }, .. }] if label == "STICK"
+    ));
+    assert_eq!(
+        queries(&follow_ups),
+        vec![Query::ListPlansOnPlace {
+            folder: PathBuf::from("/media/anna/STICK")
+        }]
+    );
+}
+
+#[test]
+fn should_look_on_a_known_drive_at_once() {
+    let mut view_model = adopting(Some(blue_stick()));
+
+    let outgoing = view_model.look_on_drive(PathBuf::from("/media/anna/STICK"));
+
+    assert_eq!(
+        queries(&outgoing),
+        vec![Query::ListPlansOnPlace {
+            folder: PathBuf::from("/media/anna/STICK")
+        }]
+    );
+}
+
+#[test]
+fn should_set_up_the_chosen_plan_and_close_once_done() {
+    let mut view_model = adopting(None);
+    let outgoing = view_model.look_in_folder(PathBuf::from("/mnt/nas"));
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+    });
+    view_model.choose_plan_to_adopt(plan_id(77));
+    view_model
+        .adoption
+        .as_mut()
+        .unwrap()
+        .choose_folder(0, PathBuf::from("/home/bob/Pictures"));
+
+    let outgoing = view_model.adopt_plan();
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Ok(CommandAccepted::PlanCreated(plan_id(77))),
+    });
+
+    assert!(matches!(
+        outgoing.as_slice(),
+        [Outgoing::Command { command: Command::AdoptPlan { adoption }, .. }]
+            if adoption.plan_id == plan_id(77) && adoption.sources[0].folder == Path::new("/home/bob/Pictures")
+    ));
+    assert!(view_model.adoption.is_none());
+}
+
+#[test]
+fn should_show_why_setting_up_was_refused() {
+    let mut view_model = adopting(None);
+    let outgoing = view_model.look_in_folder(PathBuf::from("/mnt/nas"));
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: single_request(&outgoing),
+        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+    });
+    view_model.choose_plan_to_adopt(plan_id(77));
+    view_model
+        .adoption
+        .as_mut()
+        .unwrap()
+        .choose_folder(0, PathBuf::from("/home/bob/Pictures"));
+
+    let outgoing = view_model.adopt_plan();
+    view_model.receive(Incoming::CommandAnswered {
+        request_id: single_request(&outgoing),
+        result: Err(CommandRejected {
+            reason: RejectionReason::PlanAlreadySetUp,
+        }),
+    });
+
+    let adoption = view_model.adoption.as_ref().unwrap();
+    assert_eq!(adoption.rejection, Some(RejectionReason::PlanAlreadySetUp));
+    assert!(!adoption.is_waiting);
 }

@@ -153,6 +153,7 @@ sidebar-status-failed-explanation = The plans show what went wrong.
 
 home-heading = Your backup plans
 home-explanation = What gets backed up, when, and where it goes.
+home-set-up-from-backup = Set up from a backup
 home-new-plan = +  Create new plan
 home-no-plans = No backup plans yet.
 home-unopened-folder = The file manager could not open { $folder }.
@@ -175,6 +176,10 @@ plan-starting = Starting…
 plan-stop = Stop
 plan-stopping = Stopping…
 plan-start-over = Start over
+plan-sync = Sync
+plan-sync-waiting = { $computer } backed up newer files { $moment }
+plan-sync-first-question = { $computer } backed up newer files. Sync them here first, so your backup doesn't hide them? Changes made here are kept as a version.
+plan-back-up-anyway = Back up anyway
 plan-history = History
 plan-edit = Edit
 plan-edit-while-running = A running backup can't be changed. Stop it or wait until it's finished.
@@ -315,3 +320,28 @@ settings-language = Language
 settings-language-system = Same as the computer
 settings-language-english = English
 settings-language-german = Deutsch
+
+## Setting up a plan from a backup
+
+adoption-heading = Set up from a backup
+adoption-explanation = Use a plan another computer backs up, so both computers share the same files.
+adoption-where = Where are the backups?
+adoption-pick-folder = Choose folder
+adoption-looking = Looking for backups…
+adoption-none-found = There are no lazymum backups here.
+adoption-found = Plans found
+adoption-unnamed-plan = Plan without a name
+adoption-newest-backup = Backed up by { $computer } { $moment }: { $folders }
+adoption-unknown-computer = another computer
+adoption-no-backup-yet = Not backed up yet
+adoption-set-up-here = Already on this computer
+adoption-choose = Set up here
+adoption-name = Name
+adoption-folders = Folders on this computer
+adoption-folders-explanation = Choose where each folder of the backup is on this computer. Syncing makes it hold what the backup holds.
+adoption-folder-not-chosen = not chosen yet
+adoption-choose-folder = Choose
+adoption-versions = Versions to keep
+adoption-set-up = Set up plan
+adoption-setting-up = Setting up…
+adoption-after = Then press Sync on the plan to bring the files here.
