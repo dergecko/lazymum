@@ -34,6 +34,7 @@ impl ToView for RunTrigger {
             RunTrigger::Manual => TriggerView::Manual,
             RunTrigger::Schedule => TriggerView::Schedule,
             RunTrigger::UsbDrive => TriggerView::UsbDrive,
+            RunTrigger::Sync => TriggerView::Sync,
         }
     }
 }

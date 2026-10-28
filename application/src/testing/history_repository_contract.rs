@@ -7,6 +7,7 @@ use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
+use domain::snapshot::snapshot_id::SnapshotId;
 use uuid::Uuid;
 
 use crate::ports::history_repository::{HistoryRepository, Page};
@@ -23,6 +24,24 @@ pub async fn check_history_repository_contract<R: HistoryRepository>(
     should_find_latest_record_of_a_destination(&create_repository().await).await;
     should_find_no_latest_record_for_destination_without_runs(&create_repository().await).await;
     should_keep_a_started_over_record_started_over(&create_repository().await).await;
+    should_keep_the_snapshot_a_sync_brought(&create_repository().await).await;
+}
+
+async fn should_keep_the_snapshot_a_sync_brought<R: HistoryRepository>(repository: &R) {
+    let mut synced = ExecutionRecord::start_sync(
+        ExecutionRecordId::from_uuid(Uuid::from_u128(1)),
+        plan(1),
+        destination("/mnt/nas"),
+        at_second(10),
+        SnapshotId::new(at_second(5)),
+    );
+    synced
+        .finish(RunOutcome::Success, RunStatistics::default(), at_second(20))
+        .unwrap();
+
+    repository.save(&synced).await.unwrap();
+
+    assert_eq!(repository.find(synced.id()).await.unwrap(), Some(synced));
 }
 
 async fn should_keep_a_started_over_record_started_over<R: HistoryRepository>(repository: &R) {

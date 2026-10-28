@@ -280,4 +280,5 @@ mod resume;
 mod snapshots;
 mod start_over;
 mod stop;
+mod sync;
 mod usb_drives;

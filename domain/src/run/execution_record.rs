@@ -9,6 +9,7 @@ use crate::configuration::destinations::Destination;
 use crate::ids::{BackupPlanId, ExecutionRecordId};
 use crate::relative_path::RelativePath;
 use crate::snapshot::change_plan::{CannotStoreReason, ChangeCounts};
+use crate::snapshot::snapshot_id::SnapshotId;
 use crate::snapshot::space_requirement::InsufficientSpace;
 
 /// What started a run.
@@ -20,6 +21,8 @@ pub enum RunTrigger {
     Schedule,
     /// A registered USB drive was plugged in.
     UsbDrive,
+    /// The user brought another computer's newest backup onto this one.
+    Sync,
 }
 
 /// What went wrong with a single file. The user interface turns it into text.
@@ -148,6 +151,7 @@ pub struct ExecutionRecord {
     trigger: RunTrigger,
     started_at: Timestamp,
     resumed_from: Option<ExecutionRecordId>,
+    synced_snapshot: Option<SnapshotId>,
     completion: Option<Completion>,
 }
 
@@ -177,7 +181,22 @@ impl ExecutionRecord {
             trigger,
             started_at,
             resumed_from,
+            synced_snapshot: None,
             completion: None,
+        }
+    }
+
+    /// Records the start of a sync bringing the snapshot `synced_snapshot` of another computer onto this one.
+    pub fn start_sync(
+        id: ExecutionRecordId,
+        plan_id: BackupPlanId,
+        destination: Destination,
+        started_at: Timestamp,
+        synced_snapshot: SnapshotId,
+    ) -> Self {
+        Self {
+            synced_snapshot: Some(synced_snapshot),
+            ..Self::start(id, plan_id, destination, RunTrigger::Sync, started_at, None)
         }
     }
 
@@ -196,6 +215,7 @@ impl ExecutionRecord {
             trigger,
             started_at: skipped_at,
             resumed_from: None,
+            synced_snapshot: None,
             completion: Some(Completion {
                 finished_at: skipped_at,
                 outcome: RunOutcome::Skipped(reason),
@@ -208,10 +228,11 @@ impl ExecutionRecord {
     /// Whether the plan's schedule counts from this run.
     ///
     /// Any completed backup counts, so a manual one restarts an interval. Any scheduled attempt counts,
-    /// so a failing destination is retried at the next slot instead of right away.
+    /// so a failing destination is retried at the next slot instead of right away. A sync is no backup.
     pub fn counts_for_schedule(&self) -> bool {
         self.trigger == RunTrigger::Schedule
-            || self.outcome().is_some_and(RunOutcome::completes_snapshot)
+            || (self.trigger != RunTrigger::Sync
+                && self.outcome().is_some_and(RunOutcome::completes_snapshot))
     }
 
     /// Records how the run ended.
@@ -288,6 +309,11 @@ impl ExecutionRecord {
     /// The earlier attempt whose unfinished snapshot this run continues, if any.
     pub fn resumed_from(&self) -> Option<ExecutionRecordId> {
         self.resumed_from
+    }
+
+    /// The other computer's snapshot a sync brought onto this one. `None` for backups.
+    pub fn synced_snapshot(&self) -> Option<SnapshotId> {
+        self.synced_snapshot
     }
 
     /// When the run ended. `None` while it is running.
@@ -482,6 +508,7 @@ mod tests {
 
     #[test_case(RunTrigger::Manual, RunOutcome::Success, true ; "a manual backup that succeeded")]
     #[test_case(RunTrigger::UsbDrive, RunOutcome::PartialFailure { failed_files: vec![failed_file("mail.pst")] }, true ; "a backup with some files missing")]
+    #[test_case(RunTrigger::Sync, RunOutcome::Success, false ; "a successful sync")]
     #[test_case(RunTrigger::Schedule, RunOutcome::Failed(FailureReason::DestinationUnreachable), true ; "a scheduled attempt that failed")]
     #[test_case(RunTrigger::Schedule, RunOutcome::Stopped, true ; "a scheduled attempt that was stopped")]
     #[test_case(RunTrigger::Manual, RunOutcome::Failed(FailureReason::DestinationUnreachable), false ; "a manual attempt that failed")]
@@ -508,6 +535,23 @@ mod tests {
         );
 
         assert!(skipped.counts_for_schedule());
+    }
+
+    #[test]
+    fn should_remember_the_snapshot_a_sync_brought() {
+        let snapshot = SnapshotId::new(at_second(5));
+
+        let record = ExecutionRecord::start_sync(
+            ExecutionRecordId::from_uuid(Uuid::nil()),
+            BackupPlanId::from_uuid(Uuid::nil()),
+            destination(1, None),
+            at_second(10),
+            snapshot,
+        );
+
+        assert_eq!(record.trigger(), RunTrigger::Sync);
+        assert_eq!(record.synced_snapshot(), Some(snapshot));
+        assert_eq!(running_record().synced_snapshot(), None);
     }
 
     #[test]

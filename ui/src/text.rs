@@ -228,6 +228,7 @@ impl Describe for TriggerView {
             Self::Manual => "trigger-manual",
             Self::Schedule => "trigger-schedule",
             Self::UsbDrive => "trigger-usb-drive",
+            Self::Sync => "trigger-sync",
         })
     }
 }

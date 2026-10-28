@@ -35,10 +35,10 @@ pub(super) struct DestinationLayout {
 }
 
 /// What the backups folder of a destination holds, as far as one plan is concerned.
-struct PlanFolderSearch {
+pub(super) struct PlanFolderSearch {
     backups_folder: AbsolutePath,
     /// The folder whose marker names the plan.
-    own_folder: Option<AbsolutePath>,
+    pub(super) own_folder: Option<AbsolutePath>,
     /// Names of every other entry, which the plan's folder must not use.
     taken_names: Vec<String>,
 }
@@ -202,7 +202,10 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The finished snapshots in a plan folder, oldest first.
-    async fn finished_snapshots_in(&self, plan_folder: &AbsolutePath) -> Vec<SnapshotFolder> {
+    pub(super) async fn finished_snapshots_in(
+        &self,
+        plan_folder: &AbsolutePath,
+    ) -> Vec<SnapshotFolder> {
         finished_snapshot_folders(self.names_in(plan_folder).await)
     }
 
@@ -261,7 +264,7 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// Looks through the backups folder for the folder whose marker names the plan.
-    async fn find_plan_folder(
+    pub(super) async fn find_plan_folder(
         &self,
         root: &AbsolutePath,
         plan_id: BackupPlanId,

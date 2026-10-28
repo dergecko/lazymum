@@ -161,6 +161,8 @@ pub enum TriggerView {
     Schedule,
     /// A registered USB drive was plugged in.
     UsbDrive,
+    /// The user brought another computer's newest backup onto this one.
+    Sync,
 }
 
 /// A file that could not be backed up.

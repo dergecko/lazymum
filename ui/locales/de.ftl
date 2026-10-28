@@ -72,6 +72,7 @@ entity-plan = Der Sicherungsplan
 trigger-manual = Von Hand
 trigger-schedule = Zeitplan
 trigger-usb-drive = USB-Laufwerk
+trigger-sync = Abgleich von einem anderen Computer
 destination-in-place = { $place }, Ordner { $subfolder }
 destination-unknown-place = ein entfernter Sicherungsort
 statistics-no-changes = keine Änderungen

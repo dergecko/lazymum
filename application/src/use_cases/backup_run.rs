@@ -4,6 +4,7 @@ mod destination;
 mod execution;
 mod preparation;
 mod source_scan;
+mod sync;
 
 use std::sync::Arc;
 
@@ -29,6 +30,7 @@ use crate::use_cases::this_computer::ThisComputer;
 use crate::use_cases::{EntityKind, LookupError, find_existing};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
+pub use sync::SyncOutcome;
 
 /// Something that happened during a run, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]

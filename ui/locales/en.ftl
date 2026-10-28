@@ -72,6 +72,7 @@ entity-plan = backup plan
 trigger-manual = Manual
 trigger-schedule = Schedule
 trigger-usb-drive = USB drive
+trigger-sync = Sync from another computer
 destination-in-place = { $place }, folder { $subfolder }
 destination-unknown-place = a removed backup place
 statistics-no-changes = no changes
