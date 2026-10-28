@@ -16,6 +16,9 @@ serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
 
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true
+
 [dev-dependencies]
 domain.workspace = true
 dunce.workspace = true

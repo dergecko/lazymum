@@ -1,4 +1,6 @@
 //! Starts lazymum: the database, the engine and the window.
+// Release builds open no console window next to the GUI on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -55,5 +57,12 @@ fn main() -> ExitCode {
 
 fn fail(message: &str) -> ExitCode {
     eprintln!("lazymum {message}");
+    // Without a console on Windows, stderr goes nowhere.
+    #[cfg(windows)]
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("lazymum")
+        .set_description(format!("lazymum {message}"))
+        .show();
     ExitCode::FAILURE
 }
