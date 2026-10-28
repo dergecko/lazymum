@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0](https://github.com/dergecko/lazymum/releases/tag/v0.1.0) - 2026-10-28
+
+### Added
+
+- manage backup places on their own screen
+- let the operating system start lazymum at login through a port
+- switch the window's language with a flag, from the command line or by the system
+- store the user's preferences
+- choose per plan what a plugged-in drive does
+- list mounted volumes and reach registered drives through the ports
+- *(application)* name plan folders after the plan and find them by their marker
+- choose the database from the command line, the environment or the local data folder
+- *(ui)* show plans with their state and main button, wired to the engine
+
+### Fixed
+
+- *(infrastructure)* find the drive of Windows paths in their extended form
+
+### Other
+
+- name the module connecting the window to the engine after what it does
+- *(application)* call a run in the background a background run
+- *(lazymum)* depend on the domain only in tests
+- name environment settings LAZYMUM__* and report a typed settings error
+- run the whole app on real files and a real database
+- rename app crate to lazymum
