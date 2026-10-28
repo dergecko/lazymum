@@ -165,7 +165,7 @@ fn show_card(
                 if let Some(waiting) = &card.plan.waiting_sync {
                     theme::chip(
                         ui,
-                        "⇅",
+                        "🔃",
                         &localization.text_with(
                             "plan-sync-waiting",
                             &[
@@ -268,7 +268,7 @@ fn sync_first_question(
         .as_ref()
         .map(|waiting| waiting.computer_name.clone())
         .unwrap_or_default();
-    theme::notice(ui, "⇅", theme::WARNING, theme::WARNING_TINT, |ui| {
+    theme::notice(ui, "🔃", theme::WARNING, theme::WARNING_TINT, |ui| {
         ui.label(
             localization.text_with("plan-sync-first-question", &[("computer", computer.into())]),
         );
@@ -331,7 +331,7 @@ fn main_button(
         && card.run_state == RunState::Idle
         && ui
             .add(theme::accent_button(format!(
-                "⇅  {}",
+                "🔃  {}",
                 localization.text("plan-sync")
             )))
             .clicked()
