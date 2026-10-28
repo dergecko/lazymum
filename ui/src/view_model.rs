@@ -9,7 +9,7 @@ use api::messages::{
 };
 use api::views::{
     BackupPlaceView, HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView,
-    PreferencesView, ProgressView,
+    PreferencesView, ProgressView, TriggerView,
 };
 
 use crate::adoption::Adoption;
@@ -72,6 +72,8 @@ pub struct PlanCard {
     pub newest_snapshots: Option<Vec<NewestSnapshotView>>,
     /// The user pressed "Backup Now" while another computer's newer backup waits, and is asked to sync first.
     pub is_asking_to_sync_first: bool,
+    /// Files the last sync replaced that had changed on both computers, until the user dismisses them.
+    pub replaced_by_sync: Vec<String>,
 }
 
 /// How a plan is doing, shown as the colour of its tile.
@@ -172,6 +174,7 @@ impl PlanCard {
             ready_drive: None,
             newest_snapshots: None,
             is_asking_to_sync_first: false,
+            replaced_by_sync: Vec::new(),
         }
     }
 }
@@ -342,7 +345,7 @@ impl ViewModel {
                 let pending = self.pending.remove(&request_id);
                 self.answer_command(pending, result)
             }
-            Incoming::Event(event) => self.apply(event),
+            Incoming::Event(event) => self.apply(*event),
         }
     }
 
@@ -381,8 +384,16 @@ impl ViewModel {
             return Vec::new();
         }
         card.is_asking_to_sync_first = false;
+        card.replaced_by_sync = Vec::new();
         card.run_state = RunState::Starting;
         vec![self.command(Command::SyncPlanNow { plan_id }, Pending::RunPlan(plan_id))]
+    }
+
+    /// Closes the message about the files the last sync replaced.
+    pub fn dismiss_replaced_files(&mut self, plan_id: BackupPlanId) {
+        if let Some(card) = self.card_mut(plan_id) {
+            card.replaced_by_sync = Vec::new();
+        }
     }
 
     /// Backs up although another computer's newer backup waits, as the user decided.
@@ -1014,6 +1025,10 @@ impl ViewModel {
                     history.add_finished_run(entry.clone());
                 }
                 if let Some(card) = self.card_mut(plan_id) {
+                    if entry.trigger == TriggerView::Sync && !entry.replaced_local_files.is_empty()
+                    {
+                        card.replaced_by_sync = entry.replaced_local_files.clone();
+                    }
                     match card
                         .latest_entries
                         .iter_mut()

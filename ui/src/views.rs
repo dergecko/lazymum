@@ -75,6 +75,8 @@ pub(crate) enum UserAction {
     BackUpAnyway(BackupPlanId),
     /// Chose neither to sync nor to back up.
     CancelSyncQuestion(BackupPlanId),
+    /// Closed the message about the files a sync replaced.
+    DismissReplacedFiles(BackupPlanId),
     /// Opened the screen setting up a plan from a backup.
     OpenAdoption,
     /// Left that screen without setting anything up.

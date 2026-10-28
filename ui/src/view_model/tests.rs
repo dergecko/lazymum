@@ -58,6 +58,7 @@ fn entry(
         statistics: None,
         leaves_resumable_snapshot,
         is_unfinished_snapshot_discarded: false,
+        replaced_local_files: Vec::new(),
     }
 }
 
@@ -127,7 +128,7 @@ fn button(view_model: &ViewModel, number: u128) -> PlanButton {
 }
 
 fn event(view_model: &mut ViewModel, event: Event) {
-    view_model.receive(Incoming::Event(event));
+    view_model.receive(Incoming::Event(Box::new(event)));
 }
 
 #[test]
@@ -402,7 +403,7 @@ fn should_offer_backup_now_after_starting_over() {
 fn should_reload_the_plans_and_places_when_the_configuration_changes() {
     let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
 
-    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+    let outgoing = view_model.receive(Incoming::Event(Box::new(Event::ConfigurationChanged)));
 
     assert_eq!(
         queries(&outgoing),
@@ -414,9 +415,9 @@ fn should_reload_the_plans_and_places_when_the_configuration_changes() {
 fn should_reload_the_plans_after_a_run_for_their_next_scheduled_time() {
     let mut view_model = showing(vec![(plan(1, "Daily"), None)]);
 
-    let outgoing = view_model.receive(Incoming::Event(Event::RunFinished {
+    let outgoing = view_model.receive(Incoming::Event(Box::new(Event::RunFinished {
         plan_id: plan_id(1),
-    }));
+    })));
 
     assert_eq!(queries(&outgoing), vec![Query::ListPlans]);
 }
@@ -432,7 +433,7 @@ fn should_keep_a_running_plan_running_when_the_plans_are_reloaded() {
             is_resumed: false,
         },
     );
-    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+    let outgoing = view_model.receive(Incoming::Event(Box::new(Event::ConfigurationChanged)));
 
     view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &Query::ListPlans),
@@ -1081,7 +1082,7 @@ fn should_show_why_a_change_of_a_place_was_refused() {
 fn should_reload_the_places_while_the_places_screen_is_open() {
     let mut view_model = showing_drives(Vec::new());
 
-    let outgoing = view_model.receive(Incoming::Event(Event::ConfigurationChanged));
+    let outgoing = view_model.receive(Incoming::Event(Box::new(Event::ConfigurationChanged)));
 
     assert!(queries(&outgoing).contains(&Query::GetBackupPlacesOverview));
 }
@@ -1178,7 +1179,7 @@ fn should_show_why_a_drive_was_not_registered() {
 fn should_reload_the_connected_drives_while_the_drives_screen_is_open(change: Event) {
     let mut view_model = showing_drives(vec![stick(None)]);
 
-    let outgoing = view_model.receive(Incoming::Event(change));
+    let outgoing = view_model.receive(Incoming::Event(Box::new(change)));
 
     assert!(queries(&outgoing).contains(&Query::ListConnectedDrives));
 }
@@ -1187,7 +1188,7 @@ fn should_reload_the_connected_drives_while_the_drives_screen_is_open(change: Ev
 fn should_not_ask_for_drives_while_the_drives_screen_is_closed() {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
 
-    let outgoing = view_model.receive(Incoming::Event(Event::DrivesChanged));
+    let outgoing = view_model.receive(Incoming::Event(Box::new(Event::DrivesChanged)));
 
     assert!(outgoing.is_empty());
 }
@@ -1775,6 +1776,45 @@ fn should_back_up_anyway_when_the_user_says_so() {
             ..
         }]
     ));
+}
+
+/// A sync of plan 1 that replaced `notes.txt`, changed on both computers.
+fn sync_replacing_notes() -> Event {
+    Event::DestinationFinished {
+        plan_id: plan_id(1),
+        entry: HistoryEntryView {
+            trigger: TriggerView::Sync,
+            replaced_local_files: vec!["anna/notes.txt".to_string()],
+            ..entry(1, OutcomeView::Success, false)
+        },
+    }
+}
+
+#[test]
+fn should_keep_telling_which_files_a_sync_replaced_after_the_backup_that_follows() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+    view_model.sync_plan(plan_id(1));
+
+    event(&mut view_model, sync_replacing_notes());
+    event(
+        &mut view_model,
+        Event::DestinationFinished {
+            plan_id: plan_id(1),
+            entry: entry(1, OutcomeView::Success, false),
+        },
+    );
+
+    assert_eq!(view_model.plans()[0].replaced_by_sync, ["anna/notes.txt"]);
+}
+
+#[test]
+fn should_stop_telling_which_files_a_sync_replaced_once_dismissed() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+    event(&mut view_model, sync_replacing_notes());
+
+    view_model.dismiss_replaced_files(plan_id(1));
+
+    assert!(view_model.plans()[0].replaced_by_sync.is_empty());
 }
 
 #[test]

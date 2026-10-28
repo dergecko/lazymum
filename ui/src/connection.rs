@@ -47,7 +47,7 @@ pub enum Incoming {
         result: QueryResult,
     },
     /// Something happened in the engine.
-    Event(Event),
+    Event(Box<Event>),
 }
 
 /// Both directions of the connection, as the user interface uses them.

@@ -18,7 +18,11 @@ pub fn connect(engine: EngineHandle, runtime: &Handle, repainter: Repainter) -> 
     runtime.spawn(async move {
         loop {
             match events.recv().await {
-                Ok(event) => deliver(&event_sender, &event_repainter, Incoming::Event(event)),
+                Ok(event) => deliver(
+                    &event_sender,
+                    &event_repainter,
+                    Incoming::Event(Box::new(event)),
+                ),
                 // A slow window misses some progress updates, the next ones catch up.
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => break,

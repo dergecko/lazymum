@@ -18,6 +18,9 @@ use crate::theme;
 use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
 
+/// Files listed in the message about what a sync replaced, the rest are counted.
+const REPLACED_FILES_SHOWN: usize = 5;
+
 /// The colour of one place's result: green backed up, red failed, amber in between, blue running.
 fn entry_color(entry: &HistoryEntryView) -> Color32 {
     match &entry.outcome {
@@ -205,6 +208,10 @@ fn show_card(
         ui.add_space(6.0);
         sync_first_question(ui, card, actions, localization);
     }
+    if !card.replaced_by_sync.is_empty() {
+        ui.add_space(6.0);
+        replaced_files_notice(ui, card, actions, localization);
+    }
     ui.add_space(6.0);
     theme::inset(ui, |ui| latest_results(ui, card, places, localization));
     ui.add_space(2.0);
@@ -294,6 +301,33 @@ fn sync_first_question(
                 actions.push(UserAction::CancelSyncQuestion(plan_id));
             }
         });
+    });
+}
+
+/// Tells which files the last sync replaced that had changed on both computers, and where the replaced ones are.
+fn replaced_files_notice(
+    ui: &mut egui::Ui,
+    card: &PlanCard,
+    actions: &mut Vec<UserAction>,
+    localization: &Localization,
+) {
+    let files = &card.replaced_by_sync;
+    theme::notice(ui, "🔃", theme::WARNING, theme::WARNING_TINT, |ui| {
+        ui.label(localization.text_with("plan-sync-replaced", &[("count", files.len().into())]));
+        ui.label(
+            RichText::new(text::replaced_files(
+                files,
+                REPLACED_FILES_SHOWN,
+                localization,
+            ))
+            .monospace(),
+        );
+        if ui
+            .add(theme::quiet_button(localization.text("button-dismiss")))
+            .clicked()
+        {
+            actions.push(UserAction::DismissReplacedFiles(card.plan.id));
+        }
     });
 }
 
@@ -615,6 +649,7 @@ mod tests {
             }),
             leaves_resumable_snapshot: false,
             is_unfinished_snapshot_discarded: false,
+            replaced_local_files: Vec::new(),
         }
     }
 
@@ -640,6 +675,7 @@ mod tests {
             ready_drive: None,
             newest_snapshots: None,
             is_asking_to_sync_first: false,
+            replaced_by_sync: Vec::new(),
         }
     }
 

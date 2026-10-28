@@ -167,6 +167,10 @@ impl LazymumApp {
                 self.view_model.cancel_sync_question(plan_id);
                 Vec::new()
             }
+            UserAction::DismissReplacedFiles(plan_id) => {
+                self.view_model.dismiss_replaced_files(plan_id);
+                Vec::new()
+            }
             UserAction::OpenAdoption => self.view_model.open_adoption(),
             UserAction::CloseAdoption => {
                 self.view_model.close_adoption();

@@ -180,6 +180,10 @@ plan-start-over = Start over
 plan-sync = Sync
 plan-sync-waiting = { $computer } backed up newer files { $moment }
 plan-sync-first-question = { $computer } backed up newer files. Sync them here first, so your backup doesn't hide them? Changes made here are kept as a version.
+plan-sync-replaced = { $count ->
+    [one] 1 file had changed on both computers. The other computer's version is used here, yours is kept in the backup made just before the sync.
+   *[other] { $count } files had changed on both computers. The other computer's version is used here, yours are kept in the backup made just before the sync.
+}
 plan-back-up-anyway = Back up anyway
 plan-history = History
 plan-edit = Edit
@@ -207,6 +211,7 @@ history-column-copied = Copied
 history-column-took = Took
 history-load-older = Load older runs
 history-running = Running
+history-sync-replaced = Changed on both computers. Your version is kept in the backup made just before this sync:
 
 ## Backup places
 

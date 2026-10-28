@@ -371,3 +371,29 @@ async fn should_wait_for_a_backup_another_computer_made_after_the_last_sync() {
         })
     );
 }
+
+#[tokio::test]
+async fn should_record_files_changed_on_both_computers() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+    fixture.add_source_file("/home/anna/notes.txt", b"my notes", 30);
+    fixture.add_source_file("/home/anna/draft.txt", b"only here", 30);
+
+    let outcome = fixture.sync(plan).await;
+
+    let SyncOutcome::Synced(records) = outcome else {
+        panic!("not synced: {outcome:?}");
+    };
+    let sync = records
+        .iter()
+        .find(|record| record.trigger() == RunTrigger::Sync)
+        .unwrap();
+    assert_eq!(
+        sync.replaced_local_files(),
+        [relative_path("anna/notes.txt")]
+    );
+    assert_eq!(
+        fixture.local_file("/home/anna/notes.txt"),
+        Some(b"new notes".to_vec())
+    );
+}

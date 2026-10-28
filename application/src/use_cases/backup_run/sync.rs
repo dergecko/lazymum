@@ -8,12 +8,13 @@ use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destinations::Destination;
 use domain::configuration::sources::Source;
 use domain::ids::{BackupPlanId, ComputerId, ExecutionRecordId};
+use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, RunOutcome, RunStatistics, RunTrigger,
 };
 use domain::snapshot::change_plan::ChangeCounts;
 use domain::snapshot::file_metadata::{FileKind, Manifest};
-use domain::snapshot::restore::plan_restore;
+use domain::snapshot::restore::{changed_on_both, plan_restore};
 use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -76,16 +77,18 @@ impl<P: Ports> BackupRun<P> {
         };
 
         let mut records = Vec::new();
-        let has_local_changes = self
-            .has_local_changes(&plan, &to_sync, computer.id, last_synced)
+        // Found before backing up, because the backup becomes this computer's newest snapshot.
+        let base = self
+            .local_base(&plan, &to_sync, computer.id, last_synced)
             .await;
+        let has_local_changes = self.has_local_changes(&plan, base.as_ref()).await;
         if has_local_changes {
             records.extend(self.back_up(plan_id, &events, &stop).await?);
         }
         if stop.is_cancelled() {
             return Ok(SyncOutcome::Synced(records));
         }
-        records.push(self.mirror(&plan, &to_sync, &events).await?);
+        records.push(self.mirror(&plan, &to_sync, base.as_ref(), &events).await?);
         if has_local_changes {
             records.extend(self.back_up(plan_id, &events, &stop).await?);
         }
@@ -202,42 +205,35 @@ impl<P: Ports> BackupRun<P> {
         newest
     }
 
-    /// Whether the folders changed since this computer's last backup or sync on the snapshot's place.
-    ///
-    /// Without one to compare with, any file in the folders counts as a change.
-    async fn has_local_changes(
+    /// This computer's last backup or sync on the snapshot's place, the state both computers started from.
+    async fn local_base(
         &self,
         plan: &BackupPlan,
         to_sync: &SnapshotToSync,
         computer: ComputerId,
         last_synced: Option<SnapshotId>,
-    ) -> bool {
-        let base = match self.plan_folder_on(plan.id(), &to_sync.destination).await {
-            Some(plan_folder) => {
-                let mut base = None;
-                for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
-                    let folder = plan_folder.join(&snapshot.finished_name());
-                    let is_own = self
-                        .info_of(&folder)
-                        .await
-                        .is_some_and(|info| info.computer.id == computer);
-                    if is_own || Some(snapshot.id()) == last_synced {
-                        base = Some(folder);
-                        break;
-                    }
-                }
-                base
+    ) -> Option<AbsolutePath> {
+        let plan_folder = self.plan_folder_on(plan.id(), &to_sync.destination).await?;
+        for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
+            let folder = plan_folder.join(&snapshot.finished_name());
+            let is_own = self
+                .info_of(&folder)
+                .await
+                .is_some_and(|info| info.computer.id == computer);
+            if is_own || Some(snapshot.id()) == last_synced {
+                return Some(folder);
             }
-            None => None,
-        };
+        }
+        None
+    }
+
+    /// Whether the folders changed since `base`. Without one, any file in the folders counts as a change.
+    async fn has_local_changes(&self, plan: &BackupPlan, base: Option<&AbsolutePath>) -> bool {
         for source in plan.sources().list() {
             let Ok(local) = self.local_manifest(&source.folder).await else {
                 return true;
             };
-            let earlier = match &base {
-                Some(base) => self.manifest_of(&base.join(&source.name.as_folder())).await,
-                None => Manifest::default(),
-            };
+            let earlier = self.base_manifest(base, source).await;
             let counts = plan_restore(&earlier, &local).change_counts;
             if counts.files_added + counts.files_changed + counts.files_deleted > 0 {
                 return true;
@@ -251,6 +247,7 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan: &BackupPlan,
         to_sync: &SnapshotToSync,
+        base: Option<&AbsolutePath>,
         events: &UnboundedSender<RunEvent>,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let mut record = ExecutionRecord::start_sync(
@@ -270,13 +267,16 @@ impl<P: Ports> BackupRun<P> {
 
         let mut statistics = RunStatistics::default();
         let mut failed_files = Vec::new();
+        let mut replaced_local_files = Vec::new();
         for source in plan.sources().list() {
             // A source the other computer doesn't back up stays as it is, instead of being emptied.
             if !to_sync.info.source_names.contains(&source.name) {
                 continue;
             }
-            self.mirror_source(source, to_sync, &mut statistics, &mut failed_files)
+            let replaced = self
+                .mirror_source(source, to_sync, base, &mut statistics, &mut failed_files)
                 .await;
+            replaced_local_files.extend(replaced);
         }
 
         let finished_at = self
@@ -286,9 +286,10 @@ impl<P: Ports> BackupRun<P> {
             .timestamp()
             .max(record.started_at());
         // A freshly started record can always be finished once.
-        let _ = record.finish(
+        let _ = record.finish_sync(
             RunOutcome::from_failed_files(failed_files),
             statistics,
+            replaced_local_files,
             finished_at,
         );
         self.ports.history().save(&record).await?;
@@ -296,15 +297,17 @@ impl<P: Ports> BackupRun<P> {
         Ok(record)
     }
 
+    /// Makes the source folder hold what the snapshot holds and returns the files that changed on both computers.
     async fn mirror_source(
         &self,
         source: &Source,
         to_sync: &SnapshotToSync,
+        base: Option<&AbsolutePath>,
         statistics: &mut RunStatistics,
         failed_files: &mut Vec<FailedFile>,
-    ) {
+    ) -> Vec<RelativePath> {
         let in_snapshot = to_sync.folder.join(&source.name.as_folder());
-        let failed = |relative_path: &domain::relative_path::RelativePath, problem| FailedFile {
+        let failed = |relative_path: &RelativePath, problem| FailedFile {
             relative_path: source.name.as_folder().join(relative_path),
             problem,
         };
@@ -315,10 +318,16 @@ impl<P: Ports> BackupRun<P> {
                     relative_path: source.name.as_folder(),
                     problem: error.kind.into(),
                 });
-                return;
+                return Vec::new();
             }
         };
-        let restore = plan_restore(&self.manifest_of(&in_snapshot).await, &local);
+        let snapshot = self.manifest_of(&in_snapshot).await;
+        let earlier = self.base_manifest(base, source).await;
+        let replaced_local_files = changed_on_both(&earlier, &local, &snapshot)
+            .iter()
+            .map(|path| source.name.as_folder().join(path))
+            .collect();
+        let restore = plan_restore(&snapshot, &local);
         add_counts(&mut statistics.change_counts, restore.change_counts);
         let file_system = self.ports.file_system();
         for path in &restore.entries_to_remove {
@@ -346,6 +355,15 @@ impl<P: Ports> BackupRun<P> {
             if let Err(error) = result {
                 failed_files.push(failed(&file.relative_path, error.kind.into()));
             }
+        }
+        replaced_local_files
+    }
+
+    /// What `base` holds for the source. Without a base nothing was there.
+    async fn base_manifest(&self, base: Option<&AbsolutePath>, source: &Source) -> Manifest {
+        match base {
+            Some(base) => self.manifest_of(&base.join(&source.name.as_folder())).await,
+            None => Manifest::default(),
         }
     }
 

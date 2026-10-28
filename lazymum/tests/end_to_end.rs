@@ -7,10 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use api::ids::BackupPlanId;
-use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
+use api::messages::{
+    Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
+};
 use api::views::{
     DestinationChoiceView, HistoryEntryView, OutcomeView, PlanAdoptionView, PlanChoicesView,
-    PlanView, SourceView, UsbTriggerModeView,
+    PlanView, SourceView, TriggerView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
 use application::ports::this_computer::ComputerIdRepository;
@@ -432,28 +434,14 @@ async fn should_show_a_folder_picked_for_a_plan_as_a_backup_place_with_its_plan(
     assert!(places[0].free_space_in_bytes.is_some_and(|free| free > 0));
 }
 
-#[tokio::test]
-async fn should_sync_two_computers_through_one_place() {
-    let mut desktop = App::start().await;
-    desktop.write_file("home/notes.txt", b"from the desktop", 100);
-    desktop.write_file("home/old.txt", b"deleted on the laptop", 100);
-    let plan_id = desktop.create_plan(5).await;
-    desktop.run(plan_id).await;
+/// A second computer sharing the desktop's backup place.
+async fn start_laptop_sharing(desktop: &App) -> App {
     let laptop_id = "00000000-0000-0000-0000-000000000385".parse().unwrap();
-    let mut laptop = App::start_sharing(desktop.nas.clone(), laptop_id).await;
+    App::start_sharing(desktop.nas.clone(), laptop_id).await
+}
 
-    let QueryResult::PlansOnPlace(found) = laptop
-        .engine
-        .query(Query::ListPlansOnPlace {
-            folder: laptop.nas.clone(),
-        })
-        .await
-    else {
-        panic!("no plans on the place");
-    };
-    assert_eq!(found[0].plan_id, plan_id);
-    let source_names = &found[0].newest_backup.as_ref().unwrap().source_names;
-    assert_eq!(source_names, &["home".to_string()]);
+/// Sets the plan up on the laptop with `Documents` as its folder and brings the desktop's backup there.
+async fn set_up_and_sync(mut laptop: App, plan_id: BackupPlanId) -> App {
     laptop
         .command(Command::AdoptPlan {
             adoption: PlanAdoptionView {
@@ -474,6 +462,31 @@ async fn should_sync_two_computers_through_one_place() {
         .await;
     assert!(laptop.plans().await[0].waiting_sync.is_some());
     laptop.sync(plan_id).await;
+    laptop
+}
+
+#[tokio::test]
+async fn should_sync_two_computers_through_one_place() {
+    let mut desktop = App::start().await;
+    desktop.write_file("home/notes.txt", b"from the desktop", 100);
+    desktop.write_file("home/old.txt", b"deleted on the laptop", 100);
+    let plan_id = desktop.create_plan(5).await;
+    desktop.run(plan_id).await;
+    let laptop = start_laptop_sharing(&desktop).await;
+
+    let QueryResult::PlansOnPlace(found) = laptop
+        .engine
+        .query(Query::ListPlansOnPlace {
+            folder: laptop.nas.clone(),
+        })
+        .await
+    else {
+        panic!("no plans on the place");
+    };
+    assert_eq!(found[0].plan_id, plan_id);
+    let source_names = &found[0].newest_backup.as_ref().unwrap().source_names;
+    assert_eq!(source_names, &["home".to_string()]);
+    let mut laptop = set_up_and_sync(laptop, plan_id).await;
     assert_eq!(
         read(&laptop.path("Documents/notes.txt")),
         "from the desktop"
@@ -504,4 +517,51 @@ async fn should_sync_two_computers_through_one_place() {
         2,
         "the desktop's and the laptop's backup, neither had changes to keep before syncing: {names:?}"
     );
+}
+
+#[tokio::test]
+async fn should_ask_to_sync_and_tell_which_files_changed_on_both_computers() {
+    let mut desktop = App::start().await;
+    desktop.write_file("home/notes.txt", b"from the desktop", 100);
+    let plan_id = desktop.create_plan(5).await;
+    desktop.run(plan_id).await;
+    let mut laptop = set_up_and_sync(start_laptop_sharing(&desktop).await, plan_id).await;
+    desktop.write_file("home/notes.txt", b"changed on the desktop", 200);
+    desktop.run(plan_id).await;
+    laptop.write_file("Documents/notes.txt", b"changed on the laptop", 210);
+
+    let backup_now = laptop
+        .engine
+        .command(Command::RunPlanNow {
+            plan_id,
+            even_if_sync_waits: false,
+        })
+        .await;
+    laptop.sync(plan_id).await;
+
+    assert!(
+        matches!(
+            backup_now,
+            Err(CommandRejected {
+                reason: RejectionReason::SyncWaiting { .. }
+            })
+        ),
+        "{backup_now:?}"
+    );
+    assert_eq!(
+        read(&laptop.path("Documents/notes.txt")),
+        "changed on the desktop"
+    );
+    // The history lists the newest first, so this is the second sync.
+    let history = laptop.history(plan_id).await;
+    let sync = history
+        .iter()
+        .find(|entry| entry.trigger == TriggerView::Sync)
+        .unwrap();
+    assert_eq!(sync.replaced_local_files, ["home/notes.txt"]);
+    let kept = laptop.snapshot_names(plan_id).iter().any(|snapshot| {
+        let file = laptop.in_snapshot(plan_id, snapshot, "notes.txt");
+        file.exists() && read(&file) == "changed on the laptop"
+    });
+    assert!(kept, "the laptop's version is kept in a backup");
 }

@@ -312,6 +312,16 @@ pub fn failed_files(
     lines.join("\n")
 }
 
+/// The files a sync replaced, at most `limit` lines and a line counting the rest.
+pub fn replaced_files(paths: &[String], limit: usize, localization: &Localization) -> String {
+    let mut lines: Vec<String> = paths.iter().take(limit).cloned().collect();
+    let rest = paths.len().saturating_sub(limit);
+    if rest > 0 {
+        lines.push(localization.text_with("failed-files-more", &[("count", rest.into())]));
+    }
+    lines.join("\n")
+}
+
 /// A byte count in the largest fitting unit, e.g. `1.5 GB`.
 pub fn size(bytes: u64, localization: &Localization) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
@@ -567,6 +577,7 @@ mod tests {
             statistics: None,
             leaves_resumable_snapshot: !is_unfinished_snapshot_discarded,
             is_unfinished_snapshot_discarded,
+            replaced_local_files: Vec::new(),
         }
     }
 

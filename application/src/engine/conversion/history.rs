@@ -175,6 +175,11 @@ impl ToView for ExecutionRecord {
             statistics: self.statistics().map(|statistics| statistics.to_view()),
             leaves_resumable_snapshot: self.leaves_resumable_snapshot(),
             is_unfinished_snapshot_discarded: self.is_unfinished_snapshot_discarded(),
+            replaced_local_files: self
+                .replaced_local_files()
+                .iter()
+                .map(|path| path.as_str().to_string())
+                .collect(),
         }
     }
 }
@@ -282,6 +287,7 @@ mod tests {
                 }),
                 leaves_resumable_snapshot: false,
                 is_unfinished_snapshot_discarded: false,
+                replaced_local_files: Vec::new(),
             }
         );
     }

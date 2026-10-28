@@ -197,6 +197,7 @@ mod tests {
         FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger, SkipReason,
     };
     use domain::snapshot::change_plan::{CannotStoreReason, ChangeCounts};
+    use domain::snapshot::snapshot_id::SnapshotId;
     use uuid::Uuid;
 
     use super::*;
@@ -260,6 +261,30 @@ mod tests {
             record(1, RunOutcome::Interrupted),
         )
         .await;
+    }
+
+    #[tokio::test]
+    async fn should_store_the_files_a_sync_replaced() {
+        let database = database().await;
+        let mut sync = ExecutionRecord::start_sync(
+            ExecutionRecordId::from_uuid(Uuid::from_u128(1)),
+            BackupPlanId::from_uuid(Uuid::from_u128(300)),
+            folder_destination("/mnt/nas"),
+            at_second(10),
+            SnapshotId::new(at_second(5)),
+        );
+        sync.finish_sync(
+            RunOutcome::Success,
+            RunStatistics::default(),
+            vec![RelativePath::new("anna/notes.txt").unwrap()],
+            at_second(20),
+        )
+        .unwrap();
+
+        database.save(&sync).await.unwrap();
+
+        let found = Repository::<ExecutionRecord>::find(&database, sync.id()).await;
+        assert_eq!(found, Ok(Some(sync)));
     }
 
     #[tokio::test]

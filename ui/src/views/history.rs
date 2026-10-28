@@ -120,6 +120,16 @@ fn show_entry(
                     FAILED_FILES_SHOWN,
                     localization,
                 ));
+            } else if !entry.replaced_local_files.is_empty() {
+                result.on_hover_text(format!(
+                    "{}\n{}",
+                    localization.text("history-sync-replaced"),
+                    text::replaced_files(
+                        &entry.replaced_local_files,
+                        FAILED_FILES_SHOWN,
+                        localization
+                    )
+                ));
             }
         }
         None => {

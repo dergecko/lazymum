@@ -177,6 +177,10 @@ plan-start-over = Neu beginnen
 plan-sync = Abgleichen
 plan-sync-waiting = { $computer } hat { $moment } neuere Dateien gesichert
 plan-sync-first-question = { $computer } hat neuere Dateien gesichert. Erst hierher abgleichen, damit deine Sicherung sie nicht verdeckt? Änderungen auf diesem Computer bleiben als Version erhalten.
+plan-sync-replaced = { $count ->
+    [one] 1 Datei wurde auf beiden Computern geändert. Hier gilt jetzt die Version des anderen Computers, deine bleibt in der Sicherung direkt vor dem Abgleich erhalten.
+   *[other] { $count } Dateien wurden auf beiden Computern geändert. Hier gilt jetzt die Version des anderen Computers, deine bleiben in der Sicherung direkt vor dem Abgleich erhalten.
+}
 plan-back-up-anyway = Trotzdem sichern
 plan-history = Verlauf
 plan-edit = Bearbeiten
@@ -204,6 +208,7 @@ history-column-copied = Kopiert
 history-column-took = Dauer
 history-load-older = Ältere Läufe laden
 history-running = Läuft
+history-sync-replaced = Auf beiden Computern geändert. Deine Version bleibt in der Sicherung direkt vor diesem Abgleich erhalten:
 
 ## Sicherungsorte
 

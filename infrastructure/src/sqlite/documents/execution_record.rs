@@ -45,6 +45,7 @@ struct CompletionDocument {
     outcome: OutcomeDocument,
     statistics: StatisticsDocument,
     is_unfinished_snapshot_discarded: bool,
+    replaced_local_files: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -148,6 +149,11 @@ impl Document for ExecutionRecordDocument {
                 outcome: OutcomeDocument::from_outcome(outcome),
                 statistics: StatisticsDocument::from_statistics(statistics),
                 is_unfinished_snapshot_discarded: record.is_unfinished_snapshot_discarded(),
+                replaced_local_files: record
+                    .replaced_local_files()
+                    .iter()
+                    .map(|path| path.as_str().to_string())
+                    .collect(),
             }),
             _ => None,
         };
@@ -214,10 +220,16 @@ impl Document for ExecutionRecordDocument {
             ),
         };
         if let Some(completion) = self.completion {
+            let replaced_local_files = completion
+                .replaced_local_files
+                .iter()
+                .map(|path| RelativePath::new(path).map_err(|error| error.to_string()))
+                .collect::<Result<Vec<_>, String>>()?;
             record
-                .finish(
+                .finish_sync(
                     completion.outcome.into_outcome()?,
                     completion.statistics.into_statistics(),
+                    replaced_local_files,
                     completion.finished_at,
                 )
                 .map_err(|error| error.to_string())?;

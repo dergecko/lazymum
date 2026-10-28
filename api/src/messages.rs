@@ -671,6 +671,7 @@ mod tests {
             }),
             leaves_resumable_snapshot: false,
             is_unfinished_snapshot_discarded: false,
+            replaced_local_files: vec!["anna/notes.txt".to_string()],
         }]));
         assert_round_trips(QueryResult::Failed {
             reason: RejectionReason::StorageUnavailable {

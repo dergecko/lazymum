@@ -379,6 +379,8 @@ pub struct HistoryEntryView {
     pub leaves_resumable_snapshot: bool,
     /// Whether the user threw away the unfinished snapshot this run left, so the next run starts over.
     pub is_unfinished_snapshot_discarded: bool,
+    /// Files a sync replaced that had changed both here and on the other computer. Empty for backups.
+    pub replaced_local_files: Vec<String>,
 }
 
 /// A language the window can be shown in.

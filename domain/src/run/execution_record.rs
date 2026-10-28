@@ -164,6 +164,8 @@ struct Completion {
     statistics: RunStatistics,
     /// The user threw away the unfinished snapshot this run left, so the next run starts over.
     is_unfinished_snapshot_discarded: bool,
+    /// Files a sync replaced that had changed both here and on the other computer.
+    replaced_local_files: Vec<RelativePath>,
 }
 
 impl ExecutionRecord {
@@ -223,6 +225,7 @@ impl ExecutionRecord {
                 outcome: RunOutcome::Skipped(reason),
                 statistics: RunStatistics::default(),
                 is_unfinished_snapshot_discarded: false,
+                replaced_local_files: Vec::new(),
             }),
         }
     }
@@ -244,6 +247,17 @@ impl ExecutionRecord {
         statistics: RunStatistics,
         finished_at: Timestamp,
     ) -> Result<(), ExecutionRecordError> {
+        self.finish_sync(outcome, statistics, Vec::new(), finished_at)
+    }
+
+    /// Records how a sync ended, with the files it replaced that had changed on both computers.
+    pub fn finish_sync(
+        &mut self,
+        outcome: RunOutcome,
+        statistics: RunStatistics,
+        replaced_local_files: Vec<RelativePath>,
+        finished_at: Timestamp,
+    ) -> Result<(), ExecutionRecordError> {
         if self.completion.is_some() {
             return Err(ExecutionRecordError::AlreadyFinished);
         }
@@ -255,6 +269,7 @@ impl ExecutionRecord {
             outcome,
             statistics,
             is_unfinished_snapshot_discarded: false,
+            replaced_local_files,
         });
         Ok(())
     }
@@ -337,6 +352,13 @@ impl ExecutionRecord {
         self.completion
             .as_ref()
             .map(|completion| completion.statistics)
+    }
+
+    /// Files a sync replaced that had changed both here and on the other computer. Empty for backups.
+    pub fn replaced_local_files(&self) -> &[RelativePath] {
+        self.completion
+            .as_ref()
+            .map_or(&[], |completion| &completion.replaced_local_files)
     }
 }
 
@@ -554,6 +576,32 @@ mod tests {
         assert_eq!(record.trigger(), RunTrigger::Sync);
         assert_eq!(record.synced_snapshot(), Some(snapshot));
         assert_eq!(running_record().synced_snapshot(), None);
+    }
+
+    #[test]
+    fn should_remember_the_files_a_sync_replaced_that_changed_on_both_computers() {
+        let mut record = ExecutionRecord::start_sync(
+            ExecutionRecordId::from_uuid(Uuid::nil()),
+            BackupPlanId::from_uuid(Uuid::nil()),
+            destination(1, None),
+            at_second(10),
+            SnapshotId::new(at_second(5)),
+        );
+
+        record
+            .finish_sync(
+                RunOutcome::Success,
+                RunStatistics::default(),
+                vec![relative_path("anna/notes.txt")],
+                at_second(20),
+            )
+            .unwrap();
+
+        assert_eq!(
+            record.replaced_local_files(),
+            [relative_path("anna/notes.txt")]
+        );
+        assert_eq!(running_record().replaced_local_files(), []);
     }
 
     #[test]
