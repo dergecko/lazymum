@@ -49,6 +49,33 @@ pub fn plan_restore(snapshot: &Manifest, local: &Manifest) -> RestorePlan {
     plan
 }
 
+/// Paths changed both here and on the other computer since `base`, to different results. Sorted.
+///
+/// A file added, changed or deleted on one side only is no conflict, and neither is the same change on both.
+pub fn changed_on_both(base: &Manifest, local: &Manifest, other: &Manifest) -> Vec<RelativePath> {
+    let mut paths: Vec<RelativePath> = local
+        .relative_paths()
+        .chain(other.relative_paths())
+        .chain(base.relative_paths())
+        .filter(|path| {
+            let (base, local, other) = (base.get(path), local.get(path), other.get(path));
+            !is_same(local, base) && !is_same(other, base) && !is_same(local, other)
+        })
+        .cloned()
+        .collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+fn is_same(first: Option<&FileMetadata>, second: Option<&FileMetadata>) -> bool {
+    match (first, second) {
+        (None, None) => true,
+        (Some(first), Some(second)) => is_restored(first, second),
+        _ => false,
+    }
+}
+
 fn is_restored(wanted: &FileMetadata, existing: &FileMetadata) -> bool {
     match wanted.kind {
         FileKind::RegularFile => existing.is_unchanged_since(wanted),
@@ -59,8 +86,12 @@ fn is_restored(wanted: &FileMetadata, existing: &FileMetadata) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use test_case::test_case;
+
     use super::*;
-    use crate::test_support::{ELEVEN_O_CLOCK, TEN_O_CLOCK, regular_file, symbolic_link};
+    use crate::test_support::{
+        ELEVEN_O_CLOCK, TEN_O_CLOCK, regular_file, relative_path, symbolic_link,
+    };
 
     fn paths(files: &[FileMetadata]) -> Vec<&str> {
         files
@@ -195,5 +226,58 @@ mod tests {
             Vec::new()
         );
         assert_eq!(removed(&plan), ["gone.txt", "link"]);
+    }
+
+    fn notes(size_in_bytes: u64, last_modified_at: &str) -> Option<FileMetadata> {
+        Some(regular_file("notes.txt", size_in_bytes, last_modified_at))
+    }
+
+    fn manifest(file: Option<FileMetadata>) -> Manifest {
+        Manifest::new(file)
+    }
+
+    #[test_case(notes(1, TEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), notes(1, TEN_O_CLOCK), false ; "changed here only")]
+    #[test_case(notes(1, TEN_O_CLOCK), notes(1, TEN_O_CLOCK), notes(3, ELEVEN_O_CLOCK), false ; "changed there only")]
+    #[test_case(notes(1, TEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), notes(3, ELEVEN_O_CLOCK), true ; "changed on both")]
+    #[test_case(notes(1, TEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), false ; "the same change on both")]
+    #[test_case(notes(1, TEN_O_CLOCK), None, notes(3, ELEVEN_O_CLOCK), true ; "deleted here and changed there")]
+    #[test_case(notes(1, TEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), None, true ; "changed here and deleted there")]
+    #[test_case(notes(1, TEN_O_CLOCK), None, None, false ; "deleted on both")]
+    #[test_case(None, notes(2, TEN_O_CLOCK), notes(3, ELEVEN_O_CLOCK), true ; "added on both")]
+    #[test_case(None, notes(2, TEN_O_CLOCK), None, false ; "added here only")]
+    fn should_find_a_file_changed_on_both_computers(
+        base: Option<FileMetadata>,
+        local: Option<FileMetadata>,
+        other: Option<FileMetadata>,
+        is_conflict: bool,
+    ) {
+        let conflicts = changed_on_both(&manifest(base), &manifest(local), &manifest(other));
+
+        let expected = if is_conflict {
+            vec![relative_path("notes.txt")]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(conflicts, expected);
+    }
+
+    #[test]
+    fn should_list_each_file_changed_on_both_once_and_sorted() {
+        let base = Manifest::new([
+            regular_file("b.txt", 1, TEN_O_CLOCK),
+            regular_file("a.txt", 1, TEN_O_CLOCK),
+        ]);
+        let local = Manifest::new([
+            regular_file("b.txt", 2, ELEVEN_O_CLOCK),
+            regular_file("a.txt", 2, ELEVEN_O_CLOCK),
+        ]);
+        let other = Manifest::new([
+            regular_file("b.txt", 3, ELEVEN_O_CLOCK),
+            regular_file("a.txt", 3, ELEVEN_O_CLOCK),
+        ]);
+
+        let conflicts = changed_on_both(&base, &local, &other);
+
+        assert_eq!(conflicts, [relative_path("a.txt"), relative_path("b.txt")]);
     }
 }
