@@ -41,6 +41,7 @@ rejection-invalid-subfolder = { $subfolder } ist kein gültiger Ordner auf dem L
 rejection-no-source-folders = Bitte mindestens einen Ordner zum Sichern wählen.
 rejection-duplicate-source-folder = { $path } ist doppelt gewählt.
 rejection-duplicate-source-name = Zwei Ordner würden als { $name } gesichert.
+rejection-invalid-source-name = Die Sicherung nennt einen Ordner { $name }, der hier nicht verwendet werden kann.
 rejection-nested-source-folder = { $inner } wird schon als Teil von { $outer } gesichert.
 rejection-no-destinations = Bitte wählen, wohin gesichert werden soll.
 rejection-duplicate-destination = Ein Sicherungsziel ist doppelt gewählt.

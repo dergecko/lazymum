@@ -4,7 +4,8 @@ use std::time::Duration;
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
 use api::views::{
-    DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, TriggerView,
+    UsbTriggerModeView,
 };
 use tokio::sync::broadcast;
 
@@ -139,3 +140,4 @@ mod drive_watcher;
 mod drives;
 mod runs;
 mod schedules;
+mod sync;

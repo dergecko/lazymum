@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{BackupPlaceId, BackupPlanId};
 use crate::views::{
     BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationView, FileProblemView,
-    HistoryEntryView, NewestSnapshotView, PlanChoicesView, PlanView, PreferencesView, ProgressView,
+    HistoryEntryView, NewestSnapshotView, PlanAdoptionView, PlanChoicesView, PlanOnPlaceView,
+    PlanView, PreferencesView, ProgressView,
 };
 
 /// A change the user asks for.
@@ -24,6 +25,16 @@ pub enum Command {
         id: BackupPlanId,
         /// Everything the user chose, replacing the plan's settings, folders and destinations.
         plan: PlanChoicesView,
+    },
+    /// Sets up a plan found on a place on this computer, under the plan's id.
+    AdoptPlan {
+        /// What the user chose.
+        adoption: PlanAdoptionView,
+    },
+    /// Brings the newest backup another computer made onto the plan's folders.
+    SyncPlanNow {
+        /// The plan to sync.
+        plan_id: BackupPlanId,
     },
     /// Deletes a plan, keeping its history.
     DeletePlan {
@@ -153,6 +164,11 @@ pub enum RejectionReason {
         /// The folder.
         path: PathBuf,
     },
+    /// A folder name from a backup can't be used as a folder name.
+    InvalidSourceName {
+        /// The name.
+        name: String,
+    },
     /// Two sources of a plan would be stored under the same name in a snapshot.
     DuplicateSourceName {
         /// The name.
@@ -274,6 +290,11 @@ pub enum Query {
         /// The plan.
         plan_id: BackupPlanId,
     },
+    /// The plans backed up below a folder, such as a NAS folder or the root of a drive.
+    ListPlansOnPlace {
+        /// The folder that holds the `lazymum` folder.
+        folder: PathBuf,
+    },
     /// A plan's newest finished snapshot on each of its destinations.
     ListNewestSnapshots {
         /// The plan.
@@ -296,6 +317,8 @@ pub enum QueryResult {
     Plans(Vec<PlanView>),
     /// Answer to [`Query::GetHistory`].
     History(Vec<HistoryEntryView>),
+    /// Answer to [`Query::ListPlansOnPlace`].
+    PlansOnPlace(Vec<PlanOnPlaceView>),
     /// Answer to [`Query::ListNewestSnapshots`].
     NewestSnapshots(Vec<NewestSnapshotView>),
     /// Answer to [`Query::ListConnectedDrives`].
@@ -371,7 +394,12 @@ pub enum Event {
     },
     /// Drives were plugged in or unplugged, registered or not.
     DrivesChanged,
-    /// A scheduled run was skipped because the plan was already running, with its history entry.
+    /// A sync found nothing newer from another computer.
+    AlreadyInSync {
+        /// The plan.
+        plan_id: BackupPlanId,
+    },
+    /// A scheduled or drive-triggered run was skipped, with its history entry.
     RunSkipped {
         /// The plan.
         plan_id: BackupPlanId,
@@ -396,9 +424,10 @@ mod tests {
     use super::*;
     use crate::ids::{BackupPlaceId, ExecutionRecordId};
     use crate::views::{
-        CannotStoreReasonView, DestinationCapabilitiesView, DestinationChoiceView, FailedFileView,
-        FailureView, LanguageView, OutcomeView, PlaceKindView, ScheduleView, StatisticsView,
-        TimeOfDayView, TriggerView, UsbTriggerModeView, WeekdayView,
+        BackupOnPlaceView, CannotStoreReasonView, DestinationCapabilitiesView,
+        DestinationChoiceView, FailedFileView, FailureView, LanguageView, OutcomeView,
+        PlaceKindView, ScheduleView, SourceView, StatisticsView, TimeOfDayView, TriggerView,
+        UsbTriggerModeView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -520,6 +549,42 @@ mod tests {
             mount_path: PathBuf::from("/media/stick"),
             problem: FileProblemView::PermissionDenied,
         });
+    }
+
+    #[test]
+    fn should_round_trip_plans_on_a_place_and_their_adoption() {
+        assert_round_trips(Query::ListPlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+        });
+        assert_round_trips(QueryResult::PlansOnPlace(vec![PlanOnPlaceView {
+            plan_id: plan_id(),
+            plan_name: Some("Photos".to_string()),
+            versions_to_keep: Some(3),
+            newest_backup: Some(BackupOnPlaceView {
+                backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+                computer_name: Some("desktop".to_string()),
+                source_names: vec!["photos".to_string()],
+            }),
+            is_set_up_here: false,
+        }]));
+        assert_round_trips(Command::AdoptPlan {
+            adoption: PlanAdoptionView {
+                plan_id: plan_id(),
+                name: "Photos".to_string(),
+                sources: vec![SourceView {
+                    name: "photos".to_string(),
+                    folder: PathBuf::from("/home/anna/Pictures"),
+                }],
+                destinations: vec![DestinationChoiceView::NewFolder {
+                    path: PathBuf::from("/mnt/nas"),
+                }],
+                schedule: None,
+                versions_to_keep: 3,
+                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+            },
+        });
+        assert_round_trips(Command::SyncPlanNow { plan_id: plan_id() });
+        assert_round_trips(Event::AlreadyInSync { plan_id: plan_id() });
     }
 
     #[test]

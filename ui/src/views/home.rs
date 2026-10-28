@@ -548,6 +548,7 @@ mod tests {
                 },
                 is_enabled: true,
                 next_scheduled_run_at: None,
+                waiting_sync: None,
             },
             run_state,
             progress: None,

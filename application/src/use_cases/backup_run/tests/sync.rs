@@ -10,7 +10,7 @@ use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 use super::*;
 use domain::run::execution_record::SkipReason;
 
-use crate::use_cases::backup_run::SyncOutcome;
+use crate::use_cases::backup_run::{SyncOutcome, WaitingSync};
 
 /// A snapshot of this computer, an hour before the fixture's start time.
 const OWN_SNAPSHOT: &str = "2026-05-12T09-00-00+0200";
@@ -327,4 +327,23 @@ async fn should_back_up_on_schedule_again_once_synced() {
         .unwrap();
 
     assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
+}
+
+#[tokio::test]
+async fn should_tell_which_computer_made_the_backup_that_waits() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+
+    let waiting = fixture.backup_run.waiting_sync(plan).await.unwrap();
+    fixture.sync(plan).await;
+    let after_sync = fixture.backup_run.waiting_sync(plan).await.unwrap();
+
+    assert_eq!(
+        waiting,
+        Some(WaitingSync {
+            computer: desktop(),
+            snapshot: SnapshotId::from_folder_name(DESKTOP_SNAPSHOT).unwrap(),
+        })
+    );
+    assert_eq!(after_sync, None);
 }

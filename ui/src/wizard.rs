@@ -387,6 +387,7 @@ impl Wizard {
             RejectionReason::NoSourceFolders
             | RejectionReason::DuplicateSourceFolder { .. }
             | RejectionReason::DuplicateSourceName { .. }
+            | RejectionReason::InvalidSourceName { .. }
             | RejectionReason::NestedSourceFolder { .. } => WizardStep::SourceFolders,
             RejectionReason::PathNotAbsolute { path }
             | RejectionReason::PathContainsParentComponent { path } => {

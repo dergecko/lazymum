@@ -3,6 +3,7 @@
 use std::num::NonZeroU32;
 
 use domain::absolute_path::AbsolutePath;
+use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destinations::Destination;
 use domain::configuration::sources::Source;
@@ -37,6 +38,15 @@ pub enum SyncOutcome {
     UpToDate,
     /// The records of the runs the sync made: backups of local changes and the sync itself.
     Synced(Vec<ExecutionRecord>),
+}
+
+/// Another computer's backup this computer hasn't synced yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingSync {
+    /// The computer that made it.
+    pub computer: Computer,
+    /// The snapshot, which tells when it was taken.
+    pub snapshot: SnapshotId,
 }
 
 /// The other computer's snapshot a sync brings here.
@@ -80,6 +90,23 @@ impl<P: Ports> BackupRun<P> {
             records.extend(self.back_up(plan_id, &events, &stop).await?);
         }
         Ok(SyncOutcome::Synced(records))
+    }
+
+    /// Another computer's backup newer than this computer's newest one and its last sync, if there is one.
+    pub async fn waiting_sync(
+        &self,
+        plan_id: BackupPlanId,
+    ) -> Result<Option<WaitingSync>, BackupRunError> {
+        let plan = self.load_plan(plan_id).await?;
+        let computer = ThisComputer::new(self.ports.clone()).identify().await?;
+        let last_synced = self.last_synced_snapshot(plan_id).await?;
+        Ok(self
+            .snapshot_to_sync(&plan, computer.id, last_synced)
+            .await
+            .map(|to_sync| WaitingSync {
+                computer: to_sync.info.computer,
+                snapshot: to_sync.id,
+            }))
     }
 
     /// Whether another computer made a backup newer than this computer's newest one and its last sync.

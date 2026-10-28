@@ -30,7 +30,7 @@ use crate::use_cases::this_computer::ThisComputer;
 use crate::use_cases::{EntityKind, LookupError, find_existing};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
-pub use sync::SyncOutcome;
+pub use sync::{SyncOutcome, WaitingSync};
 
 /// Something that happened during a run, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]

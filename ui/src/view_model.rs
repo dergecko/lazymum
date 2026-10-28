@@ -866,6 +866,8 @@ impl ViewModel {
                     history.add_finished_run(entry);
                 }
             }
+            // The window can't start a sync yet, so it never waits for this.
+            Event::AlreadyInSync { .. } => {}
         }
         Vec::new()
     }

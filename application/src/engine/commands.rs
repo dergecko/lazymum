@@ -28,6 +28,13 @@ impl<P: Ports> Engine<P> {
                     .await;
                 self.accept_done(result)
             }
+            Command::AdoptPlan { adoption } => {
+                let adoption = adoption.try_into_domain()?;
+                let plan_id = adoption.plan_id;
+                let result = configuration.adopt_plan(adoption).await;
+                self.accept_change(result, |()| CommandAccepted::PlanCreated(plan_id.to_view()))
+            }
+            Command::SyncPlanNow { plan_id } => self.start_sync(plan_id.into_domain()).await,
             Command::DeletePlan { id } => {
                 if self.running_plans.contains_key(&id.into_domain()) {
                     return Err(RejectionReason::AlreadyRunning);

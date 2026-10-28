@@ -5,22 +5,26 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationCapabilitiesView,
-    DestinationChoiceView, DestinationView, PlaceKindView, PlanChoicesView, PlanSettingsView,
-    PlanView, UsbTriggerModeView,
+    BackupOnPlaceView, BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView,
+    DestinationCapabilitiesView, DestinationChoiceView, DestinationView, PlaceKindView,
+    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanSettingsView, PlanView, SourceView,
+    UsbTriggerModeView, WaitingSyncView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
 use domain::configuration::destinations::Destination;
 use domain::configuration::retention_policy::RetentionPolicy;
+use domain::configuration::sources::{Source, SourceName};
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
 
 use crate::use_cases::backup_places::PlaceOverview;
-use crate::use_cases::configuration::{DestinationChoice, PlanChoices};
+use crate::use_cases::backup_run::WaitingSync;
+use crate::use_cases::configuration::{DestinationChoice, PlanAdoption, PlanChoices};
 use crate::use_cases::drives::ConnectedDrive;
+use crate::use_cases::plans_on_place::PlanOnPlace;
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 
@@ -196,6 +200,88 @@ impl TryIntoDomain for PlanChoicesView {
     }
 }
 
+impl TryIntoDomain for SourceView {
+    type Domain = Source;
+
+    fn try_into_domain(self) -> Result<Source, RejectionReason> {
+        Ok(Source {
+            name: SourceName::new(&self.name)
+                .map_err(|_| RejectionReason::InvalidSourceName { name: self.name })?,
+            folder: self.folder.try_into_domain()?,
+        })
+    }
+}
+
+impl TryIntoDomain for PlanAdoptionView {
+    type Domain = PlanAdoption;
+
+    fn try_into_domain(self) -> Result<PlanAdoption, RejectionReason> {
+        let versions_to_keep =
+            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+        Ok(PlanAdoption {
+            plan_id: self.plan_id.into_domain(),
+            name: self.name.try_into_domain()?,
+            sources: self
+                .sources
+                .into_iter()
+                .map(TryIntoDomain::try_into_domain)
+                .collect::<Result<_, _>>()?,
+            destinations: self.destinations.try_into_domain()?,
+            schedule: self
+                .schedule
+                .map(TryIntoDomain::try_into_domain)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
+        })
+    }
+}
+
+impl ToView for PlanOnPlace {
+    type View = PlanOnPlaceView;
+
+    fn to_view(&self) -> PlanOnPlaceView {
+        PlanOnPlaceView {
+            plan_id: self.plan_id.to_view(),
+            plan_name: self
+                .plan_name
+                .as_ref()
+                .map(|name| name.as_str().to_string()),
+            versions_to_keep: self
+                .retention_policy
+                .map(|policy| policy.versions_to_keep().get()),
+            newest_backup: self
+                .newest_snapshot
+                .as_ref()
+                .map(|snapshot| BackupOnPlaceView {
+                    backed_up_at: snapshot.id.created_at(),
+                    computer_name: snapshot
+                        .info
+                        .as_ref()
+                        .map(|info| info.computer.name.as_str().to_string()),
+                    source_names: snapshot
+                        .info
+                        .iter()
+                        .flat_map(|info| &info.source_names)
+                        .map(|name| name.as_str().to_string())
+                        .collect(),
+                }),
+            is_set_up_here: self.is_set_up_here,
+        }
+    }
+}
+
+impl ToView for WaitingSync {
+    type View = WaitingSyncView;
+
+    fn to_view(&self) -> WaitingSyncView {
+        WaitingSyncView {
+            computer_name: self.computer.name.as_str().to_string(),
+            backed_up_at: self.snapshot.created_at(),
+        }
+    }
+}
+
 impl ToView for BackupPlan {
     type View = PlanView;
 
@@ -213,6 +299,7 @@ impl ToView for BackupPlan {
             is_enabled: self.is_enabled(),
             // Depends on the history and the time, so the engine fills it in.
             next_scheduled_run_at: None,
+            waiting_sync: None,
         }
     }
 }

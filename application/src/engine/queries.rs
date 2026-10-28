@@ -7,7 +7,7 @@ use api::views::PreferencesView;
 use domain::name::Name;
 
 use super::Engine;
-use super::conversion::{IntoDomain, IntoRejection, ToView};
+use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 use crate::ports::Ports;
 use crate::ports::autostart::Autostart;
 use crate::ports::history_repository::{HistoryRepository, Page};
@@ -38,13 +38,27 @@ impl<P: Ports> Engine<P> {
                     .await
                     .map_err(IntoRejection::into_rejection)?;
                 let mut views = plans.to_view();
-                for view in &mut views {
+                for (view, plan) in views.iter_mut().zip(&plans) {
                     view.next_scheduled_run_at = due_plans
                         .iter()
                         .find(|due_plan| due_plan.plan_id.to_view() == view.id)
                         .map(|due_plan| due_plan.due_at.timestamp());
+                    view.waiting_sync = self
+                        .backup_run
+                        .waiting_sync(plan.id())
+                        .await
+                        .map_err(IntoRejection::into_rejection)?
+                        .map(|waiting| waiting.to_view());
                 }
                 QueryResult::Plans(views)
+            }
+            Query::ListPlansOnPlace { folder } => {
+                let plans = self
+                    .plans_on_place
+                    .find(&folder.try_into_domain()?)
+                    .await
+                    .map_err(IntoRejection::into_rejection)?;
+                QueryResult::PlansOnPlace(plans.to_view())
             }
             Query::GetHistory {
                 plan_id,

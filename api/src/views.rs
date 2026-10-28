@@ -150,6 +150,71 @@ pub struct PlanView {
     pub is_enabled: bool,
     /// When the schedule starts the plan next. A time that has passed means it starts now.
     pub next_scheduled_run_at: Option<Timestamp>,
+    /// Another computer's newer backup this computer hasn't synced yet.
+    pub waiting_sync: Option<WaitingSyncView>,
+}
+
+/// Another computer's backup newer than what this computer has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingSyncView {
+    /// The name of the computer that made it.
+    pub computer_name: String,
+    /// When it was made.
+    pub backed_up_at: Timestamp,
+}
+
+/// A plan found in the backups on a place, which this computer can set up too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanOnPlaceView {
+    /// The plan's id, the same on every computer.
+    pub plan_id: BackupPlanId,
+    /// The plan's name, if the backup tells it.
+    pub plan_name: Option<String>,
+    /// How many versions it keeps, if the backup tells it.
+    pub versions_to_keep: Option<u8>,
+    /// Its newest finished backup, `None` before the first one is done.
+    pub newest_backup: Option<BackupOnPlaceView>,
+    /// Whether this computer has the plan already.
+    pub is_set_up_here: bool,
+}
+
+/// A finished backup found on a place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupOnPlaceView {
+    /// When it was made.
+    pub backed_up_at: Timestamp,
+    /// The computer that made it, `None` if the backup doesn't tell.
+    pub computer_name: Option<String>,
+    /// The folders it holds, by the names they have on every computer.
+    pub source_names: Vec<String>,
+}
+
+/// A folder of a plan set up from a backup: the name it has in the backups and where it is here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceView {
+    /// The folder's name in the backups.
+    pub name: String,
+    /// The folder on this computer.
+    pub folder: PathBuf,
+}
+
+/// What the user chooses for a plan found on a place, to set it up on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanAdoptionView {
+    /// The plan's id from the backup.
+    pub plan_id: BackupPlanId,
+    /// The plan's name on this computer.
+    pub name: String,
+    /// Each folder of the backup with the folder it is on this computer.
+    pub sources: Vec<SourceView>,
+    /// Where to back up to, at least the place the plan was found on.
+    pub destinations: Vec<DestinationChoiceView>,
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<ScheduleView>,
+    /// How many versions are kept, at least 1.
+    pub versions_to_keep: u8,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerModeView,
 }
 
 /// What started a run.

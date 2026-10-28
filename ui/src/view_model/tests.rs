@@ -34,6 +34,7 @@ fn plan(number: u128, name: &str) -> PlanView {
         },
         is_enabled: true,
         next_scheduled_run_at: None,
+        waiting_sync: None,
     }
 }
 

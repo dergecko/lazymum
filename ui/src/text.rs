@@ -143,6 +143,10 @@ impl Describe for RejectionReason {
             Self::DuplicateSourceFolder { path } => {
                 with_path("rejection-duplicate-source-folder", path)
             }
+            Self::InvalidSourceName { name } => localization.text_with(
+                "rejection-invalid-source-name",
+                &[("name", name.clone().into())],
+            ),
             Self::DuplicateSourceName { name } => localization.text_with(
                 "rejection-duplicate-source-name",
                 &[("name", name.clone().into())],
