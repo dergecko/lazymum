@@ -7,6 +7,7 @@ use api::views::{
     DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, TriggerView,
     UsbTriggerModeView,
 };
+use jiff::SignedDuration;
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
@@ -133,6 +134,24 @@ impl Fixture {
             other => panic!("no history: {other:?}"),
         }
     }
+}
+
+/// Moves the clock on a second at a time until an event matches, whenever the watcher went to sleep.
+async fn advance_until(fixture: &mut Fixture, matches: impl Fn(&Event) -> bool) -> Vec<Event> {
+    let mut events = Vec::new();
+    for _ in 0..100 {
+        fixture.ports.clock.advance(SignedDuration::from_secs(1));
+        while let Ok(Ok(event)) =
+            tokio::time::timeout(Duration::from_millis(10), fixture.events.recv()).await
+        {
+            let is_match = matches(&event);
+            events.push(event);
+            if is_match {
+                return events;
+            }
+        }
+    }
+    panic!("no matching event among {events:?}");
 }
 
 mod configuration;

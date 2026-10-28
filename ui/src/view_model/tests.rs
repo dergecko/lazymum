@@ -1700,6 +1700,39 @@ fn plan_with_waiting_sync() -> PlanView {
 }
 
 #[test]
+fn should_offer_a_sync_once_another_computer_backed_up() {
+    let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
+
+    event(
+        &mut view_model,
+        Event::WaitingSyncChanged {
+            plan_id: plan_id(1),
+            waiting_sync: plan_with_waiting_sync().waiting_sync,
+        },
+    );
+
+    assert_eq!(
+        view_model.plans()[0].plan.waiting_sync,
+        plan_with_waiting_sync().waiting_sync
+    );
+}
+
+#[test]
+fn should_stop_offering_a_sync_that_is_not_waiting_anymore() {
+    let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
+
+    event(
+        &mut view_model,
+        Event::WaitingSyncChanged {
+            plan_id: plan_id(1),
+            waiting_sync: None,
+        },
+    );
+
+    assert_eq!(view_model.plans()[0].plan.waiting_sync, None);
+}
+
+#[test]
 fn should_ask_to_sync_first_when_backing_up_while_another_computers_backup_waits() {
     let mut view_model = showing(vec![(plan_with_waiting_sync(), None)]);
 

@@ -6,6 +6,7 @@ mod drive_watcher;
 mod queries;
 mod runs;
 mod scheduler;
+mod sync_watcher;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +28,7 @@ use crate::use_cases::plans_on_place::PlansOnPlace;
 use crate::use_cases::scheduled_runs::ScheduledRuns;
 use drive_watcher::DriveWatcher;
 use scheduler::Scheduler;
+use sync_watcher::SyncWatcher;
 
 /// How many events a slow subscriber may fall behind before it misses some.
 const EVENT_BUFFER_SIZE: usize = 1024;
@@ -166,6 +168,15 @@ impl<P: Ports> Engine<P> {
         tokio::spawn(scheduler.run());
         // Also after the interrupted runs, so a drive plugged in before the start resumes its snapshot.
         tokio::spawn(DriveWatcher::new(Arc::clone(&self.ports), self.requests.clone()).run());
+        tokio::spawn(
+            SyncWatcher::new(
+                Arc::clone(&self.ports),
+                Arc::clone(&self.backup_run),
+                self.events.clone(),
+                self.requests.clone(),
+            )
+            .run(),
+        );
         while let Some(request) = requests.recv().await {
             match request {
                 Request::Command { command, reply } => {

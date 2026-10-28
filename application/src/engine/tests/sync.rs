@@ -150,6 +150,29 @@ async fn should_sync_a_plan_in_the_background() {
 }
 
 #[tokio::test]
+async fn should_tell_when_another_computer_backed_up_while_the_app_is_open() {
+    let mut fixture = Fixture::new();
+    let plan_id = fixture.create_plan("Photos").await;
+    fixture.published_events();
+
+    add_desktop_backup(&fixture.ports, plan_id);
+    let events = advance_until(&mut fixture, |event| {
+        matches!(event, Event::WaitingSyncChanged { .. })
+    })
+    .await;
+
+    let Some(Event::WaitingSyncChanged {
+        plan_id: changed_plan_id,
+        waiting_sync: Some(waiting),
+    }) = events.last()
+    else {
+        panic!("no waiting sync among {events:?}");
+    };
+    assert_eq!(*changed_plan_id, plan_id);
+    assert_eq!(waiting.computer_name, "desktop");
+}
+
+#[tokio::test]
 async fn should_tell_when_there_is_nothing_to_sync() {
     let mut fixture = Fixture::new();
     let plan_id = fixture.create_plan("Daily").await;

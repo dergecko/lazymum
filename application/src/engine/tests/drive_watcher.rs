@@ -7,7 +7,6 @@ use domain::configuration::backup_plan::UsbTriggerMode;
 use domain::ids::BackupPlaceId as DomainDeviceId;
 use domain::name::Name;
 use domain::usb::marker_file::{Marker, marker_file_on};
-use jiff::SignedDuration;
 use uuid::Uuid;
 
 use super::*;
@@ -66,24 +65,6 @@ fn plug_in_stick(ports: &InMemoryPorts) {
         label: "STICK".to_string(),
         could_be_external: true,
     });
-}
-
-/// Moves the clock on a second at a time until an event matches, whenever the watcher went to sleep.
-async fn advance_until(fixture: &mut Fixture, matches: impl Fn(&Event) -> bool) -> Vec<Event> {
-    let mut events = Vec::new();
-    for _ in 0..100 {
-        fixture.ports.clock.advance(SignedDuration::from_secs(1));
-        while let Ok(Ok(event)) =
-            tokio::time::timeout(Duration::from_millis(10), fixture.events.recv()).await
-        {
-            let is_match = matches(&event);
-            events.push(event);
-            if is_match {
-                return events;
-            }
-        }
-    }
-    panic!("no matching event among {events:?}");
 }
 
 #[tokio::test]

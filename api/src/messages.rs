@@ -8,7 +8,7 @@ use crate::ids::{BackupPlaceId, BackupPlanId};
 use crate::views::{
     BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationView, FileProblemView,
     HistoryEntryView, NewestSnapshotView, PlanAdoptionView, PlanChoicesView, PlanOnPlaceView,
-    PlanView, PreferencesView, ProgressView,
+    PlanView, PreferencesView, ProgressView, WaitingSyncView,
 };
 
 /// A change the user asks for.
@@ -399,6 +399,13 @@ pub enum Event {
         /// The plan.
         plan_id: BackupPlanId,
     },
+    /// Another computer backed up the plan since it was last looked at, or the sync isn't waiting anymore.
+    WaitingSyncChanged {
+        /// The plan.
+        plan_id: BackupPlanId,
+        /// The backup that waits to be synced, if any.
+        waiting_sync: Option<WaitingSyncView>,
+    },
     /// A scheduled or drive-triggered run was skipped, with its history entry.
     RunSkipped {
         /// The plan.
@@ -585,6 +592,13 @@ mod tests {
         });
         assert_round_trips(Command::SyncPlanNow { plan_id: plan_id() });
         assert_round_trips(Event::AlreadyInSync { plan_id: plan_id() });
+        assert_round_trips(Event::WaitingSyncChanged {
+            plan_id: plan_id(),
+            waiting_sync: Some(WaitingSyncView {
+                computer_name: "desktop".to_string(),
+                backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+            }),
+        });
     }
 
     #[test]

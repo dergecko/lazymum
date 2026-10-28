@@ -1046,6 +1046,14 @@ impl ViewModel {
             }
             // The Sync button only shows while a sync waits, so there is nothing to tell.
             Event::AlreadyInSync { .. } => {}
+            Event::WaitingSyncChanged {
+                plan_id,
+                waiting_sync,
+            } => {
+                if let Some(card) = self.card_mut(plan_id) {
+                    card.plan.waiting_sync = waiting_sync;
+                }
+            }
         }
         Vec::new()
     }
