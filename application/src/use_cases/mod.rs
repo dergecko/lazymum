@@ -6,6 +6,7 @@ pub mod configuration;
 pub mod drives;
 pub mod interrupted_runs;
 pub mod scheduled_runs;
+pub mod this_computer;
 
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 

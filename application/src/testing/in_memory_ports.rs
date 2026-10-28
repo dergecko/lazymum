@@ -10,6 +10,7 @@ use jiff::Zoned;
 use crate::ports::Ports;
 use crate::testing::fixed_clock::FixedClock;
 use crate::testing::in_memory_autostart::InMemoryAutostart;
+use crate::testing::in_memory_computer::{FixedHostName, InMemoryComputerIds};
 use crate::testing::in_memory_file_system::InMemoryFileSystem;
 use crate::testing::in_memory_mounted_volumes::InMemoryMountedVolumes;
 use crate::testing::in_memory_preferences::InMemoryPreferences;
@@ -41,6 +42,10 @@ pub struct InMemoryPorts {
     pub mounted_volumes: InMemoryMountedVolumes,
     /// Starting at login, off at first.
     pub autostart: InMemoryAutostart,
+    /// This computer's id, none at first.
+    pub computer_ids: InMemoryComputerIds,
+    /// This computer's name, `laptop` at first.
+    pub host_name: FixedHostName,
 }
 
 impl InMemoryPorts {
@@ -58,6 +63,8 @@ impl InMemoryPorts {
             id_generator: SequentialIdGenerator::default(),
             mounted_volumes: InMemoryMountedVolumes::default(),
             autostart: InMemoryAutostart::default(),
+            computer_ids: InMemoryComputerIds::default(),
+            host_name: FixedHostName::default(),
         }
     }
 }
@@ -74,6 +81,8 @@ impl Ports for InMemoryPorts {
     type IdGenerator = SequentialIdGenerator;
     type MountedVolumes = InMemoryMountedVolumes;
     type Autostart = InMemoryAutostart;
+    type ComputerIds = InMemoryComputerIds;
+    type HostName = FixedHostName;
 
     fn source_groups(&self) -> &Self::SourceGroups {
         &self.source_groups
@@ -117,5 +126,13 @@ impl Ports for InMemoryPorts {
 
     fn autostart(&self) -> &Self::Autostart {
         &self.autostart
+    }
+
+    fn computer_ids(&self) -> &Self::ComputerIds {
+        &self.computer_ids
+    }
+
+    fn host_name(&self) -> &Self::HostName {
+        &self.host_name
     }
 }

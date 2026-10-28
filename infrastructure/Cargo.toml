@@ -9,6 +9,7 @@ application.workspace = true
 auto-launch.workspace = true
 dunce.workspace = true
 filetime.workspace = true
+gethostname.workspace = true
 jiff = { workspace = true, features = ["serde"] }
 serde.workspace = true
 serde_json.workspace = true

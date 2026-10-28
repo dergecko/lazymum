@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO this_computer (id, computer_id) VALUES (1, ?)\n             ON CONFLICT (id) DO UPDATE SET computer_id = excluded.computer_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "17f3956bd5e671330ac2dcb4032263f2b4c3b1ccceaa005470ed21aa54caac2e"
+}

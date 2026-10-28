@@ -11,6 +11,7 @@ pub mod id_generator;
 pub mod mounted_volumes;
 pub mod preferences_repository;
 pub mod repository;
+pub mod this_computer;
 
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
@@ -25,6 +26,7 @@ use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::MountedVolumes;
 use crate::ports::preferences_repository::PreferencesRepository;
 use crate::ports::repository::Repository;
+use crate::ports::this_computer::{ComputerIdRepository, HostName};
 
 /// All ports the use cases work with, bundled so use cases take a single type parameter.
 pub trait Ports: Send + Sync + 'static {
@@ -50,6 +52,10 @@ pub trait Ports: Send + Sync + 'static {
     type MountedVolumes: MountedVolumes;
     /// Starting lazymum at login.
     type Autostart: Autostart;
+    /// Storage of this computer's id.
+    type ComputerIds: ComputerIdRepository;
+    /// This computer's name.
+    type HostName: HostName;
 
     /// Storage of source groups.
     fn source_groups(&self) -> &Self::SourceGroups;
@@ -73,4 +79,8 @@ pub trait Ports: Send + Sync + 'static {
     fn mounted_volumes(&self) -> &Self::MountedVolumes;
     /// Starting lazymum at login.
     fn autostart(&self) -> &Self::Autostart;
+    /// Storage of this computer's id.
+    fn computer_ids(&self) -> &Self::ComputerIds;
+    /// This computer's name.
+    fn host_name(&self) -> &Self::HostName;
 }

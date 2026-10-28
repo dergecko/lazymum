@@ -59,6 +59,10 @@ define_id!(
     BackupPlanId
 );
 define_id!(
+    /// Identifies a computer that backs up, created once and kept by that computer.
+    ComputerId
+);
+define_id!(
     /// Identifies a backup place. A drive keeps it in its marker file.
     BackupPlaceId
 );

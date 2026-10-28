@@ -19,6 +19,7 @@ dunce = "1.0.5"
 eframe = "0.36.2"
 jiff = "0.2.38"
 filetime = "0.2.29"
+gethostname = "1.1.0"
 open = "5.4.4"
 fluent-bundle = "0.16.0"
 figment = { version = "0.10.19", features = ["env"] }
