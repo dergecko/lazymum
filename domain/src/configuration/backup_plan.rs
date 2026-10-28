@@ -3,19 +3,20 @@
 use jiff::Zoned;
 
 use crate::absolute_path::AbsolutePath;
+use crate::configuration::destinations::Destinations;
 use crate::configuration::retention_policy::RetentionPolicy;
 use crate::configuration::schedule::Schedule;
-use crate::configuration::source_group::SourceGroup;
-use crate::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+use crate::configuration::sources::Sources;
+use crate::ids::BackupPlanId;
 use crate::name::Name;
 
-/// Links a source group to a destination group with a schedule and a retention policy.
+/// Which folders are backed up where, when, and how many versions are kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupPlan {
     id: BackupPlanId,
     name: Name,
-    source_group_id: SourceGroupId,
-    destination_group_id: DestinationGroupId,
+    sources: Sources,
+    destinations: Destinations,
     schedule: Option<Schedule>,
     retention_policy: RetentionPolicy,
     is_enabled: bool,
@@ -47,16 +48,16 @@ impl BackupPlan {
     pub fn new(
         id: BackupPlanId,
         name: Name,
-        source_group_id: SourceGroupId,
-        destination_group_id: DestinationGroupId,
+        sources: Sources,
+        destinations: Destinations,
         schedule: Option<Schedule>,
         retention_policy: RetentionPolicy,
     ) -> Self {
         Self {
             id,
             name,
-            source_group_id,
-            destination_group_id,
+            sources,
+            destinations,
             schedule,
             retention_policy,
             is_enabled: true,
@@ -75,13 +76,13 @@ impl BackupPlan {
     }
 
     /// What is backed up.
-    pub fn source_group_id(&self) -> SourceGroupId {
-        self.source_group_id
+    pub fn sources(&self) -> &Sources {
+        &self.sources
     }
 
     /// Where it is backed up to.
-    pub fn destination_group_id(&self) -> DestinationGroupId {
-        self.destination_group_id
+    pub fn destinations(&self) -> &Destinations {
+        &self.destinations
     }
 
     /// When the plan runs automatically, if at all.
@@ -104,14 +105,14 @@ impl BackupPlan {
         self.name = name;
     }
 
-    /// Backs up a different source group.
-    pub fn change_source_group(&mut self, source_group_id: SourceGroupId) {
-        self.source_group_id = source_group_id;
+    /// Backs up other folders.
+    pub fn change_sources(&mut self, sources: Sources) {
+        self.sources = sources;
     }
 
-    /// Backs up to a different destination group.
-    pub fn change_destination_group(&mut self, destination_group_id: DestinationGroupId) {
-        self.destination_group_id = destination_group_id;
+    /// Backs up to other destinations.
+    pub fn change_destinations(&mut self, destinations: Destinations) {
+        self.destinations = destinations;
     }
 
     /// Sets or removes the schedule.
@@ -157,18 +158,18 @@ impl BackupPlan {
 ///
 /// The caller resolves the destinations to folders. USB drives are left out until they are mounted.
 pub fn check_destinations_outside_sources(
-    source_group: &SourceGroup,
+    sources: &Sources,
     local_destinations: &[AbsolutePath],
 ) -> Result<(), DestinationInsideSource> {
     for destination in local_destinations {
-        if let Some(source_folder) = source_group
-            .source_folders()
+        if let Some(source) = sources
+            .list()
             .iter()
-            .find(|source_folder| source_folder.contains(destination))
+            .find(|source| source.folder.contains(destination))
         {
             return Err(DestinationInsideSource {
                 destination: destination.clone(),
-                source_folder: source_folder.clone(),
+                source_folder: source.folder.clone(),
             });
         }
     }
@@ -178,7 +179,7 @@ pub fn check_destinations_outside_sources(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::absolute_path;
+    use crate::test_support::{absolute_path, destination};
     use jiff::civil::time;
     use std::num::NonZeroU8;
     use uuid::Uuid;
@@ -187,8 +188,8 @@ mod tests {
         BackupPlan::new(
             BackupPlanId::from_uuid(Uuid::nil()),
             Name::new("Daily photos").unwrap(),
-            SourceGroupId::from_uuid(Uuid::nil()),
-            DestinationGroupId::from_uuid(Uuid::nil()),
+            sources(&["/home/anna/photos"]),
+            Destinations::new(vec![destination(1, None)]).unwrap(),
             schedule,
             RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
         )
@@ -204,13 +205,8 @@ mod tests {
         text.parse().unwrap()
     }
 
-    fn source_group(paths: &[&str]) -> SourceGroup {
-        SourceGroup::new(
-            SourceGroupId::from_uuid(Uuid::nil()),
-            Name::new("Home").unwrap(),
-            paths.iter().map(|path| absolute_path(path)).collect(),
-        )
-        .unwrap()
+    fn sources(paths: &[&str]) -> Sources {
+        Sources::new(paths.iter().map(|path| absolute_path(path)).collect()).unwrap()
     }
 
     fn folders(paths: &[&str]) -> Vec<AbsolutePath> {
@@ -262,7 +258,7 @@ mod tests {
 
     #[test]
     fn should_accept_destinations_outside_sources() {
-        let sources = source_group(&["/home/anna/photos"]);
+        let sources = sources(&["/home/anna/photos"]);
         let destinations = folders(&["/mnt/nas", "/home/anna/backups"]);
 
         assert_eq!(
@@ -273,7 +269,7 @@ mod tests {
 
     #[test]
     fn should_reject_local_destination_inside_source() {
-        let sources = source_group(&["/home/anna/documents", "/home/anna/photos"]);
+        let sources = sources(&["/home/anna/documents", "/home/anna/photos"]);
         let destinations = folders(&["/mnt/nas", "/home/anna/photos/backup"]);
 
         assert_eq!(

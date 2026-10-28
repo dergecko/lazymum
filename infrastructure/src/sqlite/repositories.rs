@@ -5,12 +5,8 @@ use std::future::Future;
 use application::ports::repository::{Aggregate, Repository, RepositoryError};
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::DestinationGroup;
-use domain::configuration::source_group::SourceGroup;
 
-use super::documents::{
-    BackupPlaceDocument, DestinationGroupDocument, Document, PlanDocument, SourceGroupDocument,
-};
+use super::documents::{BackupPlaceDocument, Document, PlanDocument};
 use super::{IntoRepositoryError, SqliteDatabase};
 
 /// Implements [`Repository`] for an aggregate stored as a document, given the table's statements.
@@ -98,26 +94,6 @@ pub(super) fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, Rep
 }
 
 document_repository!(
-    SourceGroup,
-    SourceGroupDocument,
-    find: "SELECT document FROM source_groups WHERE id = ?",
-    list: "SELECT document FROM source_groups",
-    save: "INSERT INTO source_groups (id, document) VALUES (?, ?)
-           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
-    delete: "DELETE FROM source_groups WHERE id = ?",
-);
-
-document_repository!(
-    DestinationGroup,
-    DestinationGroupDocument,
-    find: "SELECT document FROM destination_groups WHERE id = ?",
-    list: "SELECT document FROM destination_groups",
-    save: "INSERT INTO destination_groups (id, document) VALUES (?, ?)
-           ON CONFLICT (id) DO UPDATE SET document = excluded.document",
-    delete: "DELETE FROM destination_groups WHERE id = ?",
-);
-
-document_repository!(
     BackupPlan,
     PlanDocument,
     find: "SELECT document FROM plans WHERE id = ?",
@@ -145,11 +121,11 @@ mod tests {
 
     use domain::configuration::backup_place::PlaceKind;
     use domain::configuration::backup_plan::UsbTriggerMode;
-    use domain::configuration::destination_group::Destination;
+    use domain::configuration::destinations::{Destination, Destinations};
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::{Schedule, Weekdays};
-    use domain::configuration::source_group::{Source, SourceName};
-    use domain::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
+    use domain::configuration::sources::{Source, SourceName, Sources};
+    use domain::ids::{BackupPlaceId, BackupPlanId};
     use domain::name::Name;
     use domain::relative_path::RelativePath;
     use jiff::civil::{Weekday, time};
@@ -160,35 +136,6 @@ mod tests {
 
     async fn database() -> SqliteDatabase {
         SqliteDatabase::in_memory().await.unwrap()
-    }
-
-    fn source_group(id: u128, name: &str, folder: &str) -> SourceGroup {
-        SourceGroup::new(
-            SourceGroupId::from_uuid(Uuid::from_u128(id)),
-            Name::new(name).unwrap(),
-            vec![absolute_path(folder)],
-        )
-        .unwrap()
-    }
-
-    #[tokio::test]
-    async fn should_satisfy_the_repository_contract_for_source_groups() {
-        check_repository_contract(
-            database,
-            source_group(1, "Documents", "/home/anna/documents"),
-            source_group(2, "Photos", "/home/anna/photos"),
-            source_group(1, "Documents renamed", "/home/anna/papers"),
-        )
-        .await;
-    }
-
-    fn destination_group(id: u128, name: &str, destinations: Vec<Destination>) -> DestinationGroup {
-        DestinationGroup::new(
-            DestinationGroupId::from_uuid(Uuid::from_u128(id)),
-            Name::new(name).unwrap(),
-            destinations,
-        )
-        .unwrap()
     }
 
     fn usb_drive(device: u128, subfolder: Option<&str>) -> Destination {
@@ -202,8 +149,8 @@ mod tests {
         let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(Uuid::from_u128(id)),
             Name::new(name).unwrap(),
-            SourceGroupId::from_uuid(Uuid::from_u128(10)),
-            DestinationGroupId::from_uuid(Uuid::from_u128(20)),
+            Sources::new(vec![absolute_path("/home/anna")]).unwrap(),
+            Destinations::new(vec![folder_destination("/mnt/nas")]).unwrap(),
             schedule,
             RetentionPolicy::new(NonZeroU8::new(4).unwrap()),
         );
@@ -219,21 +166,6 @@ mod tests {
             Name::new(name).unwrap(),
             kind,
         )
-    }
-
-    #[tokio::test]
-    async fn should_satisfy_the_repository_contract_for_destination_groups() {
-        check_repository_contract(
-            database,
-            destination_group(1, "NAS", vec![folder_destination("/mnt/nas")]),
-            destination_group(
-                2,
-                "USB",
-                vec![usb_drive(7, Some("backups/anna")), usb_drive(8, None)],
-            ),
-            destination_group(1, "NAS renamed", vec![usb_drive(7, None)]),
-        )
-        .await;
     }
 
     #[tokio::test]
@@ -264,6 +196,17 @@ mod tests {
         .await;
         let mut asks_first = plan(1, "Stick", None, true);
         asks_first.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+        asks_first.change_sources(
+            Sources::new(vec![
+                absolute_path("/home/anna/photos"),
+                absolute_path("/mnt/old/photos"),
+            ])
+            .unwrap(),
+        );
+        asks_first.change_destinations(
+            Destinations::new(vec![usb_drive(7, Some("backups/anna")), usb_drive(8, None)])
+                .unwrap(),
+        );
         check_repository_contract(
             database,
             plan(1, "Stick", None, true),
@@ -293,23 +236,22 @@ mod tests {
     #[tokio::test]
     async fn should_keep_a_source_name_that_differs_from_its_folder() {
         let database = database().await;
-        let group = SourceGroup::with_sources(
-            SourceGroupId::from_uuid(Uuid::from_u128(1)),
-            Name::new("Photos").unwrap(),
-            vec![Source {
+        let mut stored = plan(1, "Photos", None, true);
+        stored.change_sources(
+            Sources::with_names(vec![Source {
                 name: SourceName::new("Pictures").unwrap(),
                 folder: absolute_path("/home/anna/photos"),
-            }],
-        )
-        .unwrap();
+            }])
+            .unwrap(),
+        );
 
-        Repository::<SourceGroup>::save(&database, &group)
+        Repository::<BackupPlan>::save(&database, &stored)
             .await
             .unwrap();
 
-        let stored = Repository::<SourceGroup>::find(&database, group.id()).await;
+        let found = Repository::<BackupPlan>::find(&database, stored.id()).await;
 
-        assert_eq!(stored.unwrap(), Some(group));
+        assert_eq!(found.unwrap(), Some(stored));
     }
 
     #[tokio::test]
@@ -317,16 +259,16 @@ mod tests {
         let database = database().await;
         let id = Uuid::from_u128(1);
         let document = format!(
-            r#"{{"id":"{id}","name":"  ","sources":[{{"name":"anna","folder":"/home/anna"}}]}}"#
+            r#"{{"id":"{id}","name":"Daily","sources":[],"destinations":[],"schedule":null,"versions_to_keep":3,"is_enabled":true,"usb_trigger_mode":"StartAtOnce"}}"#
         );
-        sqlx::query("INSERT INTO source_groups (id, document) VALUES (?, ?)")
+        sqlx::query("INSERT INTO plans (id, document) VALUES (?, ?)")
             .bind(id.to_string())
             .bind(document)
             .execute(&database.pool)
             .await
             .unwrap();
 
-        let result = Repository::<SourceGroup>::find(&database, SourceGroupId::from_uuid(id)).await;
+        let result = Repository::<BackupPlan>::find(&database, BackupPlanId::from_uuid(id)).await;
 
         assert!(
             matches!(result, Err(RepositoryError::Corrupt(_))),

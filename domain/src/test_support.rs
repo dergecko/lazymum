@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 
 use crate::absolute_path::AbsolutePath;
-use crate::configuration::destination_group::Destination;
+use crate::configuration::destinations::Destination;
 use crate::ids::BackupPlaceId;
 use crate::relative_path::RelativePath;
 use crate::snapshot::change_plan::{FileAction, FileChange, PlannedFile};

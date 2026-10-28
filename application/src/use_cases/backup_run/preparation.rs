@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::sources::Sources;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{FailedFile, FailureReason, RunOutcome, RunStatistics};
 use domain::snapshot::change_plan::{ChangePlan, plan_changes};
@@ -37,7 +37,7 @@ impl<P: Ports> BackupRun<P> {
     pub(super) async fn prepare_snapshot(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources_to_back_up: &Sources,
         layout: &DestinationLayout,
     ) -> Result<PreparedSnapshot, (RunOutcome, RunStatistics)> {
         let previous_snapshot_folder = layout
@@ -48,7 +48,7 @@ impl<P: Ports> BackupRun<P> {
             Some(folder) => self.manifest_of(folder).await,
             None => Manifest::default(),
         };
-        let sources = self.collect_source_files(source_group).await;
+        let sources = self.collect_source_files(sources_to_back_up).await;
         let change_plan = plan_changes(sources.files, &previous_manifest, &layout.capabilities);
         let ended_early = |outcome| {
             (
@@ -111,8 +111,8 @@ impl<P: Ports> BackupRun<P> {
         );
         let info = SnapshotInfo {
             computer: target.computer.clone(),
-            source_names: source_group
-                .sources()
+            source_names: sources_to_back_up
+                .list()
                 .iter()
                 .map(|source| source.name.clone())
                 .collect(),

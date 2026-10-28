@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::sources::Sources;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailedFile;
 use domain::snapshot::file_metadata::FileMetadata;
@@ -22,9 +22,9 @@ pub(super) struct SourceFiles {
 
 impl<P: Ports> BackupRun<P> {
     /// Walks every source folder. Each one is stored under its name, the same on every computer.
-    pub(super) async fn collect_source_files(&self, source_group: &SourceGroup) -> SourceFiles {
+    pub(super) async fn collect_source_files(&self, sources_to_back_up: &Sources) -> SourceFiles {
         let mut sources = SourceFiles::default();
-        for source in source_group.sources() {
+        for source in sources_to_back_up.list() {
             let source_folder = &source.folder;
             let prefix = source.name.as_folder();
             let in_snapshot = |relative_path: &RelativePath| prefix.join(relative_path);

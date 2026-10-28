@@ -136,7 +136,7 @@ fn should_build_the_new_plan_from_everything_entered() {
 
     assert_eq!(
         wizard.new_plan(&Localization::default()),
-        PlanWithGroupsView {
+        PlanChoicesView {
             name: "Documents".to_string(),
             source_folders: vec![PathBuf::from("/home/anna/Documents")],
             destinations: vec![DestinationChoiceView::NewFolder {
@@ -151,8 +151,6 @@ fn should_build_the_new_plan_from_everything_entered() {
             }),
             versions_to_keep: 7,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-            source_group_suffix: " (folders)".to_string(),
-            destination_group_suffix: " (destinations)".to_string(),
         }
     );
 }
@@ -324,8 +322,8 @@ fn weekly_at_half_past_six() -> ScheduleView {
 fn settings(schedule: Option<ScheduleView>) -> PlanSettingsView {
     PlanSettingsView {
         name: "Photos".to_string(),
-        source_group_id: api::ids::SourceGroupId(uuid::Uuid::from_u128(100)),
-        destination_group_id: api::ids::DestinationGroupId(uuid::Uuid::from_u128(200)),
+        source_folders: vec![PathBuf::from("/home/anna/Pictures")],
+        destinations: plan_destinations(),
         schedule,
         versions_to_keep: 7,
         usb_trigger_mode: UsbTriggerModeView::AskFirst,
@@ -348,8 +346,6 @@ fn plan_destinations() -> Vec<DestinationView> {
 fn wizard_from_plan(schedule: Option<ScheduleView>) -> Wizard {
     Wizard::from_plan(
         &settings(schedule),
-        &[PathBuf::from("/home/anna/Pictures")],
-        &plan_destinations(),
         vec![blue_stick(), nas()],
         &Localization::default(),
     )
@@ -415,13 +411,7 @@ fn should_send_the_plan_unchanged_when_nothing_was_edited(schedule: Option<Sched
 
 #[test]
 fn should_name_a_place_that_is_gone_with_a_placeholder() {
-    let wizard = Wizard::from_plan(
-        &settings(None),
-        &[PathBuf::from("/home/anna/Pictures")],
-        &plan_destinations(),
-        Vec::new(),
-        &Localization::default(),
-    );
+    let wizard = Wizard::from_plan(&settings(None), Vec::new(), &Localization::default());
 
     let PlaceChoice::Saved(place) = &wizard.chosen_places[0].place else {
         panic!("a saved place");

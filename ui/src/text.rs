@@ -215,8 +215,6 @@ impl Describe for RejectionReason {
 impl Describe for EntityKind {
     fn describe(&self, localization: &Localization) -> String {
         localization.text(match self {
-            Self::SourceGroup => "entity-source-group",
-            Self::DestinationGroup => "entity-destination-group",
             Self::BackupPlace => "entity-backup-place",
             Self::Plan => "entity-plan",
         })

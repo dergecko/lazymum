@@ -1,7 +1,7 @@
 //! Configuration commands, queries and the startup check.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::{DestinationChoiceView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView};
+use api::views::OutcomeView;
 use domain::ids::ExecutionRecordId;
 use domain::run::execution_record::{ExecutionRecord, RunTrigger};
 use uuid::Uuid;
@@ -11,34 +11,12 @@ use crate::ports::repository::Repository;
 use crate::testing::places::folder_destination;
 
 #[tokio::test]
-async fn should_create_a_source_group_and_announce_the_change() {
-    let mut fixture = Fixture::new();
-
-    let id = fixture.create_source_group("Photos", "/home/anna").await;
-
-    assert_eq!(
-        fixture.published_events(),
-        vec![Event::ConfigurationChanged]
-    );
-    match fixture.query(Query::ListSourceGroups).await {
-        QueryResult::SourceGroups(groups) => {
-            assert_eq!(groups.len(), 1);
-            assert_eq!(groups[0].id, id);
-            assert_eq!(groups[0].name, "Photos");
-            assert_eq!(groups[0].source_folders, vec![path("/home/anna")]);
-        }
-        other => panic!("unexpected answer {other:?}"),
-    }
-}
-
-#[tokio::test]
 async fn should_reject_invalid_input_without_announcing_a_change() {
     let mut fixture = Fixture::new();
 
     let result = fixture
-        .command(Command::CreateSourceGroup {
-            name: "   ".to_string(),
-            source_folders: vec![path("/home/anna")],
+        .command(Command::CreatePlan {
+            plan: plan_choices("   ", &["/home/anna"]),
         })
         .await;
 
@@ -52,48 +30,12 @@ async fn should_reject_invalid_input_without_announcing_a_change() {
 }
 
 #[tokio::test]
-async fn should_reject_deleting_a_group_a_plan_uses() {
-    let fixture = Fixture::new();
-    fixture.create_plan("Daily").await;
-    let source_group_id = match fixture.query(Query::ListSourceGroups).await {
-        QueryResult::SourceGroups(groups) => groups[0].id,
-        other => panic!("unexpected answer {other:?}"),
-    };
-
-    let result = fixture
-        .command(Command::DeleteSourceGroup {
-            id: source_group_id,
-        })
-        .await;
-
-    assert_eq!(
-        result,
-        Err(CommandRejected {
-            reason: RejectionReason::InUse {
-                plan_names: vec!["Daily".to_string()]
-            }
-        })
-    );
-}
-
-#[tokio::test]
-async fn should_create_a_plan_with_its_own_groups_in_one_command() {
+async fn should_create_a_plan_with_its_folders_and_destinations_in_one_command() {
     let mut fixture = Fixture::new();
 
     let result = fixture
-        .command(Command::CreatePlanWithNewGroups {
-            new_plan: PlanWithGroupsView {
-                name: "Photos".to_string(),
-                source_folders: vec![path("/home/anna")],
-                destinations: vec![DestinationChoiceView::NewFolder {
-                    path: path("/mnt/nas"),
-                }],
-                schedule: None,
-                versions_to_keep: 3,
-                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-                source_group_suffix: " (folders)".to_string(),
-                destination_group_suffix: " (destinations)".to_string(),
-            },
+        .command(Command::CreatePlan {
+            plan: plan_choices("Photos", &["/home/anna"]),
         })
         .await;
 
@@ -105,36 +47,21 @@ async fn should_create_a_plan_with_its_own_groups_in_one_command() {
         vec![Event::ConfigurationChanged]
     );
     match fixture.query(Query::ListPlans).await {
-        QueryResult::Plans(plans) => assert_eq!(plans[0].id, plan_id),
+        QueryResult::Plans(plans) => {
+            assert_eq!(plans[0].id, plan_id);
+            assert_eq!(plans[0].settings.source_folders, vec![path("/home/anna")]);
+            assert_eq!(plans[0].settings.destinations.len(), 1);
+        }
         other => panic!("unexpected answer {other:?}"),
-    }
-    match fixture.query(Query::ListSourceGroups).await {
-        QueryResult::SourceGroups(groups) => assert_eq!(groups[0].name, "Photos (folders)"),
-        other => panic!("unexpected answer {other:?}"),
-    }
-}
-
-fn plan_with_groups(name: &str, source_folders: &[&str]) -> PlanWithGroupsView {
-    PlanWithGroupsView {
-        name: name.to_string(),
-        source_folders: source_folders.iter().map(|folder| path(folder)).collect(),
-        destinations: vec![DestinationChoiceView::NewFolder {
-            path: path("/mnt/nas"),
-        }],
-        schedule: None,
-        versions_to_keep: 3,
-        usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-        source_group_suffix: " (folders)".to_string(),
-        destination_group_suffix: " (destinations)".to_string(),
     }
 }
 
 #[tokio::test]
-async fn should_edit_a_plan_with_its_groups_and_announce_the_change() {
+async fn should_edit_a_plan_and_announce_the_change() {
     let mut fixture = Fixture::new();
     let Ok(CommandAccepted::PlanCreated(plan_id)) = fixture
-        .command(Command::CreatePlanWithNewGroups {
-            new_plan: plan_with_groups("Photos", &["/home/anna/photos"]),
+        .command(Command::CreatePlan {
+            plan: plan_choices("Photos", &["/home/anna/photos"]),
         })
         .await
     else {
@@ -143,9 +70,9 @@ async fn should_edit_a_plan_with_its_groups_and_announce_the_change() {
     fixture.published_events();
 
     let result = fixture
-        .command(Command::EditPlanWithGroups {
+        .command(Command::EditPlanChoices {
             id: plan_id,
-            plan: plan_with_groups("Family photos", &["/home/anna/photos", "/home/anna/videos"]),
+            plan: plan_choices("Family photos", &["/home/anna/photos", "/home/anna/videos"]),
         })
         .await;
 
@@ -155,14 +82,10 @@ async fn should_edit_a_plan_with_its_groups_and_announce_the_change() {
         vec![Event::ConfigurationChanged]
     );
     match fixture.query(Query::ListPlans).await {
-        QueryResult::Plans(plans) => assert_eq!(plans[0].settings.name, "Family photos"),
-        other => panic!("unexpected answer {other:?}"),
-    }
-    match fixture.query(Query::ListSourceGroups).await {
-        QueryResult::SourceGroups(groups) => {
-            assert_eq!(groups[0].name, "Family photos (folders)");
+        QueryResult::Plans(plans) => {
+            assert_eq!(plans[0].settings.name, "Family photos");
             assert_eq!(
-                groups[0].source_folders,
+                plans[0].settings.source_folders,
                 vec![path("/home/anna/photos"), path("/home/anna/videos")]
             );
         }
@@ -209,22 +132,16 @@ async fn should_refuse_history_pages_without_entries() {
 }
 
 #[tokio::test]
-async fn should_refuse_to_update_an_unknown_plan() {
+async fn should_refuse_to_edit_an_unknown_plan() {
     let fixture = Fixture::new();
-    let plan_id = fixture.create_plan("Daily").await;
-    let settings = match fixture.query(Query::ListPlans).await {
-        QueryResult::Plans(plans) => plans[0].settings.clone(),
-        other => panic!("unexpected answer {other:?}"),
-    };
 
     let result = fixture
-        .command(Command::UpdatePlan {
+        .command(Command::EditPlanChoices {
             id: BackupPlanId(Uuid::from_u128(u128::MAX)),
-            settings,
+            plan: plan_choices("Daily", &["/home/anna"]),
         })
         .await;
 
-    assert_ne!(BackupPlanId(Uuid::from_u128(u128::MAX)), plan_id);
     assert_eq!(
         result,
         Err(CommandRejected {
@@ -432,8 +349,8 @@ async fn should_show_the_backup_places_with_their_plans_and_free_space() {
         .add_directory(&absolute_path("/mnt/nas"));
     fixture.ports.file_system.set_free_space_in_bytes(5_000);
     fixture
-        .command(Command::CreatePlanWithNewGroups {
-            new_plan: plan_with_groups("Photos", &["/home/anna/photos"]),
+        .command(Command::CreatePlan {
+            plan: plan_choices("Photos", &["/home/anna/photos"]),
         })
         .await
         .unwrap();

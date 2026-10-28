@@ -200,8 +200,6 @@ enum Pending {
     RegisterDrive,
     PlaceChange,
     BackupPlaces,
-    EditorSourceGroups,
-    EditorDestinationGroups,
     EditPlan,
     DeletePlan,
     Preferences,
@@ -370,10 +368,7 @@ impl ViewModel {
         wizard.is_creating = true;
         wizard.rejection = None;
         let new_plan = wizard.new_plan(&self.localization);
-        vec![self.command(
-            Command::CreatePlanWithNewGroups { new_plan },
-            Pending::CreatePlan,
-        )]
+        vec![self.command(Command::CreatePlan { plan: new_plan }, Pending::CreatePlan)]
     }
 
     /// Opens the page changing the plan and asks for what it shows, unless the plan runs.
@@ -385,25 +380,8 @@ impl ViewModel {
             return Vec::new();
         }
         let settings = card.plan.settings.clone();
-        let shared_with = self
-            .plans
-            .iter()
-            .filter(|other| other.plan.id != plan_id)
-            .filter(|other| {
-                other.plan.settings.source_group_id == settings.source_group_id
-                    || other.plan.settings.destination_group_id == settings.destination_group_id
-            })
-            .map(|other| other.plan.settings.name.clone())
-            .collect();
-        self.editor = Some(PlanEditor::new(plan_id, settings, shared_with));
-        vec![
-            self.ask(Query::ListSourceGroups, Pending::EditorSourceGroups),
-            self.ask(
-                Query::ListDestinationGroups,
-                Pending::EditorDestinationGroups,
-            ),
-            self.ask(Query::ListBackupPlaces, Pending::BackupPlaces),
-        ]
+        self.editor = Some(PlanEditor::new(plan_id, settings));
+        vec![self.ask(Query::ListBackupPlaces, Pending::BackupPlaces)]
     }
 
     /// Closes the page changing a plan without saving.
@@ -424,7 +402,7 @@ impl ViewModel {
         };
         editor.is_saving = true;
         form.rejection = None;
-        let command = Command::EditPlanWithGroups {
+        let command = Command::EditPlanChoices {
             id: editor.plan_id,
             plan: form.new_plan(&self.localization),
         };
@@ -699,18 +677,6 @@ impl ViewModel {
                     editor.receive_places(places.clone(), &self.localization);
                 }
                 self.places = places;
-                Vec::new()
-            }
-            (Some(Pending::EditorSourceGroups), QueryResult::SourceGroups(groups)) => {
-                if let Some(editor) = self.editor.as_mut() {
-                    editor.receive_source_groups(groups, &self.localization);
-                }
-                Vec::new()
-            }
-            (Some(Pending::EditorDestinationGroups), QueryResult::DestinationGroups(groups)) => {
-                if let Some(editor) = self.editor.as_mut() {
-                    editor.receive_destination_groups(groups, &self.localization);
-                }
                 Vec::new()
             }
             (Some(Pending::PlacesOverview), QueryResult::BackupPlacesOverview(overview)) => {

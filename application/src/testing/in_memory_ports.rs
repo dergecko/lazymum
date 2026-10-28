@@ -2,8 +2,6 @@
 
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::DestinationGroup;
-use domain::configuration::source_group::SourceGroup;
 use domain::run::execution_record::ExecutionRecord;
 use jiff::Zoned;
 
@@ -20,10 +18,6 @@ use crate::testing::sequential_id_generator::SequentialIdGenerator;
 /// [`Ports`] made of fakes that tests can set up and inspect directly.
 #[derive(Debug)]
 pub struct InMemoryPorts {
-    /// Stored source groups.
-    pub source_groups: InMemoryRepository<SourceGroup>,
-    /// Stored destination groups.
-    pub destination_groups: InMemoryRepository<DestinationGroup>,
     /// Stored plans.
     pub plans: InMemoryRepository<BackupPlan>,
     /// Backup places, folders and registered USB drives.
@@ -52,8 +46,6 @@ impl InMemoryPorts {
     /// Empty fakes with the clock at `now`.
     pub fn starting_at(now: Zoned) -> Self {
         Self {
-            source_groups: InMemoryRepository::default(),
-            destination_groups: InMemoryRepository::default(),
             plans: InMemoryRepository::default(),
             backup_places: InMemoryRepository::default(),
             history: InMemoryRepository::default(),
@@ -70,8 +62,6 @@ impl InMemoryPorts {
 }
 
 impl Ports for InMemoryPorts {
-    type SourceGroups = InMemoryRepository<SourceGroup>;
-    type DestinationGroups = InMemoryRepository<DestinationGroup>;
     type Plans = InMemoryRepository<BackupPlan>;
     type BackupPlaces = InMemoryRepository<BackupPlace>;
     type History = InMemoryRepository<ExecutionRecord>;
@@ -83,14 +73,6 @@ impl Ports for InMemoryPorts {
     type Autostart = InMemoryAutostart;
     type ComputerIds = InMemoryComputerIds;
     type HostName = FixedHostName;
-
-    fn source_groups(&self) -> &Self::SourceGroups {
-        &self.source_groups
-    }
-
-    fn destination_groups(&self) -> &Self::DestinationGroups {
-        &self.destination_groups
-    }
 
     fn plans(&self) -> &Self::Plans {
         &self.plans

@@ -63,8 +63,6 @@ rejection-autostart-failed = lazymum konnte nicht ändern, ob es mit dem Compute
 rejection-zero-page-size = Nichts anzuzeigen.
 rejection-engine-stopped = lazymum funktioniert nicht mehr. Bitte neu starten.
 
-entity-source-group = Die Liste der zu sichernden Ordner
-entity-destination-group = Die Liste der Sicherungsziele
 entity-backup-place = Der Sicherungsort
 entity-plan = Der Sicherungsplan
 
@@ -119,8 +117,6 @@ date-and-time-format = %d.%m.%Y %H:%M
 
 ## Namen, die der Assistent vorschlägt
 
-group-suffix-source = {" "}(Ordner)
-group-suffix-destination = {" "}(Ziele)
 plan-name-list = { $others } und { $last }
 
 ## Gemeinsame Schaltflächen
@@ -288,7 +284,6 @@ weekday-sunday = So
 
 editor-heading = { $plan } bearbeiten
 editor-explanation = Änderungen gelten ab der nächsten Sicherung.
-editor-shared = Das ändert auch { $plans }, die dieselben Ordner oder Sicherungsorte verwenden.
 editor-loading = Wird geladen…
 editor-removed-destinations = Ein entfernter Ort behält die Sicherungen, die schon darauf sind. lazymum löscht dort keine alten mehr.
 editor-save = Änderungen speichern

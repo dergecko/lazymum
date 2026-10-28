@@ -1,7 +1,7 @@
 //! The info file inside a snapshot: which computer made it and which sources it holds.
 
 use crate::computer::Computer;
-use crate::configuration::source_group::SourceName;
+use crate::configuration::sources::SourceName;
 use crate::ids::InvalidId;
 use crate::key_value_file::{key_values, line, value_of};
 use crate::relative_path::RelativePath;

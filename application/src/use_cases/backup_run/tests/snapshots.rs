@@ -1,6 +1,6 @@
 //! Writing, linking, pruning and reporting snapshots.
 
-use domain::configuration::source_group::SourceName;
+use domain::configuration::sources::SourceName;
 use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 
 use super::*;
@@ -307,7 +307,7 @@ async fn should_report_progress_until_everything_is_copied() {
 }
 
 #[tokio::test]
-async fn should_back_up_to_every_destination_of_the_group() {
+async fn should_back_up_to_every_destination_of_the_plan() {
     let fixture = Fixture::new();
     fixture.add_source_file("/home/anna/a.txt", b"a", 10);
     let plan = fixture

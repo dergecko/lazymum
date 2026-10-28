@@ -1,21 +1,18 @@
-//! Creating, changing and deleting source groups, destination groups, backup places and plans.
+//! Creating, changing and deleting backup places and plans.
 
 mod backup_places;
-mod destination_groups;
-mod plan_with_groups;
+mod plan_choices;
 mod plans;
-mod source_groups;
 
 use std::sync::Arc;
 
-pub use plan_with_groups::{DestinationChoice, PlanWithGroups};
-pub use plans::PlanSettings;
+pub use plan_choices::{DestinationChoice, PlanChoices};
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, BackupPlaceError};
 use domain::configuration::backup_plan::{BackupPlan, DestinationInsideSource};
-use domain::configuration::destination_group::{DestinationGroup, DestinationGroupError};
-use domain::configuration::source_group::{SourceGroup, SourceGroupError};
+use domain::configuration::destinations::{Destinations, DestinationsError};
+use domain::configuration::sources::SourcesError;
 use domain::name::Name;
 
 use crate::ports::Ports;
@@ -25,13 +22,13 @@ use crate::use_cases::{EntityKind, LookupError, find_existing};
 /// Reasons a configuration change was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigurationError {
-    /// No source group, destination group or plan with the given id exists.
+    /// No backup place or plan with the given id exists.
     #[error("{0:?} not found")]
     NotFound(EntityKind),
     /// Another item of the same kind already has this name.
     #[error("the name `{0}` is already taken")]
     NameTaken(Name),
-    /// The group is used by plans and can't be deleted.
+    /// The place is used by plans and can't be deleted.
     #[error("still used by the plans {plan_names:?}")]
     InUse {
         /// Names of the plans using it.
@@ -39,10 +36,10 @@ pub enum ConfigurationError {
     },
     /// The source folders are invalid.
     #[error(transparent)]
-    InvalidSourceGroup(#[from] SourceGroupError),
+    InvalidSources(#[from] SourcesError),
     /// The destinations are invalid.
     #[error(transparent)]
-    InvalidDestinationGroup(#[from] DestinationGroupError),
+    InvalidDestinations(#[from] DestinationsError),
     /// A plan would write into one of its own source folders.
     #[error(transparent)]
     DestinationInsideSource(#[from] DestinationInsideSource),
@@ -68,16 +65,16 @@ impl<P: Ports> Configuration<P> {
         Self { ports }
     }
 
-    /// The local folders the group writes to, for checking them against source folders.
+    /// The local folders the destinations write to, for checking them against source folders.
     ///
-    /// `unsaved_places` are places saved together with the group, looked at before the stored ones.
+    /// `unsaved_places` are places saved together with the plan, looked at before the stored ones.
     async fn local_folders_of(
         &self,
-        destination_group: &DestinationGroup,
+        destinations: &Destinations,
         unsaved_places: &[BackupPlace],
     ) -> Result<Vec<AbsolutePath>, ConfigurationError> {
         let mut folders = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in destinations.list() {
             let place = match unsaved_places
                 .iter()
                 .find(|place| place.id() == destination.place_id)
@@ -115,18 +112,6 @@ impl<P: Ports> Configuration<P> {
 /// Aggregates the user names. Names are unique per kind.
 trait Named {
     fn name(&self) -> &Name;
-}
-
-impl Named for SourceGroup {
-    fn name(&self) -> &Name {
-        SourceGroup::name(self)
-    }
-}
-
-impl Named for DestinationGroup {
-    fn name(&self) -> &Name {
-        DestinationGroup::name(self)
-    }
 }
 
 impl Named for BackupPlace {
@@ -168,7 +153,7 @@ impl From<LookupError> for ConfigurationError {
 }
 
 impl ConfigurationError {
-    /// The group is used by these plans, listed by name.
+    /// The place is used by these plans, listed by name.
     fn in_use_by(plans: &[BackupPlan]) -> Self {
         let mut plan_names: Vec<Name> = plans.iter().map(|plan| plan.name().clone()).collect();
         plan_names.sort();
@@ -183,10 +168,10 @@ pub(crate) mod test_support {
 
     use domain::absolute_path::AbsolutePath;
     use domain::configuration::backup_plan::BackupPlan;
-    use domain::configuration::destination_group::DestinationGroup;
+    use domain::configuration::destinations::Destinations;
     use domain::configuration::retention_policy::RetentionPolicy;
-    use domain::configuration::source_group::SourceGroup;
-    use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+    use domain::configuration::sources::Sources;
+    use domain::ids::BackupPlanId;
     use domain::name::Name;
     use uuid::Uuid;
 
@@ -215,22 +200,6 @@ pub(crate) mod test_support {
             }
         }
 
-        pub(crate) async fn store_source_group(
-            &self,
-            id: u128,
-            name: &str,
-            folders: &[&str],
-        ) -> SourceGroupId {
-            let group = SourceGroup::new(
-                source_group_id(id),
-                self::name(name),
-                absolute_paths(folders),
-            )
-            .unwrap();
-            self.ports.source_groups.save(&group).await.unwrap();
-            group.id()
-        }
-
         /// Stores a folder place for each `/`-separated folder, as picking them would.
         pub(crate) async fn store_folder_places(&self, folders: &[&str]) {
             for folder in folders {
@@ -242,10 +211,13 @@ pub(crate) mod test_support {
             }
         }
 
-        /// The folders the group's destinations write to, `None` for drives.
-        pub(crate) async fn stored_folders(&self, group: &DestinationGroup) -> Vec<AbsolutePath> {
+        /// The folders the destinations write to, leaving out drives.
+        pub(crate) async fn stored_folders(
+            &self,
+            destinations: &Destinations,
+        ) -> Vec<AbsolutePath> {
             let mut folders = Vec::new();
-            for destination in group.destinations() {
+            for destination in destinations.list() {
                 let place = self
                     .ports
                     .backup_places
@@ -258,36 +230,24 @@ pub(crate) mod test_support {
             folders
         }
 
-        pub(crate) async fn store_destination_group(
-            &self,
-            id: u128,
-            name: &str,
-            folders: &[&str],
-        ) -> DestinationGroupId {
-            self.store_folder_places(folders).await;
-            let destinations = folders
-                .iter()
-                .map(|folder| folder_destination(folder))
-                .collect();
-            let group =
-                DestinationGroup::new(destination_group_id(id), self::name(name), destinations)
-                    .unwrap();
-            self.ports.destination_groups.save(&group).await.unwrap();
-            group.id()
-        }
-
+        /// Stores a plan backing up `source_folders` to folder places for `destination_folders`.
         pub(crate) async fn store_plan(
             &self,
             id: u128,
             name: &str,
-            source_group_id: SourceGroupId,
-            destination_group_id: DestinationGroupId,
+            source_folders: &[&str],
+            destination_folders: &[&str],
         ) -> BackupPlanId {
+            self.store_folder_places(destination_folders).await;
+            let destinations = destination_folders
+                .iter()
+                .map(|folder| folder_destination(folder))
+                .collect();
             let plan = BackupPlan::new(
                 BackupPlanId::from_uuid(Uuid::from_u128(id)),
                 self::name(name),
-                source_group_id,
-                destination_group_id,
+                Sources::new(absolute_paths(source_folders)).unwrap(),
+                Destinations::new(destinations).unwrap(),
                 None,
                 RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
             );
@@ -302,13 +262,5 @@ pub(crate) mod test_support {
 
     pub(crate) fn absolute_paths(paths: &[&str]) -> Vec<AbsolutePath> {
         paths.iter().map(|path| absolute_path(path)).collect()
-    }
-
-    pub(crate) fn source_group_id(number: u128) -> SourceGroupId {
-        SourceGroupId::from_uuid(Uuid::from_u128(number))
-    }
-
-    pub(crate) fn destination_group_id(number: u128) -> DestinationGroupId {
-        DestinationGroupId::from_uuid(Uuid::from_u128(number))
     }
 }

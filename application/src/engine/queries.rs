@@ -24,26 +24,6 @@ impl<P: Ports> Engine<P> {
     async fn try_answer(&self, query: Query) -> Result<QueryResult, RejectionReason> {
         let by_name = Name::case_insensitive_key;
         Ok(match query {
-            Query::ListSourceGroups => {
-                let mut groups = self
-                    .ports
-                    .source_groups()
-                    .list()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
-                groups.sort_by_key(|group| by_name(group.name()));
-                QueryResult::SourceGroups(groups.to_view())
-            }
-            Query::ListDestinationGroups => {
-                let mut groups = self
-                    .ports
-                    .destination_groups()
-                    .list()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
-                groups.sort_by_key(|group| by_name(group.name()));
-                QueryResult::DestinationGroups(groups.to_view())
-            }
             Query::ListPlans => {
                 let mut plans = self
                     .ports

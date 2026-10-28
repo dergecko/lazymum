@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::DestinationInsideSource;
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{

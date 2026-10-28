@@ -4,9 +4,9 @@ use api::messages::{EntityKind as ApiEntityKind, RejectionReason};
 use domain::absolute_path::AbsolutePathError;
 use domain::configuration::backup_place::BackupPlaceError;
 use domain::configuration::backup_plan::DestinationInsideSource;
-use domain::configuration::destination_group::DestinationGroupError;
+use domain::configuration::destinations::DestinationsError;
 use domain::configuration::schedule::ScheduleError;
-use domain::configuration::source_group::SourceGroupError;
+use domain::configuration::sources::SourcesError;
 use domain::name::{MAXIMUM_NAME_LENGTH, NameError};
 
 use crate::ports::repository::RepositoryError;
@@ -39,19 +39,17 @@ impl IntoRejection for AbsolutePathError {
     }
 }
 
-impl IntoRejection for SourceGroupError {
+impl IntoRejection for SourcesError {
     fn into_rejection(self) -> RejectionReason {
         match self {
-            SourceGroupError::NoSourceFolders => RejectionReason::NoSourceFolders,
-            SourceGroupError::DuplicateSourceFolder(path) => {
-                RejectionReason::DuplicateSourceFolder {
-                    path: path.to_view(),
-                }
-            }
-            SourceGroupError::DuplicateSourceName(name) => RejectionReason::DuplicateSourceName {
+            SourcesError::NoSourceFolders => RejectionReason::NoSourceFolders,
+            SourcesError::DuplicateSourceFolder(path) => RejectionReason::DuplicateSourceFolder {
+                path: path.to_view(),
+            },
+            SourcesError::DuplicateSourceName(name) => RejectionReason::DuplicateSourceName {
                 name: name.to_string(),
             },
-            SourceGroupError::NestedSourceFolder { outer, inner } => {
+            SourcesError::NestedSourceFolder { outer, inner } => {
                 RejectionReason::NestedSourceFolder {
                     outer: outer.to_view(),
                     inner: inner.to_view(),
@@ -61,11 +59,11 @@ impl IntoRejection for SourceGroupError {
     }
 }
 
-impl IntoRejection for DestinationGroupError {
+impl IntoRejection for DestinationsError {
     fn into_rejection(self) -> RejectionReason {
         match self {
-            DestinationGroupError::NoDestinations => RejectionReason::NoDestinations,
-            DestinationGroupError::DuplicateDestination(destination) => {
+            DestinationsError::NoDestinations => RejectionReason::NoDestinations,
+            DestinationsError::DuplicateDestination(destination) => {
                 RejectionReason::DuplicateDestination {
                     destination: destination.to_view(),
                 }
@@ -96,8 +94,6 @@ impl ToView for EntityKind {
 
     fn to_view(&self) -> ApiEntityKind {
         match self {
-            EntityKind::SourceGroup => ApiEntityKind::SourceGroup,
-            EntityKind::DestinationGroup => ApiEntityKind::DestinationGroup,
             EntityKind::BackupPlace => ApiEntityKind::BackupPlace,
             EntityKind::Plan => ApiEntityKind::Plan,
         }
@@ -130,8 +126,8 @@ impl IntoRejection for ConfigurationError {
                     .map(|name| name.as_str().to_string())
                     .collect(),
             },
-            ConfigurationError::InvalidSourceGroup(error) => error.into_rejection(),
-            ConfigurationError::InvalidDestinationGroup(error) => error.into_rejection(),
+            ConfigurationError::InvalidSources(error) => error.into_rejection(),
+            ConfigurationError::InvalidDestinations(error) => error.into_rejection(),
             ConfigurationError::DestinationInsideSource(error) => error.into_rejection(),
             ConfigurationError::FolderAlreadySaved(path) => RejectionReason::FolderAlreadySaved {
                 path: path.to_view(),
@@ -194,7 +190,7 @@ mod tests {
 
     use domain::configuration::backup_plan::DestinationInsideSource;
 
-    use domain::configuration::source_group::SourceGroupError;
+    use domain::configuration::sources::SourcesError;
 
     use domain::name::Name;
 
@@ -211,7 +207,7 @@ mod tests {
     #[test_case(ConfigurationError::NotFound(EntityKind::Plan), RejectionReason::NotFound { kind: ApiEntityKind::Plan } ; "not found")]
     #[test_case(ConfigurationError::NameTaken(Name::new("Photos").unwrap()), RejectionReason::NameTaken { name: "Photos".to_string() } ; "name taken")]
     #[test_case(ConfigurationError::InUse { plan_names: vec![Name::new("Daily").unwrap()] }, RejectionReason::InUse { plan_names: vec!["Daily".to_string()] } ; "in use")]
-    #[test_case(ConfigurationError::InvalidSourceGroup(SourceGroupError::NestedSourceFolder { outer: absolute_path("/home/anna"), inner: absolute_path("/home/anna/photos") }), RejectionReason::NestedSourceFolder { outer: path("/home/anna"), inner: path("/home/anna/photos") } ; "nested source folder")]
+    #[test_case(ConfigurationError::InvalidSources(SourcesError::NestedSourceFolder { outer: absolute_path("/home/anna"), inner: absolute_path("/home/anna/photos") }), RejectionReason::NestedSourceFolder { outer: path("/home/anna"), inner: path("/home/anna/photos") } ; "nested source folder")]
     #[test_case(ConfigurationError::DestinationInsideSource(DestinationInsideSource { destination: absolute_path("/home/anna/backups"), source_folder: absolute_path("/home/anna") }), RejectionReason::DestinationInsideSource { destination: path("/home/anna/backups"), source_folder: path("/home/anna") } ; "destination inside source")]
     #[test_case(ConfigurationError::Repository(RepositoryError::Unavailable("database is locked".to_string())), RejectionReason::StorageUnavailable { message: "database is locked".to_string() } ; "storage unavailable")]
     fn should_turn_configuration_errors_into_rejections(

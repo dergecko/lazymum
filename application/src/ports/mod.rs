@@ -15,8 +15,6 @@ pub mod this_computer;
 
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::DestinationGroup;
-use domain::configuration::source_group::SourceGroup;
 
 use crate::ports::autostart::Autostart;
 use crate::ports::clock::Clock;
@@ -30,10 +28,6 @@ use crate::ports::this_computer::{ComputerIdRepository, HostName};
 
 /// All ports the use cases work with, bundled so use cases take a single type parameter.
 pub trait Ports: Send + Sync + 'static {
-    /// Storage of source groups.
-    type SourceGroups: Repository<SourceGroup>;
-    /// Storage of destination groups.
-    type DestinationGroups: Repository<DestinationGroup>;
     /// Storage of backup plans.
     type Plans: Repository<BackupPlan>;
     /// Storage of the backup places, folders and registered USB drives.
@@ -57,10 +51,6 @@ pub trait Ports: Send + Sync + 'static {
     /// This computer's name.
     type HostName: HostName;
 
-    /// Storage of source groups.
-    fn source_groups(&self) -> &Self::SourceGroups;
-    /// Storage of destination groups.
-    fn destination_groups(&self) -> &Self::DestinationGroups;
     /// Storage of backup plans.
     fn plans(&self) -> &Self::Plans;
     /// Storage of the backup places, folders and registered USB drives.

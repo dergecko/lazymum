@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 
 use crate::configuration::backup_plan::DestinationInsideSource;
-use crate::configuration::destination_group::Destination;
+use crate::configuration::destinations::Destination;
 use crate::ids::{BackupPlanId, ExecutionRecordId};
 use crate::relative_path::RelativePath;
 use crate::snapshot::change_plan::{CannotStoreReason, ChangeCounts};

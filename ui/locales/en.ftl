@@ -63,8 +63,6 @@ rejection-autostart-failed = lazymum couldn't change whether it starts with the 
 rejection-zero-page-size = Nothing to show.
 rejection-engine-stopped = lazymum stopped working. Please restart it.
 
-entity-source-group = list of folders to back up
-entity-destination-group = list of backup locations
 entity-backup-place = backup place
 entity-plan = backup plan
 
@@ -119,9 +117,6 @@ date-and-time-format = %Y-%m-%d %H:%M
 
 ## Names the wizard suggests
 
-# Leading spaces are kept with a quoted placeable, Fluent trims them otherwise.
-group-suffix-source = {" "}(folders)
-group-suffix-destination = {" "}(destinations)
 plan-name-list = { $others } and { $last }
 
 ## Common buttons
@@ -292,7 +287,6 @@ weekday-sunday = Su
 
 editor-heading = Edit { $plan }
 editor-explanation = Changes apply from the next backup.
-editor-shared = This also changes { $plans }, which use the same folders or backup places.
 editor-loading = Loading…
 editor-removed-destinations = A place you remove keeps the backups already on it. lazymum no longer deletes old ones there.
 editor-save = Save changes

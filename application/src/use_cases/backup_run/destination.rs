@@ -3,7 +3,7 @@
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ComputerId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailureReason;

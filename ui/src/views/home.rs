@@ -540,8 +540,8 @@ mod tests {
                 id: BackupPlanId(Uuid::nil()),
                 settings: api::views::PlanSettingsView {
                     name: "Photos".to_string(),
-                    source_group_id: api::ids::SourceGroupId(Uuid::nil()),
-                    destination_group_id: api::ids::DestinationGroupId(Uuid::nil()),
+                    source_folders: Vec::new(),
+                    destinations: Vec::new(),
                     schedule: None,
                     versions_to_keep: 3,
                     usb_trigger_mode: api::views::UsbTriggerModeView::StartAtOnce,

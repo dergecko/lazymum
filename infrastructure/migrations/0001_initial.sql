@@ -1,15 +1,5 @@
 -- Aggregates are stored as JSON documents written by the adapter. Columns exist only where queries need them.
 
-CREATE TABLE source_groups (
-    id TEXT PRIMARY KEY NOT NULL,
-    document TEXT NOT NULL
-);
-
-CREATE TABLE destination_groups (
-    id TEXT PRIMARY KEY NOT NULL,
-    document TEXT NOT NULL
-);
-
 CREATE TABLE plans (
     id TEXT PRIMARY KEY NOT NULL,
     document TEXT NOT NULL

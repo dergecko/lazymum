@@ -1,17 +1,31 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use api::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, CommandRejected, Event, Query, QueryResult};
-use api::views::{HistoryEntryView, PlanSettingsView, ScheduleView, UsbTriggerModeView};
+use api::views::{
+    DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, UsbTriggerModeView,
+};
 use tokio::sync::broadcast;
 
 use super::{EngineHandle, start_engine};
-use crate::ports::repository::Repository as _;
 use crate::testing::in_memory_computer::test_computer_id;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second, path};
-use crate::testing::places::{folder_destination_view, folder_place};
+
+/// A plan backing up the folders to `/mnt/nas`, as the wizard would send it.
+fn plan_choices(name: &str, source_folders: &[&str]) -> PlanChoicesView {
+    PlanChoicesView {
+        name: name.to_string(),
+        source_folders: source_folders.iter().map(|folder| path(folder)).collect(),
+        destinations: vec![DestinationChoiceView::NewFolder {
+            path: path("/mnt/nas"),
+        }],
+        schedule: None,
+        versions_to_keep: 3,
+        usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+    }
+}
 
 /// Longest a test waits for the engine before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -61,37 +75,6 @@ impl Fixture {
             .expect("the engine answers queries")
     }
 
-    async fn create_source_group(&self, name: &str, folder: &str) -> SourceGroupId {
-        match self
-            .command(Command::CreateSourceGroup {
-                name: name.to_string(),
-                source_folders: vec![path(folder)],
-            })
-            .await
-        {
-            Ok(CommandAccepted::SourceGroupCreated(id)) => id,
-            other => panic!("source group not created: {other:?}"),
-        }
-    }
-
-    async fn create_destination_group(&self, name: &str, folder: &str) -> DestinationGroupId {
-        self.ports
-            .backup_places
-            .save(&folder_place(folder))
-            .await
-            .unwrap();
-        match self
-            .command(Command::CreateDestinationGroup {
-                name: name.to_string(),
-                destinations: vec![folder_destination_view(folder)],
-            })
-            .await
-        {
-            Ok(CommandAccepted::DestinationGroupCreated(id)) => id,
-            other => panic!("destination group not created: {other:?}"),
-        }
-    }
-
     async fn create_plan(&self, name: &str) -> BackupPlanId {
         self.create_scheduled_plan(name, None).await
     }
@@ -101,25 +84,11 @@ impl Fixture {
         name: &str,
         schedule: Option<ScheduleView>,
     ) -> BackupPlanId {
-        let source_group_id = self
-            .create_source_group(&format!("{name} sources"), "/home/anna")
-            .await;
-        let destination_group_id = self
-            .create_destination_group(&format!("{name} destinations"), "/mnt/nas")
-            .await;
-        match self
-            .command(Command::CreatePlan {
-                settings: PlanSettingsView {
-                    name: name.to_string(),
-                    source_group_id,
-                    destination_group_id,
-                    schedule,
-                    versions_to_keep: 3,
-                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-                },
-            })
-            .await
-        {
+        let new_plan = PlanChoicesView {
+            schedule,
+            ..plan_choices(name, &["/home/anna"])
+        };
+        match self.command(Command::CreatePlan { plan: new_plan }).await {
             Ok(CommandAccepted::PlanCreated(id)) => id,
             other => panic!("plan not created: {other:?}"),
         }

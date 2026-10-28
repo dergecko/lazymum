@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, RunOutcome, RunStatistics, RunTrigger, SkipReason,

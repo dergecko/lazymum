@@ -38,8 +38,6 @@ impl LocalPorts {
 }
 
 impl Ports for LocalPorts {
-    type SourceGroups = SqliteDatabase;
-    type DestinationGroups = SqliteDatabase;
     type Plans = SqliteDatabase;
     type BackupPlaces = SqliteDatabase;
     type History = SqliteDatabase;
@@ -51,14 +49,6 @@ impl Ports for LocalPorts {
     type Autostart = SystemAutostart;
     type ComputerIds = SqliteDatabase;
     type HostName = SystemHostName;
-
-    fn source_groups(&self) -> &SqliteDatabase {
-        &self.database
-    }
-
-    fn destination_groups(&self) -> &SqliteDatabase {
-        &self.database
-    }
 
     fn plans(&self) -> &SqliteDatabase {
         &self.database

@@ -5,20 +5,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{
-    BackupPlaceId, BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId,
-};
-
-/// A source group with its folders.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceGroupView {
-    /// The group's id.
-    pub id: SourceGroupId,
-    /// The group's name.
-    pub name: String,
-    /// The folders backed up together.
-    pub source_folders: Vec<PathBuf>,
-}
+use crate::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 
 /// Where a plan writes backups: a backup place and the folder inside it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,17 +49,6 @@ pub enum PlaceKindView {
     },
     /// A USB drive, found wherever it is plugged in.
     UsbDrive,
-}
-
-/// A destination group with its destinations.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DestinationGroupView {
-    /// The group's id.
-    pub id: DestinationGroupId,
-    /// The group's name.
-    pub name: String,
-    /// The places backups are written to.
-    pub destinations: Vec<DestinationView>,
 }
 
 /// A local time of day.
@@ -124,10 +100,10 @@ pub enum ScheduleView {
 pub struct PlanSettingsView {
     /// The plan's name.
     pub name: String,
-    /// What is backed up.
-    pub source_group_id: SourceGroupId,
-    /// Where it is backed up to.
-    pub destination_group_id: DestinationGroupId,
+    /// The folders backed up.
+    pub source_folders: Vec<PathBuf>,
+    /// Where they are backed up to.
+    pub destinations: Vec<DestinationView>,
     /// When it runs automatically. `None` for manual and USB runs only.
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
@@ -148,7 +124,7 @@ pub enum UsbTriggerModeView {
 
 /// Everything the user chooses for a plan together with its folders and destinations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanWithGroupsView {
+pub struct PlanChoicesView {
     /// The plan's name.
     pub name: String,
     /// The folders to back up.
@@ -161,10 +137,6 @@ pub struct PlanWithGroupsView {
     pub versions_to_keep: u8,
     /// What happens when one of its USB drives is plugged in.
     pub usb_trigger_mode: UsbTriggerModeView,
-    /// Appended to the plan name to name its group of folders, e.g. " (folders)" in the user's language.
-    pub source_group_suffix: String,
-    /// Appended to the plan name to name its group of destinations.
-    pub destination_group_suffix: String,
 }
 
 /// A backup plan.

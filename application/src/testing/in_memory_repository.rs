@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::future::{Future, ready};
 use std::sync::Mutex;
 
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::BackupPlanId;
 use domain::run::execution_record::ExecutionRecord;
 
@@ -131,27 +131,28 @@ mod tests {
     use crate::testing::paths::absolute_path;
     use crate::testing::repository_contract::check_repository_contract;
 
-    use domain::configuration::source_group::SourceGroup;
-    use domain::ids::SourceGroupId;
+    use domain::configuration::backup_place::{BackupPlace, PlaceKind};
+    use domain::ids::BackupPlaceId;
     use domain::name::Name;
     use uuid::Uuid;
 
-    fn source_group(id: u128, name: &str) -> SourceGroup {
-        SourceGroup::new(
-            SourceGroupId::from_uuid(Uuid::from_u128(id)),
+    fn place(id: u128, name: &str) -> BackupPlace {
+        BackupPlace::new(
+            BackupPlaceId::from_uuid(Uuid::from_u128(id)),
             Name::new(name).unwrap(),
-            vec![absolute_path("/home/anna")],
+            PlaceKind::Folder {
+                path: absolute_path("/mnt/nas"),
+            },
         )
-        .unwrap()
     }
 
     #[tokio::test]
     async fn should_satisfy_the_repository_contract() {
         check_repository_contract(
             async || InMemoryRepository::default(),
-            source_group(1, "Documents"),
-            source_group(2, "Photos"),
-            source_group(1, "Documents renamed"),
+            place(1, "Documents"),
+            place(2, "Photos"),
+            place(1, "Documents renamed"),
         )
         .await;
     }
@@ -161,8 +162,8 @@ mod tests {
         let repository = InMemoryRepository::default();
         repository.fail_next_save(RepositoryError::Unavailable("disk full".to_string()));
 
-        let failed = repository.save(&source_group(1, "Documents")).await;
-        let succeeded = repository.save(&source_group(2, "Photos")).await;
+        let failed = repository.save(&place(1, "Documents")).await;
+        let succeeded = repository.save(&place(2, "Photos")).await;
 
         assert_eq!(
             failed,

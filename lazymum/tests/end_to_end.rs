@@ -9,7 +9,7 @@ use std::time::Duration;
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
 use api::views::{
-    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanChoicesView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
 use application::ports::this_computer::ComputerIdRepository;
@@ -86,8 +86,8 @@ impl App {
 
     async fn create_plan(&self, versions_to_keep: u8) -> BackupPlanId {
         let CommandAccepted::PlanCreated(plan_id) = self
-            .command(Command::CreatePlanWithNewGroups {
-                new_plan: PlanWithGroupsView {
+            .command(Command::CreatePlan {
+                plan: PlanChoicesView {
                     name: "Daily".to_string(),
                     source_folders: vec![self.path("home")],
                     destinations: vec![DestinationChoiceView::NewFolder {
@@ -96,8 +96,6 @@ impl App {
                     schedule: None,
                     versions_to_keep,
                     usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-                    source_group_suffix: " (folders)".to_string(),
-                    destination_group_suffix: " (destinations)".to_string(),
                 },
             })
             .await

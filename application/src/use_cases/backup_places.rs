@@ -44,17 +44,12 @@ impl<P: Ports> BackupPlaces<P> {
     pub async fn overview(&self) -> Result<Vec<PlaceOverview>, RepositoryError> {
         let mut places = self.ports.backup_places().list().await?;
         places.sort_by_key(|place| place.name().case_insensitive_key());
-        let destination_groups = self.ports.destination_groups().list().await?;
         let plans = self.ports.plans().list().await?;
         let mut overviews = Vec::new();
         for place in places {
             let mut used_by: Vec<Name> = plans
                 .iter()
-                .filter(|plan| {
-                    destination_groups.iter().any(|group| {
-                        group.id() == plan.destination_group_id() && group.targets_place(place.id())
-                    })
-                })
+                .filter(|plan| plan.destinations().targets_place(place.id()))
                 .map(|plan| plan.name().clone())
                 .collect();
             used_by.sort();

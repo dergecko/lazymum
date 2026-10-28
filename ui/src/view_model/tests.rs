@@ -1,8 +1,7 @@
-use api::ids::{DestinationGroupId, ExecutionRecordId, SourceGroupId};
+use api::ids::ExecutionRecordId;
 use api::views::{
-    BackupPlaceOverviewView, ConnectedDriveView, DestinationGroupView, DestinationView,
-    LanguageView, OutcomeView, PlaceKindView, PlanSettingsView, PreferencesView, SourceGroupView,
-    TriggerView, UsbTriggerModeView,
+    BackupPlaceOverviewView, ConnectedDriveView, DestinationView, LanguageView, OutcomeView,
+    PlaceKindView, PlanSettingsView, PreferencesView, TriggerView, UsbTriggerModeView,
 };
 use test_case::test_case;
 use uuid::Uuid;
@@ -21,8 +20,14 @@ fn plan(number: u128, name: &str) -> PlanView {
         id: plan_id(number),
         settings: PlanSettingsView {
             name: name.to_string(),
-            source_group_id: SourceGroupId(Uuid::from_u128(100)),
-            destination_group_id: DestinationGroupId(Uuid::from_u128(200)),
+            source_folders: vec![PathBuf::from("/home/anna/Pictures")],
+            destinations: vec![
+                nas_destination(),
+                DestinationView {
+                    place_id: device_id(7),
+                    subfolder: None,
+                },
+            ],
             schedule: None,
             versions_to_keep: 3,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
@@ -466,7 +471,7 @@ fn should_send_the_new_plan_and_wait_for_the_engine() {
 
     assert!(matches!(
         outgoing.as_slice(),
-        [Outgoing::Command { command: Command::CreatePlanWithNewGroups { new_plan }, .. }]
+        [Outgoing::Command { command: Command::CreatePlan { plan: new_plan }, .. }]
             if new_plan.name == "Documents"
     ));
     assert!(view_model.wizard.as_ref().unwrap().is_creating);
@@ -1450,22 +1455,6 @@ fn should_sum_up_how_all_plans_are_doing(
     assert_eq!(view_model.overall_status(), expected);
 }
 
-fn source_group(number: u128, folders: &[&str]) -> SourceGroupView {
-    SourceGroupView {
-        id: SourceGroupId(Uuid::from_u128(number)),
-        name: format!("Group {number}"),
-        source_folders: folders.iter().map(PathBuf::from).collect(),
-    }
-}
-
-fn destination_group(number: u128, destinations: Vec<DestinationView>) -> DestinationGroupView {
-    DestinationGroupView {
-        id: DestinationGroupId(Uuid::from_u128(number)),
-        name: format!("Group {number}"),
-        destinations,
-    }
-}
-
 fn blue_stick() -> BackupPlaceView {
     BackupPlaceView {
         id: device_id(7),
@@ -1491,40 +1480,12 @@ fn nas_destination() -> DestinationView {
     }
 }
 
-/// Answers the editor's questions about the plan of `plan()`, with a folder, the NAS and the blue stick.
+/// Answers the editor's question for the backup places of `plan()`, the NAS and the blue stick.
 fn answer_editor(view_model: &mut ViewModel, outgoing: &[Outgoing]) {
-    let answers = [
-        (
-            Query::ListSourceGroups,
-            QueryResult::SourceGroups(vec![
-                source_group(101, &["/home/bob"]),
-                source_group(100, &["/home/anna/Pictures"]),
-            ]),
-        ),
-        (
-            Query::ListDestinationGroups,
-            QueryResult::DestinationGroups(vec![destination_group(
-                200,
-                vec![
-                    nas_destination(),
-                    DestinationView {
-                        place_id: device_id(7),
-                        subfolder: None,
-                    },
-                ],
-            )]),
-        ),
-        (
-            Query::ListBackupPlaces,
-            QueryResult::BackupPlaces(vec![blue_stick(), nas()]),
-        ),
-    ];
-    for (query, result) in answers {
-        view_model.receive(Incoming::QueryAnswered {
-            request_id: request_for(outgoing, &query),
-            result,
-        });
-    }
+    view_model.receive(Incoming::QueryAnswered {
+        request_id: request_for(outgoing, &Query::ListBackupPlaces),
+        result: QueryResult::BackupPlaces(vec![blue_stick(), nas()]),
+    });
 }
 
 fn view_model_editing_photos() -> ViewModel {
@@ -1535,19 +1496,12 @@ fn view_model_editing_photos() -> ViewModel {
 }
 
 #[test]
-fn should_ask_for_the_folders_destinations_and_drives_when_opening_the_editor() {
+fn should_ask_for_the_backup_places_when_opening_the_editor() {
     let mut view_model = showing(vec![(plan(1, "Photos"), None)]);
 
     let outgoing = view_model.open_editor(plan_id(1));
 
-    assert_eq!(
-        queries(&outgoing),
-        vec![
-            Query::ListSourceGroups,
-            Query::ListDestinationGroups,
-            Query::ListBackupPlaces
-        ]
-    );
+    assert_eq!(queries(&outgoing), vec![Query::ListBackupPlaces]);
     let editor = view_model.editor.as_ref().unwrap();
     assert_eq!(editor.plan_name, "Photos");
     assert!(editor.form.is_none(), "the form waits for the answers");
@@ -1595,7 +1549,7 @@ fn should_send_the_edited_plan_and_close_the_editor_once_accepted() {
     match outgoing.as_slice() {
         [
             Outgoing::Command {
-                command: Command::EditPlanWithGroups { id, plan },
+                command: Command::EditPlanChoices { id, plan },
                 ..
             },
         ] => {
@@ -1704,25 +1658,6 @@ fn should_not_delete_a_plan_whose_editor_is_not_open() {
 
     let mut view_model = view_model_editing_photos();
     assert!(view_model.delete_plan(plan_id(3)).is_empty());
-}
-
-#[test]
-fn should_name_the_other_plans_sharing_a_list_with_the_edited_plan() {
-    let mut own_groups = plan(3, "Videos");
-    own_groups.settings.source_group_id = SourceGroupId(Uuid::from_u128(103));
-    own_groups.settings.destination_group_id = DestinationGroupId(Uuid::from_u128(203));
-    let mut view_model = showing(vec![
-        (plan(1, "Photos"), None),
-        (plan(2, "Music"), None),
-        (own_groups, None),
-    ]);
-
-    view_model.open_editor(plan_id(1));
-    let shared_with = view_model.editor.as_ref().unwrap().shared_with.clone();
-    view_model.open_editor(plan_id(3));
-
-    assert_eq!(shared_with, vec!["Music".to_string()]);
-    assert!(view_model.editor.as_ref().unwrap().shared_with.is_empty());
 }
 
 #[test]

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::destinations::Destination;
+use domain::configuration::sources::Sources;
 use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
@@ -82,7 +82,7 @@ pub struct NewestSnapshot {
 /// Reasons a run could not even start.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BackupRunError {
-    /// The plan or one of its groups doesn't exist.
+    /// The plan doesn't exist.
     #[error("{0:?} not found")]
     NotFound(EntityKind),
     /// The storage failed.
@@ -121,11 +121,11 @@ impl<P: Ports> BackupRun<P> {
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
-        let (plan, source_group, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
 
         let mut records = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             if stop.is_cancelled() {
                 break;
             }
@@ -142,7 +142,7 @@ impl<P: Ports> BackupRun<P> {
                 stop: &stop,
             };
             records.push(
-                self.run_on_destination(&target, &source_group, trigger)
+                self.run_on_destination(&target, plan.sources(), trigger)
                     .await?,
             );
         }
@@ -157,9 +157,9 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<(), BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             if !self
                 .discard_unfinished_snapshots_on(plan.id(), destination, computer.id)
                 .await
@@ -186,9 +186,9 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Vec<NewestSnapshot>, BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let mut folders = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             folders.push(self.newest_snapshot_on(plan.id(), destination).await);
         }
         Ok(folders)
@@ -199,9 +199,9 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let mut records = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             records.extend(
                 self.ports
                     .history()
@@ -231,30 +231,14 @@ impl<P: Ports> BackupRun<P> {
         outcome
     }
 
-    async fn load_plan(
-        &self,
-        plan_id: BackupPlanId,
-    ) -> Result<(BackupPlan, SourceGroup, DestinationGroup), BackupRunError> {
-        let plan = find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?;
-        let source_group = find_existing(
-            self.ports.source_groups(),
-            plan.source_group_id(),
-            EntityKind::SourceGroup,
-        )
-        .await?;
-        let destination_group = find_existing(
-            self.ports.destination_groups(),
-            plan.destination_group_id(),
-            EntityKind::DestinationGroup,
-        )
-        .await?;
-        Ok((plan, source_group, destination_group))
+    async fn load_plan(&self, plan_id: BackupPlanId) -> Result<BackupPlan, BackupRunError> {
+        Ok(find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?)
     }
 
     async fn run_on_destination(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources: &Sources,
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let layout = self.inspect_destination(target).await;
@@ -282,7 +266,7 @@ impl<P: Ports> BackupRun<P> {
 
         let (outcome, statistics) = match layout {
             Ok(layout) => {
-                let (outcome, statistics) = self.write_snapshot(target, source_group, layout).await;
+                let (outcome, statistics) = self.write_snapshot(target, sources, layout).await;
                 let outcome = self
                     .unless_drive_was_removed(target.destination, outcome)
                     .await;
@@ -324,10 +308,10 @@ impl<P: Ports> BackupRun<P> {
     async fn write_snapshot(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources: &Sources,
         layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
-        let prepared = match self.prepare_snapshot(target, source_group, &layout).await {
+        let prepared = match self.prepare_snapshot(target, sources, &layout).await {
             Ok(prepared) => prepared,
             Err(early_end) => return early_end,
         };

@@ -32,15 +32,6 @@ pub(crate) fn show(
         &localization.text("editor-explanation"),
     );
     ui.add_space(24.0);
-    if !editor.shared_with.is_empty() {
-        theme::notice(ui, "⚠", theme::WARNING, theme::WARNING_TINT, |ui| {
-            ui.label(localization.text_with(
-                "editor-shared",
-                &[("plans", editor.shared_with.join(", ").into())],
-            ));
-        });
-        ui.add_space(tiles::CARD_SPACING);
-    }
     let can_save = editor.can_save();
     let mut deletion = Deletion {
         plan_id: editor.plan_id,

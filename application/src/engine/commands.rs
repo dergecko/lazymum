@@ -18,85 +18,13 @@ impl<P: Ports> Engine<P> {
     ) -> Result<CommandAccepted, RejectionReason> {
         let configuration = &self.configuration;
         match command {
-            Command::CreateSourceGroup {
-                name,
-                source_folders,
-            } => {
-                let result = configuration
-                    .create_source_group(name.try_into_domain()?, source_folders.try_into_domain()?)
-                    .await;
-                self.accept_change(result, |id| {
-                    CommandAccepted::SourceGroupCreated(id.to_view())
-                })
-            }
-            Command::UpdateSourceGroup {
-                id,
-                name,
-                source_folders,
-            } => {
-                let result = configuration
-                    .update_source_group(
-                        id.into_domain(),
-                        name.try_into_domain()?,
-                        source_folders.try_into_domain()?,
-                    )
-                    .await;
-                self.accept_done(result)
-            }
-            Command::DeleteSourceGroup { id } => {
-                let result = configuration.delete_source_group(id.into_domain()).await;
-                self.accept_done(result)
-            }
-            Command::CreateDestinationGroup { name, destinations } => {
-                let result = configuration
-                    .create_destination_group(
-                        name.try_into_domain()?,
-                        destinations.try_into_domain()?,
-                    )
-                    .await;
-                self.accept_change(result, |id| {
-                    CommandAccepted::DestinationGroupCreated(id.to_view())
-                })
-            }
-            Command::UpdateDestinationGroup {
-                id,
-                name,
-                destinations,
-            } => {
-                let result = configuration
-                    .update_destination_group(
-                        id.into_domain(),
-                        name.try_into_domain()?,
-                        destinations.try_into_domain()?,
-                    )
-                    .await;
-                self.accept_done(result)
-            }
-            Command::DeleteDestinationGroup { id } => {
-                let result = configuration
-                    .delete_destination_group(id.into_domain())
-                    .await;
-                self.accept_done(result)
-            }
-            Command::CreatePlan { settings } => {
-                let result = configuration.create_plan(settings.try_into_domain()?).await;
+            Command::CreatePlan { plan: new_plan } => {
+                let result = configuration.create_plan(new_plan.try_into_domain()?).await;
                 self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
             }
-            Command::CreatePlanWithNewGroups { new_plan } => {
+            Command::EditPlanChoices { id, plan } => {
                 let result = configuration
-                    .create_plan_with_new_groups(new_plan.try_into_domain()?)
-                    .await;
-                self.accept_change(result, |id| CommandAccepted::PlanCreated(id.to_view()))
-            }
-            Command::EditPlanWithGroups { id, plan } => {
-                let result = configuration
-                    .edit_plan_with_groups(id.into_domain(), plan.try_into_domain()?)
-                    .await;
-                self.accept_done(result)
-            }
-            Command::UpdatePlan { id, settings } => {
-                let result = configuration
-                    .update_plan(id.into_domain(), settings.try_into_domain()?)
+                    .edit_plan(id.into_domain(), plan.try_into_domain()?)
                     .await;
                 self.accept_done(result)
             }

@@ -119,7 +119,7 @@ impl<P: Ports> PlansOnPlace<P> {
 #[cfg(test)]
 mod tests {
     use domain::computer::Computer;
-    use domain::configuration::source_group::SourceName;
+    use domain::configuration::sources::SourceName;
     use domain::ids::ComputerId;
     use uuid::Uuid;
 

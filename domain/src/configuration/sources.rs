@@ -1,25 +1,21 @@
-//! A named list of folders that are backed up together.
+//! The folders a plan backs up, each with the name it is stored under in a snapshot.
 
 use std::fmt;
 
 use crate::absolute_path::AbsolutePath;
-use crate::ids::SourceGroupId;
-use crate::name::Name;
 use crate::relative_path::RelativePath;
 use crate::snapshot::plan_folder::{free_folder_name, safe_folder_name};
 
 /// Folder name for a source that is a whole root, such as `/`.
 const ROOT_SOURCE_NAME: &str = "root";
 
-/// Folders backed up together, e.g. "Documents and Photos".
+/// The folders a plan backs up, at least one, none inside another and no name twice.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceGroup {
-    id: SourceGroupId,
-    name: Name,
+pub struct Sources {
     sources: Vec<Source>,
 }
 
-/// A folder of a source group and the name its files are stored under in a snapshot.
+/// A folder a plan backs up and the name its files are stored under in a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     /// The name inside the snapshot, the same on every computer that backs up the plan.
@@ -37,11 +33,11 @@ pub struct SourceName(String);
 #[error("`{0}` can't be the folder name of a source")]
 pub struct InvalidSourceName(pub String);
 
-/// Reasons the sources of a [`SourceGroup`] are invalid.
+/// Reasons a list of [`Sources`] is invalid.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum SourceGroupError {
-    /// A group needs at least one folder.
-    #[error("a source group needs at least one folder")]
+pub enum SourcesError {
+    /// A plan needs at least one folder.
+    #[error("a plan needs at least one folder")]
     NoSourceFolders,
     /// The same folder is listed twice.
     #[error("`{0}` is listed twice")]
@@ -99,69 +95,40 @@ impl fmt::Display for SourceName {
     }
 }
 
-impl SourceGroup {
-    /// Creates a group after validating its folders, naming each source after its folder.
-    pub fn new(
-        id: SourceGroupId,
-        name: Name,
-        source_folders: Vec<AbsolutePath>,
-    ) -> Result<Self, SourceGroupError> {
+impl Sources {
+    /// Validates the folders and names each source after its folder.
+    pub fn new(source_folders: Vec<AbsolutePath>) -> Result<Self, SourcesError> {
         validate_source_folders(&source_folders)?;
         Ok(Self {
-            id,
-            name,
             sources: name_sources(source_folders, &[]),
         })
     }
 
-    /// Creates a group whose sources already have names, e.g. stored ones or those of a backup.
-    pub fn with_sources(
-        id: SourceGroupId,
-        name: Name,
-        sources: Vec<Source>,
-    ) -> Result<Self, SourceGroupError> {
+    /// Validates sources that already have names, e.g. stored ones or those of a backup.
+    pub fn with_names(sources: Vec<Source>) -> Result<Self, SourcesError> {
         validate_sources(&sources)?;
-        Ok(Self { id, name, sources })
-    }
-
-    /// The group's id.
-    pub fn id(&self) -> SourceGroupId {
-        self.id
-    }
-
-    /// The group's name.
-    pub fn name(&self) -> &Name {
-        &self.name
+        Ok(Self { sources })
     }
 
     /// The sources in the order the user added them.
-    pub fn sources(&self) -> &[Source] {
+    pub fn list(&self) -> &[Source] {
         &self.sources
     }
 
     /// The folders in the order the user added them.
-    pub fn source_folders(&self) -> Vec<AbsolutePath> {
+    pub fn folders(&self) -> Vec<AbsolutePath> {
         self.sources
             .iter()
             .map(|source| source.folder.clone())
             .collect()
     }
 
-    /// Changes the name.
-    pub fn rename(&mut self, name: Name) {
-        self.name = name;
-    }
-
-    /// Replaces all folders, leaving the group unchanged when the new folders are invalid.
-    ///
-    /// A folder that stays keeps its name, so its files stay in the same snapshot folder.
-    pub fn replace_source_folders(
-        &mut self,
-        source_folders: Vec<AbsolutePath>,
-    ) -> Result<(), SourceGroupError> {
+    /// The same sources with other folders. A folder that stays keeps its name, so its files stay in the same snapshot folder.
+    pub fn with_folders(&self, source_folders: Vec<AbsolutePath>) -> Result<Self, SourcesError> {
         validate_source_folders(&source_folders)?;
-        self.sources = name_sources(source_folders, &self.sources);
-        Ok(())
+        Ok(Self {
+            sources: name_sources(source_folders, &self.sources),
+        })
     }
 }
 
@@ -187,7 +154,7 @@ fn name_sources(source_folders: Vec<AbsolutePath>, previous: &[Source]) -> Vec<S
         .collect()
 }
 
-fn validate_sources(sources: &[Source]) -> Result<(), SourceGroupError> {
+fn validate_sources(sources: &[Source]) -> Result<(), SourcesError> {
     let folders: Vec<AbsolutePath> = sources.iter().map(|source| source.folder.clone()).collect();
     validate_source_folders(&folders)?;
     for (index, source) in sources.iter().enumerate() {
@@ -195,20 +162,20 @@ fn validate_sources(sources: &[Source]) -> Result<(), SourceGroupError> {
             .iter()
             .any(|earlier| earlier.name.is_same_as(&source.name))
         {
-            return Err(SourceGroupError::DuplicateSourceName(source.name.clone()));
+            return Err(SourcesError::DuplicateSourceName(source.name.clone()));
         }
     }
     Ok(())
 }
 
-fn validate_source_folders(source_folders: &[AbsolutePath]) -> Result<(), SourceGroupError> {
+fn validate_source_folders(source_folders: &[AbsolutePath]) -> Result<(), SourcesError> {
     if source_folders.is_empty() {
-        return Err(SourceGroupError::NoSourceFolders);
+        return Err(SourcesError::NoSourceFolders);
     }
     for (index, folder) in source_folders.iter().enumerate() {
         for other in &source_folders[index + 1..] {
             if folder == other {
-                return Err(SourceGroupError::DuplicateSourceFolder(folder.clone()));
+                return Err(SourcesError::DuplicateSourceFolder(folder.clone()));
             }
             let (outer, inner) = if folder.contains(other) {
                 (folder, other)
@@ -217,7 +184,7 @@ fn validate_source_folders(source_folders: &[AbsolutePath]) -> Result<(), Source
             } else {
                 continue;
             };
-            return Err(SourceGroupError::NestedSourceFolder {
+            return Err(SourcesError::NestedSourceFolder {
                 outer: outer.clone(),
                 inner: inner.clone(),
             });
@@ -231,50 +198,57 @@ mod tests {
     use super::*;
     use crate::test_support::absolute_path;
     use test_case::test_case;
-    use uuid::Uuid;
 
     fn folders(paths: &[&str]) -> Vec<AbsolutePath> {
         paths.iter().map(|path| absolute_path(path)).collect()
     }
 
-    fn create(paths: &[&str]) -> Result<SourceGroup, SourceGroupError> {
-        SourceGroup::new(
-            SourceGroupId::from_uuid(Uuid::nil()),
-            Name::new("Documents").unwrap(),
-            folders(paths),
-        )
+    fn create(paths: &[&str]) -> Result<Sources, SourcesError> {
+        Sources::new(folders(paths))
+    }
+
+    fn source_name(text: &str) -> SourceName {
+        SourceName::new(text).unwrap()
+    }
+
+    fn names(sources: &Sources) -> Vec<&str> {
+        sources
+            .list()
+            .iter()
+            .map(|source| source.name.as_str())
+            .collect()
     }
 
     #[test]
     fn should_keep_folders_in_the_order_they_were_added() {
-        let group = create(&["/home/anna/photos", "/home/anna/documents"]).unwrap();
+        let sources = create(&["/home/anna/photos", "/home/anna/documents"]).unwrap();
 
         assert_eq!(
-            group.source_folders(),
+            sources.folders(),
             folders(&["/home/anna/photos", "/home/anna/documents"])
         );
     }
 
     #[test]
-    fn should_reject_group_without_folders() {
-        assert_eq!(create(&[]), Err(SourceGroupError::NoSourceFolders));
+    fn should_reject_no_folders() {
+        assert_eq!(create(&[]), Err(SourcesError::NoSourceFolders));
     }
 
     #[test]
     fn should_reject_folder_listed_twice() {
         assert_eq!(
             create(&["/home/anna/photos", "/home/anna/photos"]),
-            Err(SourceGroupError::DuplicateSourceFolder(absolute_path(
+            Err(SourcesError::DuplicateSourceFolder(absolute_path(
                 "/home/anna/photos"
             )))
         );
     }
 
     #[test]
-    fn should_reject_folder_inside_another_folder_of_the_group() {
+    fn should_reject_folder_inside_another_folder() {
         assert_eq!(
             create(&["/home/anna/photos/2026", "/home/anna"]),
-            Err(SourceGroupError::NestedSourceFolder {
+            Err(SourcesError::NestedSourceFolder {
                 outer: absolute_path("/home/anna"),
                 inner: absolute_path("/home/anna/photos/2026"),
             })
@@ -282,57 +256,24 @@ mod tests {
     }
 
     #[test]
-    fn should_replace_folders() {
-        let mut group = create(&["/home/anna/photos"]).unwrap();
-
-        group
-            .replace_source_folders(folders(&["/home/anna/music"]))
-            .unwrap();
-
-        assert_eq!(group.source_folders(), folders(&["/home/anna/music"]));
-    }
-
-    #[test]
-    fn should_keep_folders_when_replacement_is_invalid() {
-        let mut group = create(&["/home/anna/photos"]).unwrap();
-
-        let result = group.replace_source_folders(Vec::new());
-
-        assert_eq!(result, Err(SourceGroupError::NoSourceFolders));
-        assert_eq!(group.source_folders(), folders(&["/home/anna/photos"]));
-    }
-
-    fn source_name(text: &str) -> SourceName {
-        SourceName::new(text).unwrap()
-    }
-
-    fn names(group: &SourceGroup) -> Vec<&str> {
-        group
-            .sources()
-            .iter()
-            .map(|source| source.name.as_str())
-            .collect()
-    }
-
-    #[test]
     fn should_name_each_source_after_its_folder() {
-        let group = create(&["/home/anna/photos", "/home/anna/documents"]).unwrap();
+        let sources = create(&["/home/anna/photos", "/home/anna/documents"]).unwrap();
 
-        assert_eq!(names(&group), ["photos", "documents"]);
+        assert_eq!(names(&sources), ["photos", "documents"]);
     }
 
     #[test]
     fn should_number_sources_whose_folders_share_a_name() {
-        let group = create(&["/home/anna/photos", "/mnt/old/Photos", "/mnt/new/photos"]).unwrap();
+        let sources = create(&["/home/anna/photos", "/mnt/old/Photos", "/mnt/new/photos"]).unwrap();
 
-        assert_eq!(names(&group), ["photos", "Photos 2", "photos 3"]);
+        assert_eq!(names(&sources), ["photos", "Photos 2", "photos 3"]);
     }
 
     #[test]
     fn should_name_a_root_source_root() {
-        let group = create(&["/"]).unwrap();
+        let sources = create(&["/"]).unwrap();
 
-        assert_eq!(names(&group), ["root"]);
+        assert_eq!(names(&sources), ["root"]);
     }
 
     #[test_case("photos" ; "a plain name")]
@@ -354,43 +295,35 @@ mod tests {
 
     #[test]
     fn should_keep_the_names_of_folders_that_stay() {
-        let mut group = SourceGroup::with_sources(
-            SourceGroupId::from_uuid(Uuid::nil()),
-            Name::new("Documents").unwrap(),
-            vec![Source {
-                name: source_name("Pictures"),
-                folder: absolute_path("/home/anna/photos"),
-            }],
-        )
+        let sources = Sources::with_names(vec![Source {
+            name: source_name("Pictures"),
+            folder: absolute_path("/home/anna/photos"),
+        }])
         .unwrap();
 
-        group
-            .replace_source_folders(folders(&["/home/anna/Pictures", "/home/anna/photos"]))
+        let changed = sources
+            .with_folders(folders(&["/home/anna/Pictures", "/home/anna/photos"]))
             .unwrap();
 
-        assert_eq!(names(&group), ["Pictures 2", "Pictures"]);
+        assert_eq!(names(&changed), ["Pictures 2", "Pictures"]);
     }
 
     #[test]
     fn should_reject_two_sources_with_the_same_name() {
-        let result = SourceGroup::with_sources(
-            SourceGroupId::from_uuid(Uuid::nil()),
-            Name::new("Documents").unwrap(),
-            vec![
-                Source {
-                    name: source_name("photos"),
-                    folder: absolute_path("/home/anna/photos"),
-                },
-                Source {
-                    name: source_name("Photos"),
-                    folder: absolute_path("/mnt/old/photos"),
-                },
-            ],
-        );
+        let result = Sources::with_names(vec![
+            Source {
+                name: source_name("photos"),
+                folder: absolute_path("/home/anna/photos"),
+            },
+            Source {
+                name: source_name("Photos"),
+                folder: absolute_path("/mnt/old/photos"),
+            },
+        ]);
 
         assert_eq!(
             result,
-            Err(SourceGroupError::DuplicateSourceName(source_name("Photos")))
+            Err(SourcesError::DuplicateSourceName(source_name("Photos")))
         );
     }
 }
