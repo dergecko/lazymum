@@ -31,8 +31,12 @@ fn relative_path(text: &str) -> RelativePath {
 }
 
 /// Where a source file ends up inside a snapshot, which mirrors its full path.
-fn mirrored(unix_style_path: &str) -> RelativePath {
-    absolute_path(unix_style_path).without_root().unwrap()
+/// Where a file below the source `/home/anna` is stored in a snapshot, under the source's name.
+fn stored_as(source_path: &str) -> RelativePath {
+    let inside_source = source_path
+        .strip_prefix("/home/anna/")
+        .expect("test sources are below /home/anna");
+    relative_path(&format!("anna/{inside_source}"))
 }
 
 struct Fixture {
@@ -158,7 +162,7 @@ impl Fixture {
     ) -> AbsolutePath {
         self.plan_folder(destination, plan_id)
             .join(&relative_path(snapshot))
-            .join(&mirrored(source_path))
+            .join(&stored_as(source_path))
     }
 
     /// Puts a file into a snapshot folder directly, e.g. to simulate an unfinished run.

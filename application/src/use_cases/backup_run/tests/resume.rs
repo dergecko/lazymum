@@ -128,7 +128,7 @@ async fn should_remove_entries_that_changed_or_vanished_on_the_source_while_stop
         .iter()
         .map(|file| file.relative_path.clone())
         .collect();
-    assert_eq!(paths, vec![mirrored("/home/anna/changed.txt")]);
+    assert_eq!(paths, vec![stored_as("/home/anna/changed.txt")]);
     assert_eq!(
         fixture
             .ports

@@ -12,7 +12,6 @@ use api::views::{
     DestinationChoiceView, HistoryEntryView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
-use domain::absolute_path::AbsolutePath;
 use filetime::FileTime;
 use infrastructure::sqlite::SqliteDatabase;
 use lazymum::LocalPorts;
@@ -157,19 +156,15 @@ impl App {
         names
     }
 
-    /// Where a file below `home` ends up inside a snapshot, which mirrors its full path.
+    /// Where a file below `home` ends up inside a snapshot, below the source name `home`.
     fn in_snapshot(&self, plan_id: BackupPlanId, snapshot: &str, home_relative: &str) -> PathBuf {
-        let mirrored = AbsolutePath::new(self.path("home"))
-            .unwrap()
-            .without_root()
-            .unwrap();
         self.plan_folder(plan_id)
             .join(snapshot)
-            .join(mirrored.as_str())
+            .join("home")
             .join(home_relative)
     }
 
-    /// Every file in a snapshot, `/`-separated and sorted, relative to the mirrored `home` folder.
+    /// Every file in a snapshot, `/`-separated and sorted, relative to the `home` source.
     fn files_in_snapshot(&self, plan_id: BackupPlanId, snapshot: &str) -> Vec<String> {
         let home = self.in_snapshot(plan_id, snapshot, "");
         let mut files = Vec::new();

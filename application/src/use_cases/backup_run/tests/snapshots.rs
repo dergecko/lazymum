@@ -4,7 +4,31 @@ use super::*;
 use crate::testing::places::folder_destination;
 
 #[tokio::test]
-async fn should_copy_source_files_into_a_new_snapshot_that_mirrors_their_paths() {
+async fn should_keep_sources_whose_folders_share_a_name_apart() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/notes.txt", b"new", 10);
+    fixture.add_source_file("/mnt/old/anna/notes.txt", b"old", 10);
+    let plan = fixture
+        .store_plan(&["/home/anna", "/mnt/old/anna"], &["/mnt/nas"], 3)
+        .await;
+
+    fixture.run(plan).await;
+
+    let snapshot = fixture
+        .plan_folder("/mnt/nas", plan)
+        .join(&relative_path(FIRST_SNAPSHOT));
+    let contents = |path: &str| {
+        fixture
+            .ports
+            .file_system
+            .file_contents(&snapshot.join(&relative_path(path)))
+    };
+    assert_eq!(contents("anna/notes.txt"), Some(b"new".to_vec()));
+    assert_eq!(contents("anna 2/notes.txt"), Some(b"old".to_vec()));
+}
+
+#[tokio::test]
+async fn should_copy_source_files_into_a_new_snapshot_below_the_source_name() {
     let fixture = Fixture::new();
     fixture.add_source_file("/home/anna/photos/beach.jpg", b"sand", 10);
     fixture.add_source_file("/home/anna/notes.txt", b"todo", 20);
@@ -197,7 +221,7 @@ async fn should_back_up_the_rest_and_report_unreadable_files() {
         records[0].outcome(),
         Some(&RunOutcome::PartialFailure {
             failed_files: vec![FailedFile {
-                relative_path: mirrored("/home/anna/mail.pst"),
+                relative_path: stored_as("/home/anna/mail.pst"),
                 problem: FileProblem::PermissionDenied,
             }]
         })

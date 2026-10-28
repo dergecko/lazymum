@@ -49,7 +49,7 @@ async fn should_rename_the_plan_folder_and_keep_building_on_its_snapshots() {
     let old_folder = absolute_path("/mnt/nas/lazymum/Old name");
     let earlier_file = old_folder
         .join(&relative_path("2026-05-11T10-00-00+0200"))
-        .join(&mirrored("/home/anna/a.txt"));
+        .join(&stored_as("/home/anna/a.txt"));
     fixture
         .ports
         .file_system
