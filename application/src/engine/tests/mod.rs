@@ -7,9 +7,17 @@ use api::views::{
     DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, TriggerView,
     UsbTriggerModeView,
 };
+use domain::computer::Computer;
+use domain::configuration::sources::SourceName;
+use domain::ids::ComputerId;
+use domain::name::Name;
+use domain::snapshot::plan_marker::PlanMarker;
+use domain::snapshot::snapshot_info::SnapshotInfo;
 use jiff::SignedDuration;
 use tokio::sync::broadcast;
+use uuid::Uuid;
 
+use super::conversion::IntoDomain;
 use super::{EngineHandle, start_engine};
 use crate::testing::in_memory_computer::test_computer_id;
 use crate::testing::in_memory_ports::InMemoryPorts;
@@ -154,9 +162,46 @@ async fn advance_until(fixture: &mut Fixture, matches: impl Fn(&Event) -> bool) 
     panic!("no matching event among {events:?}");
 }
 
+/// Puts the desktop's backup `snapshot` of plan `plan_id` named "Photos" with `/home/anna/notes.txt` onto the NAS.
+fn add_desktop_backup(ports: &InMemoryPorts, plan_id: BackupPlanId, snapshot: &str) {
+    let plan_folder = "/mnt/nas/lazymum/Photos";
+    let marker = PlanMarker {
+        plan_id: plan_id.into_domain(),
+        plan_name: Some(Name::new("Photos").unwrap()),
+        retention_policy: None,
+    };
+    let info = SnapshotInfo {
+        computer: Computer {
+            id: ComputerId::from_uuid(Uuid::from_u128(901)),
+            name: Name::new("desktop").unwrap(),
+        },
+        source_names: vec![SourceName::new("anna").unwrap()],
+    };
+    let files = [
+        (
+            format!("{plan_folder}/.lazymum-plan"),
+            marker.to_file_contents(),
+        ),
+        (
+            format!("{plan_folder}/{snapshot}/.lazymum-snapshot"),
+            info.to_file_contents(),
+        ),
+        (
+            format!("{plan_folder}/{snapshot}/anna/notes.txt"),
+            "desktop notes".to_string(),
+        ),
+    ];
+    for (path, contents) in files {
+        ports
+            .file_system
+            .add_file(&absolute_path(&path), contents.as_bytes(), at_second(20));
+    }
+}
+
 mod configuration;
 mod drive_watcher;
 mod drives;
 mod runs;
 mod schedules;
 mod sync;
+mod sync_watcher;
