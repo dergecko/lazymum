@@ -347,3 +347,27 @@ async fn should_tell_which_computer_made_the_backup_that_waits() {
     );
     assert_eq!(after_sync, None);
 }
+
+#[tokio::test]
+async fn should_wait_for_a_backup_another_computer_made_after_the_last_sync() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+    fixture.sync(plan).await;
+    let newer_desktop_snapshot = "2026-05-12T11-00-00+0200";
+    fixture.add_snapshot_by(
+        desktop(),
+        plan,
+        newer_desktop_snapshot,
+        &[("/home/anna/notes.txt", b"newest notes", 40)],
+    );
+
+    let waiting = fixture.backup_run.waiting_sync(plan).await.unwrap();
+
+    assert_eq!(
+        waiting,
+        Some(WaitingSync {
+            computer: desktop(),
+            snapshot: SnapshotId::from_folder_name(newer_desktop_snapshot).unwrap(),
+        })
+    );
+}
