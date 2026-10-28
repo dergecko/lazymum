@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1](https://github.com/dergecko/lazymum/compare/v0.1.0...v0.1.1) - 2026-10-28
+
+### Added
+
+- tell which files changed on both computers when syncing
+- ask to sync first when backup now finds a newer backup of another computer
+- keep unfinished snapshots of other computers
+- *(application)* write the plan marker and snapshot info during a backup
+- give the computer an id and a name
+- *(application)* store each source under its name in the snapshot
+- *(lazymum)* open no console window on windows and show startup errors in a dialog
+
+### Other
+
+- *(lazymum)* sync two computers through one place
+- keep the folders and destinations in the plan instead of separate groups
+- *(lazymum)* embed version information in the windows executable
+
 ## [0.1.0](https://github.com/dergecko/lazymum/releases/tag/v0.1.0) - 2026-10-28
 
 ### Added
