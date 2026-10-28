@@ -8,6 +8,8 @@ use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 
 use super::*;
+use domain::run::execution_record::SkipReason;
+
 use crate::use_cases::backup_run::SyncOutcome;
 
 /// A snapshot of this computer, an hour before the fixture's start time.
@@ -257,4 +259,72 @@ async fn should_leave_a_folder_alone_that_the_other_computer_does_not_back_up() 
         fixture.local_file("/home/anna/notes.txt"),
         Some(b"desktop notes".to_vec())
     );
+}
+
+#[tokio::test]
+async fn should_skip_a_scheduled_backup_while_a_newer_backup_of_another_computer_waits() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+    let (events, mut received) = mpsc::unbounded_channel();
+
+    let records = fixture
+        .backup_run
+        .run(
+            plan,
+            RunTrigger::Schedule,
+            RunScope::AllDestinations,
+            events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        records[0].outcome(),
+        Some(&RunOutcome::Skipped(
+            SkipReason::NewerBackupFromAnotherComputer
+        ))
+    );
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        [OWN_SNAPSHOT, DESKTOP_SNAPSHOT],
+        "nothing is backed up"
+    );
+    assert!(matches!(received.try_recv(), Ok(RunEvent::Skipped(_))));
+    assert_eq!(
+        fixture.ports.history.find(records[0].id()).await.unwrap(),
+        Some(records[0].clone())
+    );
+}
+
+#[tokio::test]
+async fn should_back_up_on_request_even_while_a_sync_waits() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
+}
+
+#[tokio::test]
+async fn should_back_up_on_schedule_again_once_synced() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+    fixture.sync(plan).await;
+    let (events, _received) = mpsc::unbounded_channel();
+
+    let records = fixture
+        .backup_run
+        .run(
+            plan,
+            RunTrigger::Schedule,
+            RunScope::AllDestinations,
+            events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
 }

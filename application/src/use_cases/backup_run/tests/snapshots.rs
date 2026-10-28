@@ -376,6 +376,7 @@ fn milestones(events: &[RunEvent]) -> Vec<String> {
                 record.destination(),
                 record.outcome()
             )),
+            RunEvent::Skipped(record) => Some(format!("skipped {:?}", record.outcome())),
             RunEvent::Progress(_) => None,
         })
         .collect()

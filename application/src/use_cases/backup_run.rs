@@ -15,7 +15,7 @@ use domain::configuration::destinations::Destination;
 use domain::configuration::sources::Sources;
 use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
-    ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
+    ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
 use domain::run::progress::Progress;
 use tokio::sync::mpsc::UnboundedSender;
@@ -48,6 +48,8 @@ pub enum RunEvent {
     Progress(RunProgress),
     /// A destination is done, with its finished history record.
     DestinationFinished(ExecutionRecord),
+    /// The run didn't start, with the record of the skipped run.
+    Skipped(ExecutionRecord),
 }
 
 /// Progress of a run on one destination.
@@ -115,6 +117,8 @@ impl<P: Ports> BackupRun<P> {
     /// Writes a snapshot to every destination and returns a history record for each one that started.
     ///
     /// Cancelling `stop` keeps the unfinished snapshot for the next run and starts no further destinations.
+    /// A scheduled or drive-triggered run is skipped while another computer's newer backup waits to be
+    /// synced, because a backup now would bury it under this computer's older files.
     pub async fn run(
         &self,
         plan_id: BackupPlanId,
@@ -125,6 +129,21 @@ impl<P: Ports> BackupRun<P> {
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
+        if matches!(trigger, RunTrigger::Schedule | RunTrigger::UsbDrive)
+            && self.is_sync_waiting(&plan, computer.id).await?
+        {
+            let skipped = ExecutionRecord::skipped(
+                ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+                plan_id,
+                trigger,
+                self.ports.clock().now().timestamp(),
+                SkipReason::NewerBackupFromAnotherComputer,
+            );
+            self.ports.history().save(&skipped).await?;
+            // A dropped receiver only means nobody watches the run.
+            let _ = events.send(RunEvent::Skipped(skipped.clone()));
+            return Ok(vec![skipped]);
+        }
 
         let mut records = Vec::new();
         for destination in plan.destinations().list() {

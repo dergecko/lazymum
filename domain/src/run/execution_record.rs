@@ -76,6 +76,8 @@ pub enum FailureReason {
 pub enum SkipReason {
     /// The plan was already running.
     AlreadyRunning,
+    /// Another computer made a newer backup this computer hasn't synced yet, so a backup would bury it.
+    NewerBackupFromAnotherComputer,
 }
 
 /// How a run ended.

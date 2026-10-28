@@ -244,6 +244,8 @@ pub enum FailureView {
 pub enum SkipReasonView {
     /// The plan was already running.
     AlreadyRunning,
+    /// Another computer made a newer backup this computer hasn't synced yet.
+    NewerBackupFromAnotherComputer,
 }
 
 /// How a run ended.

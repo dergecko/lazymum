@@ -171,6 +171,10 @@ impl<P: Ports> BackgroundRun<P> {
                     plan_id: plan_id.to_view(),
                     entry: record.to_view(),
                 },
+                RunEvent::Skipped(record) => Event::RunSkipped {
+                    plan_id: plan_id.to_view(),
+                    entry: record.to_view(),
+                },
             };
             let _ = self.events.send(event);
         }

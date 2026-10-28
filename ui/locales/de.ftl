@@ -9,6 +9,7 @@ outcome-failed = Fehlgeschlagen: { $reason }
 outcome-stopped = Angehalten, macht beim nächsten Mal dort weiter
 outcome-interrupted = Unterbrochen, weil lazymum geschlossen wurde, macht beim nächsten Mal dort weiter
 outcome-skipped-already-running = Übersprungen, lief bereits
+outcome-skipped-sync-first = Übersprungen, ein anderer Computer hat neuere Dateien gesichert. Erst abgleichen.
 outcome-stopped-started-over = Angehalten, die nächste Sicherung beginnt neu
 outcome-interrupted-started-over = Unterbrochen, weil lazymum geschlossen wurde, die nächste Sicherung beginnt neu
 outcome-device-removed-started-over = Fehlgeschlagen: das Laufwerk wurde abgezogen, die nächste Sicherung beginnt neu

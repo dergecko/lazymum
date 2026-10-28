@@ -82,6 +82,19 @@ impl<P: Ports> BackupRun<P> {
         Ok(SyncOutcome::Synced(records))
     }
 
+    /// Whether another computer made a backup newer than this computer's newest one and its last sync.
+    pub(super) async fn is_sync_waiting(
+        &self,
+        plan: &BackupPlan,
+        computer: ComputerId,
+    ) -> Result<bool, RepositoryError> {
+        let last_synced = self.last_synced_snapshot(plan.id()).await?;
+        Ok(self
+            .snapshot_to_sync(plan, computer, last_synced)
+            .await
+            .is_some())
+    }
+
     async fn back_up(
         &self,
         plan_id: BackupPlanId,

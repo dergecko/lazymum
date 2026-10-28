@@ -70,6 +70,23 @@ enum OutcomeDocument {
 #[derive(Serialize, Deserialize)]
 enum SkipReasonDocument {
     AlreadyRunning,
+    NewerBackupFromAnotherComputer,
+}
+
+impl SkipReasonDocument {
+    fn from_reason(reason: SkipReason) -> Self {
+        match reason {
+            SkipReason::AlreadyRunning => Self::AlreadyRunning,
+            SkipReason::NewerBackupFromAnotherComputer => Self::NewerBackupFromAnotherComputer,
+        }
+    }
+
+    fn into_reason(self) -> SkipReason {
+        match self {
+            Self::AlreadyRunning => SkipReason::AlreadyRunning,
+            Self::NewerBackupFromAnotherComputer => SkipReason::NewerBackupFromAnotherComputer,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -168,15 +185,13 @@ impl Document for ExecutionRecordDocument {
         let Some(destination) = self.destination else {
             // Only skipped runs of a whole plan have no destination.
             return match self.completion.map(|completion| completion.outcome) {
-                Some(OutcomeDocument::Skipped(SkipReasonDocument::AlreadyRunning)) => {
-                    Ok(ExecutionRecord::skipped(
-                        id,
-                        plan_id,
-                        trigger,
-                        self.started_at,
-                        SkipReason::AlreadyRunning,
-                    ))
-                }
+                Some(OutcomeDocument::Skipped(reason)) => Ok(ExecutionRecord::skipped(
+                    id,
+                    plan_id,
+                    trigger,
+                    self.started_at,
+                    reason.into_reason(),
+                )),
                 _ => Err("a record without destination must be a skipped run".to_string()),
             };
         };
@@ -230,9 +245,7 @@ impl OutcomeDocument {
             RunOutcome::Failed(reason) => Self::Failed(FailureDocument::from_reason(reason)),
             RunOutcome::Stopped => Self::Stopped,
             RunOutcome::Interrupted => Self::Interrupted,
-            RunOutcome::Skipped(SkipReason::AlreadyRunning) => {
-                Self::Skipped(SkipReasonDocument::AlreadyRunning)
-            }
+            RunOutcome::Skipped(reason) => Self::Skipped(SkipReasonDocument::from_reason(*reason)),
         }
     }
 
@@ -254,9 +267,7 @@ impl OutcomeDocument {
             Self::Failed(reason) => RunOutcome::Failed(reason.into_reason()?),
             Self::Stopped => RunOutcome::Stopped,
             Self::Interrupted => RunOutcome::Interrupted,
-            Self::Skipped(SkipReasonDocument::AlreadyRunning) => {
-                RunOutcome::Skipped(SkipReason::AlreadyRunning)
-            }
+            Self::Skipped(reason) => RunOutcome::Skipped(reason.into_reason()),
         })
     }
 }

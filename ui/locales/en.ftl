@@ -9,6 +9,7 @@ outcome-failed = Failed: { $reason }
 outcome-stopped = Stopped, continues where it left off next time
 outcome-interrupted = Interrupted because lazymum was closed, continues where it left off next time
 outcome-skipped-already-running = Skipped, it was already running
+outcome-skipped-sync-first = Skipped, another computer backed up newer files. Sync first.
 outcome-stopped-started-over = Stopped, the next backup starts over
 outcome-interrupted-started-over = Interrupted because lazymum was closed, the next backup starts over
 outcome-device-removed-started-over = Failed: the drive was unplugged, the next backup starts over

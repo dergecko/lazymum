@@ -34,6 +34,9 @@ impl Describe for OutcomeView {
             Self::Skipped {
                 reason: SkipReasonView::AlreadyRunning,
             } => localization.text("outcome-skipped-already-running"),
+            Self::Skipped {
+                reason: SkipReasonView::NewerBackupFromAnotherComputer,
+            } => localization.text("outcome-skipped-sync-first"),
         }
     }
 }
