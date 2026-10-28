@@ -1,6 +1,10 @@
 //! Writing, linking, pruning and reporting snapshots.
 
+use domain::configuration::source_group::SourceName;
+use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
+
 use super::*;
+use crate::ports::this_computer::ComputerIdRepository;
 use crate::testing::places::folder_destination;
 
 #[tokio::test]
@@ -94,6 +98,48 @@ async fn should_record_a_successful_run_with_its_statistics() {
         Some(record),
         "the finished record is stored"
     );
+}
+
+#[tokio::test]
+async fn should_describe_the_computer_and_the_sources_in_the_snapshot() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+
+    fixture.run(plan).await;
+
+    let info = fixture
+        .ports
+        .file_system
+        .file_contents(
+            &fixture
+                .plan_folder("/mnt/nas", plan)
+                .join(&relative_path(FIRST_SNAPSHOT))
+                .join(&snapshot_info_file()),
+        )
+        .map(|contents| SnapshotInfo::parse(&String::from_utf8(contents).unwrap()).unwrap())
+        .unwrap();
+    assert_eq!(info.computer.name.as_str(), "laptop");
+    assert_eq!(
+        Some(info.computer.id),
+        fixture.ports.computer_ids.load().await.unwrap()
+    );
+    assert_eq!(info.source_names, [SourceName::new("anna").unwrap()]);
+}
+
+#[tokio::test]
+async fn should_not_count_the_snapshot_info_as_a_backed_up_file() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"aaa", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+
+    let (records, _) = fixture.run(plan).await;
+
+    let change_counts = records[0].statistics().unwrap().change_counts;
+    assert_eq!(change_counts.files_deleted, 0);
+    assert_eq!(change_counts.files_unchanged, 1);
 }
 
 #[tokio::test]

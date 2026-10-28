@@ -10,6 +10,7 @@ use domain::snapshot::change_plan::{ChangePlan, plan_changes};
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::resumption::{ResumptionPlan, plan_resumption};
 use domain::snapshot::snapshot_folder::SnapshotFolder;
+use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 use domain::snapshot::space_requirement::SpaceRequirement;
 
 use super::destination::DestinationLayout;
@@ -106,6 +107,25 @@ impl<P: Ports> BackupRun<P> {
             self.remove_outdated_entries(&unfinished_folder, &resumption.entries_to_remove)
                 .await,
         );
+        let info = SnapshotInfo {
+            computer: target.computer.clone(),
+            source_names: source_group
+                .sources()
+                .iter()
+                .map(|source| source.name.clone())
+                .collect(),
+        };
+        if let Err(error) = self
+            .ports
+            .file_system()
+            .write_text_file(
+                &unfinished_folder.join(&snapshot_info_file()),
+                &info.to_file_contents(),
+            )
+            .await
+        {
+            return Err(ended_early(RunOutcome::Failed(error.into())));
+        }
         Ok(PreparedSnapshot {
             change_plan,
             resumption,

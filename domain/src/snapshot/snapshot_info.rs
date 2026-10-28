@@ -44,6 +44,11 @@ pub fn snapshot_info_file() -> RelativePath {
     single_folder(SNAPSHOT_INFO_FILE_NAME)
 }
 
+/// Whether `relative_path` inside a snapshot is its info file rather than a backed up file.
+pub fn is_snapshot_info_file(relative_path: &RelativePath) -> bool {
+    relative_path.as_str() == SNAPSHOT_INFO_FILE_NAME
+}
+
 impl SnapshotInfo {
     /// File contents in the current format.
     pub fn to_file_contents(&self) -> String {

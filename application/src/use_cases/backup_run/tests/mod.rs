@@ -7,6 +7,7 @@ use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
 use domain::snapshot::plan_folder::{PLAN_MARKER_FILE_NAME, marker_file};
+use domain::snapshot::plan_marker::PlanMarker;
 use domain::usb::marker_file::{Marker, marker_file_on};
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
@@ -37,6 +38,11 @@ fn stored_as(source_path: &str) -> RelativePath {
         .strip_prefix("/home/anna/")
         .expect("test sources are below /home/anna");
     relative_path(&format!("anna/{inside_source}"))
+}
+
+/// The marker the fixture's plan "Daily", keeping 3 versions, gets in its folder.
+fn daily_marker(plan_id: BackupPlanId) -> String {
+    format!("lazymum-plan\nversion=1\nplan_id={plan_id}\nplan_name=Daily\nversions_to_keep=3\n")
 }
 
 struct Fixture {
@@ -145,10 +151,8 @@ impl Fixture {
             .file_system
             .file_contents(&marker_file(&plan_folder))
         {
-            assert_eq!(
-                String::from_utf8(marker).unwrap().trim(),
-                plan_id.to_string()
-            );
+            let marker = PlanMarker::parse(&String::from_utf8(marker).unwrap()).unwrap();
+            assert_eq!(marker.plan_id, plan_id);
         }
         plan_folder
     }
@@ -213,7 +217,13 @@ impl Fixture {
     fn mark_plan_folder(&self, destination: &str, plan_id: BackupPlanId) {
         self.ports.file_system.add_file(
             &marker_file(&self.plan_folder(destination, plan_id)),
-            plan_id.to_string().as_bytes(),
+            PlanMarker {
+                plan_id,
+                plan_name: None,
+                retention_policy: None,
+            }
+            .to_file_contents()
+            .as_bytes(),
             at_second(0),
         );
     }

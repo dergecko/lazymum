@@ -8,6 +8,7 @@ mod source_scan;
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destination_group::{Destination, DestinationGroup};
 use domain::configuration::source_group::SourceGroup;
@@ -24,6 +25,7 @@ use crate::ports::clock::Clock;
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::this_computer::ThisComputer;
 use crate::use_cases::{EntityKind, LookupError, find_existing};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
@@ -120,6 +122,7 @@ impl<P: Ports> BackupRun<P> {
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let (plan, source_group, destination_group) = self.load_plan(plan_id).await?;
+        let computer = ThisComputer::new(self.ports.clone()).identify().await?;
 
         let mut records = Vec::new();
         for destination in destination_group.destinations() {
@@ -133,6 +136,7 @@ impl<P: Ports> BackupRun<P> {
             }
             let target = Target {
                 plan: &plan,
+                computer: &computer,
                 destination,
                 events: &events,
                 stop: &stop,
@@ -367,6 +371,7 @@ impl<P: Ports> BackupRun<P> {
 /// What a run on one destination works on.
 struct Target<'run> {
     plan: &'run BackupPlan,
+    computer: &'run Computer,
     destination: &'run Destination,
     events: &'run UnboundedSender<RunEvent>,
     stop: &'run CancellationToken,

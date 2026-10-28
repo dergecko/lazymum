@@ -10,9 +10,11 @@ use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::plan_folder::{backups_folder, marker_file, plan_folder_name};
+use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_folder::{
     SnapshotFolder, SnapshotFolders, classify_snapshot_folders, folders_to_prune,
 };
+use domain::snapshot::snapshot_info::is_snapshot_info_file;
 
 use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
@@ -82,13 +84,20 @@ impl<P: Ports> BackupRun<P> {
         })
     }
 
-    /// The files in a snapshot folder. An unreadable folder only costs a full copy.
+    /// The backed up files in a snapshot folder. An unreadable folder only costs a full copy.
     pub(super) async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
         self.ports
             .file_system()
             .walk(snapshot_folder)
             .await
-            .map(|walked| Manifest::new(walked.files))
+            .map(|walked| {
+                Manifest::new(
+                    walked
+                        .files
+                        .into_iter()
+                        .filter(|file| !is_snapshot_info_file(&file.relative_path)),
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -190,6 +199,8 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The plan's folder named after the plan, created with its marker or renamed if needed.
+    ///
+    /// The marker is rewritten, so another computer setting up the plan sees its current name.
     async fn prepare_plan_folder(
         &self,
         root: &AbsolutePath,
@@ -200,19 +211,33 @@ impl<P: Ports> BackupRun<P> {
             .backups_folder
             .join(&plan_folder_name(plan.name(), &search.taken_names));
         let file_system = self.ports.file_system();
+        let marker = PlanMarker {
+            plan_id: plan.id(),
+            plan_name: Some(plan.name().clone()),
+            retention_policy: Some(plan.retention_policy()),
+        }
+        .to_file_contents();
         match search.own_folder {
-            Some(own_folder) if own_folder == wanted_folder => Ok(own_folder),
             Some(own_folder) => {
                 // A folder that can't be renamed now keeps its old name until a later run.
-                match file_system.rename(&own_folder, &wanted_folder).await {
-                    Ok(()) => Ok(wanted_folder),
-                    Err(_) => Ok(own_folder),
-                }
+                let folder = if own_folder == wanted_folder {
+                    own_folder
+                } else {
+                    match file_system.rename(&own_folder, &wanted_folder).await {
+                        Ok(()) => wanted_folder,
+                        Err(_) => own_folder,
+                    }
+                };
+                // The marker still names the plan, so an outdated description costs nothing.
+                let _ = file_system
+                    .write_text_file(&marker_file(&folder), &marker)
+                    .await;
+                Ok(folder)
             }
             None => {
                 file_system.create_directory_all(&wanted_folder).await?;
                 file_system
-                    .write_text_file(&marker_file(&wanted_folder), &format!("{}\n", plan.id()))
+                    .write_text_file(&marker_file(&wanted_folder), &marker)
                     .await?;
                 Ok(wanted_folder)
             }
@@ -263,7 +288,9 @@ impl<P: Ports> BackupRun<P> {
             .read_text_file(&marker_file(folder))
             .await
             .ok()?;
-        contents.parse().ok()
+        PlanMarker::parse(&contents)
+            .ok()
+            .map(|marker| marker.plan_id)
     }
 
     /// The folder backups are written below, if the destination is available.

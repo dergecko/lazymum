@@ -131,7 +131,7 @@ impl App {
             .map(|entry| entry.unwrap().path())
             .find(|folder| {
                 std::fs::read_to_string(folder.join(".lazymum-plan"))
-                    .is_ok_and(|marker| marker.trim() == plan_id.0.to_string())
+                    .is_ok_and(|marker| marker.contains(&format!("plan_id={}", plan_id.0)))
             })
             .unwrap_or_else(|| backups_folder.join("Daily"))
     }
@@ -140,7 +140,8 @@ impl App {
     fn mark_plan_folder(&self, plan_id: BackupPlanId) {
         let plan_folder = self.plan_folder(plan_id);
         std::fs::create_dir_all(&plan_folder).unwrap();
-        std::fs::write(plan_folder.join(".lazymum-plan"), plan_id.0.to_string()).unwrap();
+        let marker = format!("lazymum-plan\nversion=1\nplan_id={}\n", plan_id.0);
+        std::fs::write(plan_folder.join(".lazymum-plan"), marker).unwrap();
     }
 
     fn snapshot_names(&self, plan_id: BackupPlanId) -> Vec<String> {
