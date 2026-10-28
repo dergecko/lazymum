@@ -9,7 +9,8 @@ use std::time::Duration;
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
 use api::views::{
-    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanChoicesView, UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanAdoptionView, PlanChoicesView,
+    PlanView, SourceView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
 use application::ports::this_computer::ComputerIdRepository;
@@ -23,9 +24,13 @@ use tokio::sync::broadcast;
 /// Longest a test waits for the engine before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// One computer running lazymum, with its own folder, database and id.
 struct App {
     _folder: TempDir,
     root: PathBuf,
+    /// The folder backups go to, `nas` in the computer's own folder unless it shares another's.
+    nas: PathBuf,
+    computer_id: ComputerId,
     engine: EngineHandle,
     events: broadcast::Receiver<Event>,
 }
@@ -34,12 +39,25 @@ impl App {
     async fn start() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(folder.path()).unwrap();
+        let nas = root.join("nas");
+        std::fs::create_dir_all(&nas).unwrap();
+        Self::start_in(folder, nas, computer_id()).await
+    }
+
+    /// A second computer backing up to the same `nas` folder.
+    async fn start_sharing(nas: PathBuf, computer_id: ComputerId) -> Self {
+        Self::start_in(tempfile::tempdir().unwrap(), nas, computer_id).await
+    }
+
+    async fn start_in(folder: TempDir, nas: PathBuf, computer_id: ComputerId) -> Self {
+        let root = dunce::canonicalize(folder.path()).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
-        std::fs::create_dir_all(root.join("nas")).unwrap();
-        let (engine, events) = start_on(&root).await;
+        let (engine, events) = start_on(&root, computer_id).await;
         Self {
             _folder: folder,
             root,
+            nas,
+            computer_id,
             engine,
             events,
         }
@@ -49,14 +67,18 @@ impl App {
         let Self {
             _folder,
             root,
+            nas,
+            computer_id,
             engine,
             ..
         } = self;
         drop(engine);
-        let (engine, events) = start_on(&root).await;
+        let (engine, events) = start_on(&root, computer_id).await;
         Self {
             _folder,
             root,
+            nas,
+            computer_id,
             engine,
             events,
         }
@@ -91,7 +113,7 @@ impl App {
                     name: "Daily".to_string(),
                     source_folders: vec![self.path("home")],
                     destinations: vec![DestinationChoiceView::NewFolder {
-                        path: self.path("nas"),
+                        path: self.nas.clone(),
                     }],
                     schedule: None,
                     versions_to_keep,
@@ -108,6 +130,23 @@ impl App {
     /// Runs the plan and returns its events up to the end of the run.
     async fn run(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
         self.command(Command::RunPlanNow { plan_id }).await;
+        self.events_until_run_finished(plan_id).await
+    }
+
+    /// Syncs the plan from another computer's newest backup and returns its events up to the end.
+    async fn sync(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
+        self.command(Command::SyncPlanNow { plan_id }).await;
+        self.events_until_run_finished(plan_id).await
+    }
+
+    async fn plans(&self) -> Vec<PlanView> {
+        match self.engine.query(Query::ListPlans).await {
+            QueryResult::Plans(plans) => plans,
+            other => panic!("no plans: {other:?}"),
+        }
+    }
+
+    async fn events_until_run_finished(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
         let mut events = Vec::new();
         loop {
             let event = tokio::time::timeout(PATIENCE, self.events.recv())
@@ -124,7 +163,7 @@ impl App {
 
     /// The folder whose marker names the plan, as the engine finds it.
     fn plan_folder(&self, plan_id: BackupPlanId) -> PathBuf {
-        let backups_folder = self.path("nas/lazymum");
+        let backups_folder = self.nas.join("lazymum");
         std::fs::read_dir(&backups_folder)
             .into_iter()
             .flatten()
@@ -195,11 +234,14 @@ fn computer_id() -> ComputerId {
     "00000000-0000-0000-0000-000000000384".parse().unwrap()
 }
 
-async fn start_on(root: &Path) -> (EngineHandle, broadcast::Receiver<Event>) {
+async fn start_on(
+    root: &Path,
+    computer_id: ComputerId,
+) -> (EngineHandle, broadcast::Receiver<Event>) {
     let database = SqliteDatabase::open(&root.join("lazymum.db"))
         .await
         .unwrap();
-    database.save(computer_id()).await.unwrap();
+    database.save(computer_id).await.unwrap();
     let engine = start_engine(Arc::new(LocalPorts::new(database)));
     let events = engine.subscribe();
     (engine, events)
@@ -384,4 +426,78 @@ async fn should_show_a_folder_picked_for_a_plan_as_a_backup_place_with_its_plan(
     assert_eq!(places[0].used_by, vec!["Daily".to_string()]);
     assert_eq!(places[0].location, Some(app.path("nas")));
     assert!(places[0].free_space_in_bytes.is_some_and(|free| free > 0));
+}
+
+#[tokio::test]
+async fn should_sync_two_computers_through_one_place() {
+    let mut desktop = App::start().await;
+    desktop.write_file("home/notes.txt", b"from the desktop", 100);
+    desktop.write_file("home/old.txt", b"deleted on the laptop", 100);
+    let plan_id = desktop.create_plan(5).await;
+    desktop.run(plan_id).await;
+    let laptop_id = "00000000-0000-0000-0000-000000000385".parse().unwrap();
+    let mut laptop = App::start_sharing(desktop.nas.clone(), laptop_id).await;
+
+    let QueryResult::PlansOnPlace(found) = laptop
+        .engine
+        .query(Query::ListPlansOnPlace {
+            folder: laptop.nas.clone(),
+        })
+        .await
+    else {
+        panic!("no plans on the place");
+    };
+    assert_eq!(found[0].plan_id, plan_id);
+    let source_names = &found[0].newest_backup.as_ref().unwrap().source_names;
+    assert_eq!(source_names, &["home".to_string()]);
+    laptop
+        .command(Command::AdoptPlan {
+            adoption: PlanAdoptionView {
+                plan_id,
+                name: "Daily".to_string(),
+                sources: vec![SourceView {
+                    name: "home".to_string(),
+                    folder: laptop.path("Documents"),
+                }],
+                destinations: vec![DestinationChoiceView::NewFolder {
+                    path: laptop.nas.clone(),
+                }],
+                schedule: None,
+                versions_to_keep: 5,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            },
+        })
+        .await;
+    assert!(laptop.plans().await[0].waiting_sync.is_some());
+    laptop.sync(plan_id).await;
+    assert_eq!(
+        read(&laptop.path("Documents/notes.txt")),
+        "from the desktop"
+    );
+    assert!(laptop.plans().await[0].waiting_sync.is_none());
+
+    laptop.write_file("Documents/notes.txt", b"changed on the laptop", 200);
+    std::fs::remove_file(laptop.path("Documents/old.txt")).unwrap();
+    laptop.write_file("Documents/new.txt", b"added on the laptop", 200);
+    laptop.run(plan_id).await;
+    let waiting = desktop.plans().await[0].waiting_sync.clone();
+    desktop.sync(plan_id).await;
+
+    assert!(
+        waiting.is_some(),
+        "the desktop sees the laptop's backup waiting"
+    );
+    assert_eq!(
+        read(&desktop.path("home/notes.txt")),
+        "changed on the laptop"
+    );
+    assert_eq!(read(&desktop.path("home/new.txt")), "added on the laptop");
+    assert!(!desktop.path("home/old.txt").exists());
+    assert!(desktop.plans().await[0].waiting_sync.is_none());
+    let names = desktop.snapshot_names(plan_id);
+    assert_eq!(
+        names.len(),
+        2,
+        "the desktop's and the laptop's backup, neither had changes to keep before syncing: {names:?}"
+    );
 }
