@@ -270,10 +270,19 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn should_name_a_root_source_root() {
         let sources = create(&["/"]).unwrap();
 
         assert_eq!(names(&sources), ["root"]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn should_name_a_drive_root_source_after_its_drive_letter() {
+        let sources = create(&["/"]).unwrap();
+
+        assert_eq!(names(&sources), ["C"]);
     }
 
     #[test_case("photos" ; "a plain name")]
