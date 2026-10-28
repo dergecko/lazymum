@@ -231,14 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_leading_spaces_of_suffixes() {
-        assert_eq!(
-            Localization::default().text("group-suffix-source"),
-            " (folders)"
-        );
-    }
-
-    #[test]
     fn should_show_the_key_of_a_missing_text() {
         assert_eq!(Localization::default().text("no-such-key"), "no-such-key");
     }

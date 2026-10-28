@@ -34,6 +34,7 @@ impl ToView for RunTrigger {
             RunTrigger::Manual => TriggerView::Manual,
             RunTrigger::Schedule => TriggerView::Schedule,
             RunTrigger::UsbDrive => TriggerView::UsbDrive,
+            RunTrigger::Sync => TriggerView::Sync,
         }
     }
 }
@@ -116,6 +117,9 @@ impl ToView for SkipReason {
     fn to_view(&self) -> SkipReasonView {
         match self {
             SkipReason::AlreadyRunning => SkipReasonView::AlreadyRunning,
+            SkipReason::NewerBackupFromAnotherComputer => {
+                SkipReasonView::NewerBackupFromAnotherComputer
+            }
         }
     }
 }

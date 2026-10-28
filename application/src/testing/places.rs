@@ -2,7 +2,7 @@
 
 use api::views::DestinationView;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::BackupPlaceId;
 use domain::name::Name;
 use domain::relative_path::RelativePath;

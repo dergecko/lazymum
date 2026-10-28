@@ -1,5 +1,7 @@
 //! Continuing unfinished snapshots.
 
+use domain::snapshot::snapshot_info::is_snapshot_info_file;
+
 use super::*;
 use crate::testing::places::folder_destination;
 
@@ -127,8 +129,9 @@ async fn should_remove_entries_that_changed_or_vanished_on_the_source_while_stop
         .files
         .iter()
         .map(|file| file.relative_path.clone())
+        .filter(|path| !is_snapshot_info_file(path))
         .collect();
-    assert_eq!(paths, vec![mirrored("/home/anna/changed.txt")]);
+    assert_eq!(paths, vec![stored_as("/home/anna/changed.txt")]);
     assert_eq!(
         fixture
             .ports
@@ -315,4 +318,21 @@ async fn should_announce_that_a_destination_is_resumed() {
             ..
         })
     ));
+}
+
+#[tokio::test]
+async fn should_leave_a_snapshot_another_computer_is_writing_alone() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    let other = format!("{UNFINISHED_NAME}.partial-00000000-0000-0000-0000-000000000901");
+    fixture.add_snapshot_file("/mnt/nas", plan, &other, "/home/anna/a.txt", b"a", 10);
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records[0].resumed_from(), None);
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        vec![other, FIRST_SNAPSHOT.to_string()]
+    );
 }

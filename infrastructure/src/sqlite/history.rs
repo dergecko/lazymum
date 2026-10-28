@@ -4,7 +4,7 @@ use std::future::Future;
 
 use application::ports::history_repository::{HistoryRepository, Page};
 use application::ports::repository::{Repository, RepositoryError};
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::ExecutionRecord;
 use jiff::Timestamp;

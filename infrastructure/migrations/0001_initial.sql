@@ -1,15 +1,5 @@
 -- Aggregates are stored as JSON documents written by the adapter. Columns exist only where queries need them.
 
-CREATE TABLE source_groups (
-    id TEXT PRIMARY KEY NOT NULL,
-    document TEXT NOT NULL
-);
-
-CREATE TABLE destination_groups (
-    id TEXT PRIMARY KEY NOT NULL,
-    document TEXT NOT NULL
-);
-
 CREATE TABLE plans (
     id TEXT PRIMARY KEY NOT NULL,
     document TEXT NOT NULL
@@ -37,3 +27,9 @@ CREATE INDEX execution_records_by_plan
 CREATE INDEX execution_records_unfinished
     ON execution_records (id)
     WHERE finished_at IS NULL;
+
+-- The id of the computer lazymum runs on, a single row created on first use.
+CREATE TABLE this_computer (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    computer_id TEXT NOT NULL
+);

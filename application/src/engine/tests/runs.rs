@@ -186,12 +186,16 @@ async fn should_start_over_by_discarding_unfinished_snapshots() {
     let plan_id = fixture.create_plan("Daily").await;
     fixture.ports.file_system.add_file(
         &absolute_path("/mnt/nas/lazymum/Daily/.lazymum-plan"),
-        plan_id.0.to_string().as_bytes(),
+        format!("lazymum-plan\nversion=1\nplan_id={}\n", plan_id.0).as_bytes(),
         at_second(0),
     );
-    fixture.ports.file_system.add_directory(&absolute_path(
-        "/mnt/nas/lazymum/Daily/2026-05-12T09-00-00+0200.partial",
-    ));
+    fixture
+        .ports
+        .file_system
+        .add_directory(&absolute_path(&format!(
+            "/mnt/nas/lazymum/Daily/2026-05-12T09-00-00+0200.partial-{}",
+            test_computer_id()
+        )));
 
     let result = fixture
         .command(Command::DiscardUnfinishedBackup { plan_id })

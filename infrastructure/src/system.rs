@@ -1,9 +1,10 @@
-//! The operating system's clock and random ids.
+//! The operating system's clock, host name and random ids.
 
 use std::time::Duration;
 
 use application::ports::clock::Clock;
 use application::ports::id_generator::IdGenerator;
+use application::ports::this_computer::HostName;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use uuid::Uuid;
 
@@ -40,6 +41,16 @@ impl IdGenerator for UuidGenerator {
     }
 }
 
+/// [`HostName`] asking the operating system.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemHostName;
+
+impl HostName for SystemHostName {
+    fn host_name(&self) -> Option<String> {
+        gethostname::gethostname().into_string().ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use jiff::tz::TimeZone;
@@ -64,6 +75,13 @@ mod tests {
         SystemClock.sleep_until(wake_time).await;
 
         assert!(Timestamp::now() >= wake_time);
+    }
+
+    #[test]
+    fn should_read_the_host_name_of_this_computer() {
+        let host_name = SystemHostName.host_name();
+
+        assert!(host_name.is_some_and(|name| !name.trim().is_empty()));
     }
 
     #[test]

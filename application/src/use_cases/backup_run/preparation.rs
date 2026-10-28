@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::sources::Sources;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{FailedFile, FailureReason, RunOutcome, RunStatistics};
 use domain::snapshot::change_plan::{ChangePlan, plan_changes};
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::resumption::{ResumptionPlan, plan_resumption};
 use domain::snapshot::snapshot_folder::SnapshotFolder;
+use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 use domain::snapshot::space_requirement::SpaceRequirement;
 
 use super::destination::DestinationLayout;
@@ -36,7 +37,7 @@ impl<P: Ports> BackupRun<P> {
     pub(super) async fn prepare_snapshot(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources_to_back_up: &Sources,
         layout: &DestinationLayout,
     ) -> Result<PreparedSnapshot, (RunOutcome, RunStatistics)> {
         let previous_snapshot_folder = layout
@@ -47,7 +48,7 @@ impl<P: Ports> BackupRun<P> {
             Some(folder) => self.manifest_of(folder).await,
             None => Manifest::default(),
         };
-        let sources = self.collect_source_files(source_group).await;
+        let sources = self.collect_source_files(sources_to_back_up).await;
         let change_plan = plan_changes(sources.files, &previous_manifest, &layout.capabilities);
         let ended_early = |outcome| {
             (
@@ -66,7 +67,9 @@ impl<P: Ports> BackupRun<P> {
                 layout.finished_snapshots.last(),
             ),
         };
-        let unfinished_folder = layout.plan_folder.join(&snapshot.unfinished_name());
+        let unfinished_folder = layout
+            .plan_folder
+            .join(&snapshot.unfinished_name(target.computer.id));
         let already_written = if layout.resumable_snapshot.is_some() {
             self.manifest_of(&unfinished_folder).await
         } else {
@@ -106,6 +109,25 @@ impl<P: Ports> BackupRun<P> {
             self.remove_outdated_entries(&unfinished_folder, &resumption.entries_to_remove)
                 .await,
         );
+        let info = SnapshotInfo {
+            computer: target.computer.clone(),
+            source_names: sources_to_back_up
+                .list()
+                .iter()
+                .map(|source| source.name.clone())
+                .collect(),
+        };
+        if let Err(error) = self
+            .ports
+            .file_system()
+            .write_text_file(
+                &unfinished_folder.join(&snapshot_info_file()),
+                &info.to_file_contents(),
+            )
+            .await
+        {
+            return Err(ended_early(RunOutcome::Failed(error.into())));
+        }
         Ok(PreparedSnapshot {
             change_plan,
             resumption,

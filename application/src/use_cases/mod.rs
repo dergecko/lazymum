@@ -5,7 +5,9 @@ pub mod backup_run;
 pub mod configuration;
 pub mod drives;
 pub mod interrupted_runs;
+pub mod plans_on_place;
 pub mod scheduled_runs;
+pub mod this_computer;
 
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 
@@ -35,10 +37,6 @@ pub(crate) async fn find_existing<T: Aggregate>(
 /// The kinds of stored items a use case can look for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityKind {
-    /// A source group.
-    SourceGroup,
-    /// A destination group.
-    DestinationGroup,
     /// A backup place.
     BackupPlace,
     /// A backup plan.

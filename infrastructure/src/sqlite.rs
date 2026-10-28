@@ -4,6 +4,7 @@ mod documents;
 mod history;
 mod preferences;
 mod repositories;
+mod this_computer;
 
 use std::path::Path;
 use std::str::FromStr;

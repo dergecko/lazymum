@@ -31,10 +31,7 @@ async fn should_create_the_plan_folder_named_after_the_plan_with_its_marker() {
     fixture.run(plan).await;
 
     assert_eq!(backups_folder_names(&fixture).await, vec!["Daily"]);
-    assert_eq!(
-        marker_contents(&fixture, "Daily"),
-        Some(format!("{plan}\n"))
-    );
+    assert_eq!(marker_contents(&fixture, "Daily"), Some(daily_marker(plan)));
     assert_eq!(
         fixture.snapshot_names("/mnt/nas", plan).await,
         vec![FIRST_SNAPSHOT]
@@ -49,14 +46,14 @@ async fn should_rename_the_plan_folder_and_keep_building_on_its_snapshots() {
     let old_folder = absolute_path("/mnt/nas/lazymum/Old name");
     let earlier_file = old_folder
         .join(&relative_path("2026-05-11T10-00-00+0200"))
-        .join(&mirrored("/home/anna/a.txt"));
+        .join(&stored_as("/home/anna/a.txt"));
     fixture
         .ports
         .file_system
         .add_file(&earlier_file, b"a", at_second(10));
     fixture.ports.file_system.add_file(
         &marker_file(&old_folder),
-        plan.to_string().as_bytes(),
+        daily_marker(plan).as_bytes(),
         at_second(0),
     );
 
@@ -79,7 +76,7 @@ async fn should_rename_the_plan_folder_and_keep_building_on_its_snapshots() {
 }
 
 #[test_case(None ; "a folder without a marker")]
-#[test_case(Some("67e55044-10b1-426f-9247-bb680e5fe0c8") ; "the folder of another plan")]
+#[test_case(Some("lazymum-plan\nversion=1\nplan_id=67e55044-10b1-426f-9247-bb680e5fe0c8\n") ; "the folder of another plan")]
 #[tokio::test]
 async fn should_number_the_plan_folder_when_its_name_belongs_to_something_else(
     other_marker: Option<&str>,
@@ -107,7 +104,7 @@ async fn should_number_the_plan_folder_when_its_name_belongs_to_something_else(
     );
     assert_eq!(
         marker_contents(&fixture, "Daily 2"),
-        Some(format!("{plan}\n"))
+        Some(daily_marker(plan))
     );
     assert_eq!(
         marker_contents(&fixture, "Daily"),

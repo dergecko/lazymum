@@ -3,16 +3,19 @@
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::Destination;
-use domain::ids::BackupPlanId;
+use domain::configuration::destinations::Destination;
+use domain::ids::{BackupPlanId, ComputerId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::plan_folder::{backups_folder, marker_file, plan_folder_name};
+use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_folder::{
-    SnapshotFolder, SnapshotFolders, classify_snapshot_folders, folders_to_prune,
+    SnapshotFolder, SnapshotFolders, classify_snapshot_folders, finished_snapshot_folders,
+    folders_to_prune,
 };
+use domain::snapshot::snapshot_info::is_snapshot_info_file;
 
 use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
@@ -32,10 +35,10 @@ pub(super) struct DestinationLayout {
 }
 
 /// What the backups folder of a destination holds, as far as one plan is concerned.
-struct PlanFolderSearch {
+pub(super) struct PlanFolderSearch {
     backups_folder: AbsolutePath,
     /// The folder whose marker names the plan.
-    own_folder: Option<AbsolutePath>,
+    pub(super) own_folder: Option<AbsolutePath>,
     /// Names of every other entry, which the plan's folder must not use.
     taken_names: Vec<String>,
 }
@@ -64,13 +67,14 @@ impl<P: Ports> BackupRun<P> {
             .map_err(FailureReason::from)?;
         let plan_folder = self.prepare_plan_folder(&root, target.plan).await?;
 
-        let folders = self.snapshot_folders_in(&plan_folder).await;
+        let computer = target.computer.id;
+        let folders = self.snapshot_folders_in(&plan_folder, computer).await;
         for stale in &folders.stale {
             // A stale folder that can't be deleted now is deleted by a later run.
             let _ = self
                 .ports
                 .file_system()
-                .remove_directory_recursively(&plan_folder.join(&stale.unfinished_name()))
+                .remove_directory_recursively(&plan_folder.join(&stale.unfinished_name(computer)))
                 .await;
         }
         Ok(DestinationLayout {
@@ -82,13 +86,20 @@ impl<P: Ports> BackupRun<P> {
         })
     }
 
-    /// The files in a snapshot folder. An unreadable folder only costs a full copy.
+    /// The backed up files in a snapshot folder. An unreadable folder only costs a full copy.
     pub(super) async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
         self.ports
             .file_system()
             .walk(snapshot_folder)
             .await
-            .map(|walked| Manifest::new(walked.files))
+            .map(|walked| {
+                Manifest::new(
+                    walked
+                        .files
+                        .into_iter()
+                        .filter(|file| !is_snapshot_info_file(&file.relative_path)),
+                )
+            })
             .unwrap_or_default()
     }
 
@@ -98,11 +109,12 @@ impl<P: Ports> BackupRun<P> {
         plan: &BackupPlan,
         layout: DestinationLayout,
         snapshot: SnapshotFolder,
+        unfinished_folder: &AbsolutePath,
     ) -> Result<(), FailureReason> {
         self.ports
             .file_system()
             .rename(
-                &layout.plan_folder.join(&snapshot.unfinished_name()),
+                unfinished_folder,
                 &layout.plan_folder.join(&snapshot.finished_name()),
             )
             .await?;
@@ -129,11 +141,14 @@ impl<P: Ports> BackupRun<P> {
             .await;
     }
 
-    /// Deletes every unfinished snapshot of the plan on the destination. `false` if it isn't reachable.
+    /// Deletes every unfinished snapshot `computer` wrote for the plan on the destination.
+    ///
+    /// `false` if the destination isn't reachable.
     pub(super) async fn discard_unfinished_snapshots_on(
         &self,
         plan_id: BackupPlanId,
         destination: &Destination,
+        computer: ComputerId,
     ) -> bool {
         let Some(root) = self.reachable_root(destination).await else {
             return false;
@@ -141,9 +156,9 @@ impl<P: Ports> BackupRun<P> {
         let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder else {
             return true;
         };
-        let folders = self.snapshot_folders_in(&plan_folder).await;
+        let folders = self.snapshot_folders_in(&plan_folder, computer).await;
         for folder in folders.resumable.iter().chain(&folders.stale) {
-            self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name()))
+            self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name(computer)))
                 .await;
         }
         true
@@ -165,9 +180,8 @@ impl<P: Ports> BackupRun<P> {
         let mut snapshot_folder = None;
         if let Some(plan_folder) = self.find_plan_folder(&root, plan_id).await.own_folder {
             snapshot_folder = self
-                .snapshot_folders_in(&plan_folder)
+                .finished_snapshots_in(&plan_folder)
                 .await
-                .finished
                 .last()
                 .map(|snapshot| plan_folder.join(&snapshot.finished_name()));
         }
@@ -178,18 +192,34 @@ impl<P: Ports> BackupRun<P> {
         }
     }
 
-    /// The snapshot folders in a plan folder. A missing or unreadable folder holds none.
-    async fn snapshot_folders_in(&self, plan_folder: &AbsolutePath) -> SnapshotFolders {
-        let names = self
-            .ports
+    /// The snapshot folders in a plan folder as `computer` sees them. A missing or unreadable folder holds none.
+    async fn snapshot_folders_in(
+        &self,
+        plan_folder: &AbsolutePath,
+        computer: ComputerId,
+    ) -> SnapshotFolders {
+        classify_snapshot_folders(self.names_in(plan_folder).await, computer)
+    }
+
+    /// The finished snapshots in a plan folder, oldest first.
+    pub(super) async fn finished_snapshots_in(
+        &self,
+        plan_folder: &AbsolutePath,
+    ) -> Vec<SnapshotFolder> {
+        finished_snapshot_folders(self.names_in(plan_folder).await)
+    }
+
+    async fn names_in(&self, folder: &AbsolutePath) -> Vec<String> {
+        self.ports
             .file_system()
-            .list_directory_names(plan_folder)
+            .list_directory_names(folder)
             .await
-            .unwrap_or_default();
-        classify_snapshot_folders(names)
+            .unwrap_or_default()
     }
 
     /// The plan's folder named after the plan, created with its marker or renamed if needed.
+    ///
+    /// The marker is rewritten, so another computer setting up the plan sees its current name.
     async fn prepare_plan_folder(
         &self,
         root: &AbsolutePath,
@@ -200,19 +230,33 @@ impl<P: Ports> BackupRun<P> {
             .backups_folder
             .join(&plan_folder_name(plan.name(), &search.taken_names));
         let file_system = self.ports.file_system();
+        let marker = PlanMarker {
+            plan_id: plan.id(),
+            plan_name: Some(plan.name().clone()),
+            retention_policy: Some(plan.retention_policy()),
+        }
+        .to_file_contents();
         match search.own_folder {
-            Some(own_folder) if own_folder == wanted_folder => Ok(own_folder),
             Some(own_folder) => {
                 // A folder that can't be renamed now keeps its old name until a later run.
-                match file_system.rename(&own_folder, &wanted_folder).await {
-                    Ok(()) => Ok(wanted_folder),
-                    Err(_) => Ok(own_folder),
-                }
+                let folder = if own_folder == wanted_folder {
+                    own_folder
+                } else {
+                    match file_system.rename(&own_folder, &wanted_folder).await {
+                        Ok(()) => wanted_folder,
+                        Err(_) => own_folder,
+                    }
+                };
+                // The marker still names the plan, so an outdated description costs nothing.
+                let _ = file_system
+                    .write_text_file(&marker_file(&folder), &marker)
+                    .await;
+                Ok(folder)
             }
             None => {
                 file_system.create_directory_all(&wanted_folder).await?;
                 file_system
-                    .write_text_file(&marker_file(&wanted_folder), &format!("{}\n", plan.id()))
+                    .write_text_file(&marker_file(&wanted_folder), &marker)
                     .await?;
                 Ok(wanted_folder)
             }
@@ -220,7 +264,7 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// Looks through the backups folder for the folder whose marker names the plan.
-    async fn find_plan_folder(
+    pub(super) async fn find_plan_folder(
         &self,
         root: &AbsolutePath,
         plan_id: BackupPlanId,
@@ -263,7 +307,9 @@ impl<P: Ports> BackupRun<P> {
             .read_text_file(&marker_file(folder))
             .await
             .ok()?;
-        contents.parse().ok()
+        PlanMarker::parse(&contents)
+            .ok()
+            .map(|marker| marker.plan_id)
     }
 
     /// The folder backups are written below, if the destination is available.

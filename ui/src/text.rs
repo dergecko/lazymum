@@ -34,6 +34,9 @@ impl Describe for OutcomeView {
             Self::Skipped {
                 reason: SkipReasonView::AlreadyRunning,
             } => localization.text("outcome-skipped-already-running"),
+            Self::Skipped {
+                reason: SkipReasonView::NewerBackupFromAnotherComputer,
+            } => localization.text("outcome-skipped-sync-first"),
         }
     }
 }
@@ -140,6 +143,14 @@ impl Describe for RejectionReason {
             Self::DuplicateSourceFolder { path } => {
                 with_path("rejection-duplicate-source-folder", path)
             }
+            Self::InvalidSourceName { name } => localization.text_with(
+                "rejection-invalid-source-name",
+                &[("name", name.clone().into())],
+            ),
+            Self::DuplicateSourceName { name } => localization.text_with(
+                "rejection-duplicate-source-name",
+                &[("name", name.clone().into())],
+            ),
             Self::NestedSourceFolder { outer, inner } => localization.text_with(
                 "rejection-nested-source-folder",
                 &[
@@ -170,6 +181,7 @@ impl Describe for RejectionReason {
             Self::NameTaken { name } => {
                 localization.text_with("rejection-name-taken", &[("name", name.clone().into())])
             }
+            Self::PlanAlreadySetUp => localization.text("rejection-plan-already-set-up"),
             Self::InUse { plan_names } => localization.text_with(
                 "rejection-in-use",
                 &[("plans", plan_names.join(", ").into())],
@@ -211,8 +223,6 @@ impl Describe for RejectionReason {
 impl Describe for EntityKind {
     fn describe(&self, localization: &Localization) -> String {
         localization.text(match self {
-            Self::SourceGroup => "entity-source-group",
-            Self::DestinationGroup => "entity-destination-group",
             Self::BackupPlace => "entity-backup-place",
             Self::Plan => "entity-plan",
         })
@@ -225,6 +235,7 @@ impl Describe for TriggerView {
             Self::Manual => "trigger-manual",
             Self::Schedule => "trigger-schedule",
             Self::UsbDrive => "trigger-usb-drive",
+            Self::Sync => "trigger-sync",
         })
     }
 }

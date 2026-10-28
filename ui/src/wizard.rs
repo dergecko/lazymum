@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    BackupPlaceView, DestinationChoiceView, DestinationView, PlaceKindView, PlanSettingsView,
-    PlanWithGroupsView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
+    BackupPlaceView, DestinationChoiceView, DestinationView, PlaceKindView, PlanChoicesView,
+    PlanSettingsView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
 };
 
 use crate::localization::Localization;
@@ -222,20 +222,18 @@ impl Wizard {
     /// Destinations are shown with their place from `places`, a place that is gone with a placeholder name.
     pub fn from_plan(
         settings: &PlanSettingsView,
-        source_folders: &[PathBuf],
-        destinations: &[DestinationView],
         places: Vec<BackupPlaceView>,
         localization: &Localization,
     ) -> Self {
         let mut wizard = Self {
             step: WizardStep::Summary,
-            source_folders: source_folders.to_vec(),
+            source_folders: settings.source_folders.clone(),
             versions_to_keep: settings.versions_to_keep,
             usb_trigger_mode: settings.usb_trigger_mode,
             typed_name: Some(settings.name.clone()),
             ..Self::default()
         };
-        for destination in destinations {
+        for destination in &settings.destinations {
             let place = places
                 .iter()
                 .find(|place| place.id == destination.place_id)
@@ -341,7 +339,7 @@ impl Wizard {
     }
 
     /// What the wizard collected, as the engine command expects it.
-    pub fn new_plan(&self, localization: &Localization) -> PlanWithGroupsView {
+    pub fn new_plan(&self, localization: &Localization) -> PlanChoicesView {
         let schedule = match self.schedule_choice {
             ScheduleChoice::Manual => None,
             ScheduleChoice::Daily => Some(ScheduleView::Daily {
@@ -355,7 +353,7 @@ impl Wizard {
                 Some(ScheduleView::EveryNumberOfHours { hours: self.hours })
             }
         };
-        PlanWithGroupsView {
+        PlanChoicesView {
             name: self.name(localization).trim().to_string(),
             source_folders: self.source_folders.clone(),
             destinations: self
@@ -374,8 +372,6 @@ impl Wizard {
             schedule,
             versions_to_keep: self.versions_to_keep,
             usb_trigger_mode: self.usb_trigger_mode,
-            source_group_suffix: localization.text("group-suffix-source"),
-            destination_group_suffix: localization.text("group-suffix-destination"),
         }
     }
 
@@ -390,6 +386,8 @@ impl Wizard {
         Some(match reason {
             RejectionReason::NoSourceFolders
             | RejectionReason::DuplicateSourceFolder { .. }
+            | RejectionReason::DuplicateSourceName { .. }
+            | RejectionReason::InvalidSourceName { .. }
             | RejectionReason::NestedSourceFolder { .. } => WizardStep::SourceFolders,
             RejectionReason::PathNotAbsolute { path }
             | RejectionReason::PathContainsParentComponent { path } => {

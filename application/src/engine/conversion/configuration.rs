@@ -1,27 +1,30 @@
-//! Conversions of names, paths, destinations, groups and plans.
+//! Conversions of names, paths, destinations and plans.
 
 use std::num::NonZeroU8;
 use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationCapabilitiesView,
-    DestinationChoiceView, DestinationGroupView, DestinationView, PlaceKindView, PlanSettingsView,
-    PlanView, PlanWithGroupsView, SourceGroupView, UsbTriggerModeView,
+    BackupOnPlaceView, BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView,
+    DestinationCapabilitiesView, DestinationChoiceView, DestinationView, PlaceKindView,
+    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanSettingsView, PlanView, SourceView,
+    UsbTriggerModeView, WaitingSyncView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
-use domain::configuration::destination_group::{Destination, DestinationGroup};
+use domain::configuration::destinations::Destination;
 use domain::configuration::retention_policy::RetentionPolicy;
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::sources::{Source, SourceName};
 use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
 
 use crate::use_cases::backup_places::PlaceOverview;
-use crate::use_cases::configuration::{DestinationChoice, PlanSettings, PlanWithGroups};
+use crate::use_cases::backup_run::WaitingSync;
+use crate::use_cases::configuration::{DestinationChoice, PlanAdoption, PlanChoices};
 use crate::use_cases::drives::ConnectedDrive;
+use crate::use_cases::plans_on_place::PlanOnPlace;
 
 use super::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
 
@@ -91,50 +94,6 @@ impl TryIntoDomain for DestinationChoiceView {
             DestinationChoiceView::NewFolder { path } => {
                 DestinationChoice::NewFolder(path.try_into_domain()?)
             }
-        })
-    }
-}
-
-impl ToView for SourceGroup {
-    type View = SourceGroupView;
-
-    fn to_view(&self) -> SourceGroupView {
-        SourceGroupView {
-            id: self.id().to_view(),
-            name: self.name().as_str().to_string(),
-            source_folders: self.source_folders().to_view(),
-        }
-    }
-}
-
-impl ToView for DestinationGroup {
-    type View = DestinationGroupView;
-
-    fn to_view(&self) -> DestinationGroupView {
-        DestinationGroupView {
-            id: self.id().to_view(),
-            name: self.name().as_str().to_string(),
-            destinations: self.destinations().to_view(),
-        }
-    }
-}
-
-impl TryIntoDomain for PlanSettingsView {
-    type Domain = PlanSettings;
-
-    fn try_into_domain(self) -> Result<PlanSettings, RejectionReason> {
-        let versions_to_keep =
-            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
-        Ok(PlanSettings {
-            name: self.name.try_into_domain()?,
-            source_group_id: self.source_group_id.into_domain(),
-            destination_group_id: self.destination_group_id.into_domain(),
-            schedule: self
-                .schedule
-                .map(TryIntoDomain::try_into_domain)
-                .transpose()?,
-            retention_policy: RetentionPolicy::new(versions_to_keep),
-            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
     }
 }
@@ -221,20 +180,13 @@ impl ToView for ConnectedDrive {
     }
 }
 
-/// Longest group name suffix kept, so the plan name always fits next to it.
-const MAXIMUM_GROUP_SUFFIX_LENGTH: usize = 30;
+impl TryIntoDomain for PlanChoicesView {
+    type Domain = PlanChoices;
 
-fn group_suffix(suffix: &str) -> String {
-    suffix.chars().take(MAXIMUM_GROUP_SUFFIX_LENGTH).collect()
-}
-
-impl TryIntoDomain for PlanWithGroupsView {
-    type Domain = PlanWithGroups;
-
-    fn try_into_domain(self) -> Result<PlanWithGroups, RejectionReason> {
+    fn try_into_domain(self) -> Result<PlanChoices, RejectionReason> {
         let versions_to_keep =
             NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
-        Ok(PlanWithGroups {
+        Ok(PlanChoices {
             name: self.name.try_into_domain()?,
             source_folders: self.source_folders.try_into_domain()?,
             destinations: self.destinations.try_into_domain()?,
@@ -244,9 +196,89 @@ impl TryIntoDomain for PlanWithGroupsView {
                 .transpose()?,
             retention_policy: RetentionPolicy::new(versions_to_keep),
             usb_trigger_mode: self.usb_trigger_mode.into_domain(),
-            source_group_suffix: group_suffix(&self.source_group_suffix),
-            destination_group_suffix: group_suffix(&self.destination_group_suffix),
         })
+    }
+}
+
+impl TryIntoDomain for SourceView {
+    type Domain = Source;
+
+    fn try_into_domain(self) -> Result<Source, RejectionReason> {
+        Ok(Source {
+            name: SourceName::new(&self.name)
+                .map_err(|_| RejectionReason::InvalidSourceName { name: self.name })?,
+            folder: self.folder.try_into_domain()?,
+        })
+    }
+}
+
+impl TryIntoDomain for PlanAdoptionView {
+    type Domain = PlanAdoption;
+
+    fn try_into_domain(self) -> Result<PlanAdoption, RejectionReason> {
+        let versions_to_keep =
+            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+        Ok(PlanAdoption {
+            plan_id: self.plan_id.into_domain(),
+            name: self.name.try_into_domain()?,
+            sources: self
+                .sources
+                .into_iter()
+                .map(TryIntoDomain::try_into_domain)
+                .collect::<Result<_, _>>()?,
+            destinations: self.destinations.try_into_domain()?,
+            schedule: self
+                .schedule
+                .map(TryIntoDomain::try_into_domain)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
+        })
+    }
+}
+
+impl ToView for PlanOnPlace {
+    type View = PlanOnPlaceView;
+
+    fn to_view(&self) -> PlanOnPlaceView {
+        PlanOnPlaceView {
+            plan_id: self.plan_id.to_view(),
+            plan_name: self
+                .plan_name
+                .as_ref()
+                .map(|name| name.as_str().to_string()),
+            versions_to_keep: self
+                .retention_policy
+                .map(|policy| policy.versions_to_keep().get()),
+            newest_backup: self
+                .newest_snapshot
+                .as_ref()
+                .map(|snapshot| BackupOnPlaceView {
+                    backed_up_at: snapshot.id.created_at(),
+                    computer_name: snapshot
+                        .info
+                        .as_ref()
+                        .map(|info| info.computer.name.as_str().to_string()),
+                    source_names: snapshot
+                        .info
+                        .iter()
+                        .flat_map(|info| &info.source_names)
+                        .map(|name| name.as_str().to_string())
+                        .collect(),
+                }),
+            is_set_up_here: self.is_set_up_here,
+        }
+    }
+}
+
+impl ToView for WaitingSync {
+    type View = WaitingSyncView;
+
+    fn to_view(&self) -> WaitingSyncView {
+        WaitingSyncView {
+            computer_name: self.computer.name.as_str().to_string(),
+            backed_up_at: self.snapshot.created_at(),
+        }
     }
 }
 
@@ -258,8 +290,8 @@ impl ToView for BackupPlan {
             id: self.id().to_view(),
             settings: PlanSettingsView {
                 name: self.name().as_str().to_string(),
-                source_group_id: self.source_group_id().to_view(),
-                destination_group_id: self.destination_group_id().to_view(),
+                source_folders: self.sources().folders().to_view(),
+                destinations: self.destinations().list().to_view(),
                 schedule: self.schedule().map(ToView::to_view),
                 versions_to_keep: self.retention_policy().versions_to_keep().get(),
                 usb_trigger_mode: self.usb_trigger_mode().to_view(),
@@ -267,6 +299,7 @@ impl ToView for BackupPlan {
             is_enabled: self.is_enabled(),
             // Depends on the history and the time, so the engine fills it in.
             next_scheduled_run_at: None,
+            waiting_sync: None,
         }
     }
 }
@@ -278,7 +311,7 @@ mod tests {
 
     use api::ids as api_ids;
     use api::messages::RejectionReason;
-    use api::views::{DestinationView, PlanSettingsView, ScheduleView, TimeOfDayView, WeekdayView};
+    use api::views::{DestinationView, ScheduleView, TimeOfDayView, WeekdayView};
 
     use domain::configuration::schedule::{Schedule, Weekdays};
 
@@ -293,56 +326,10 @@ mod tests {
     use crate::testing::paths::{absolute_path, path};
     use crate::testing::places::{drive_destination, folder_destination};
 
-    fn settings() -> PlanSettingsView {
-        PlanSettingsView {
-            name: "Daily photos".to_string(),
-            source_group_id: api_ids::SourceGroupId(Uuid::from_u128(1)),
-            destination_group_id: api_ids::DestinationGroupId(Uuid::from_u128(2)),
-            schedule: Some(ScheduleView::Weekly {
-                weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
-                time_of_day: TimeOfDayView {
-                    hour: 8,
-                    minute: 30,
-                },
-            }),
-            versions_to_keep: 3,
-            usb_trigger_mode: UsbTriggerModeView::AskFirst,
-        }
-    }
-
-    #[test]
-    fn should_convert_valid_plan_settings_into_domain_values() {
-        let converted = settings().try_into_domain().unwrap();
-
-        assert_eq!(converted.name, Name::new("Daily photos").unwrap());
-        assert_eq!(converted.source_group_id.as_uuid(), Uuid::from_u128(1));
-        assert_eq!(converted.destination_group_id.as_uuid(), Uuid::from_u128(2));
-        assert_eq!(
-            converted.schedule,
-            Some(Schedule::Weekly {
-                weekdays: Weekdays::new([Weekday::Monday, Weekday::Friday]).unwrap(),
-                time_of_day: time(8, 30, 0, 0),
-            })
-        );
-        assert_eq!(converted.retention_policy.versions_to_keep().get(), 3);
-        assert_eq!(converted.usb_trigger_mode, UsbTriggerMode::AskFirst);
-    }
-
     #[test_case(UsbTriggerMode::StartAtOnce ; "start at once")]
     #[test_case(UsbTriggerMode::AskFirst ; "ask first")]
     fn should_convert_the_usb_trigger_mode_both_ways(usb_trigger_mode: UsbTriggerMode) {
         assert_eq!(usb_trigger_mode.to_view().into_domain(), usb_trigger_mode);
-    }
-
-    #[test_case(PlanSettingsView { name: "  ".to_string(), ..settings() }, RejectionReason::EmptyName ; "empty name")]
-    #[test_case(PlanSettingsView { name: "x".repeat(101), ..settings() }, RejectionReason::NameTooLong { maximum_length: 100 } ; "name too long")]
-    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 24, minute: 0 } }), ..settings() }, RejectionReason::InvalidTimeOfDay { hour: 24, minute: 0 } ; "hour out of range")]
-    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } }), ..settings() }, RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
-    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } }), ..settings() }, RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
-    #[test_case(PlanSettingsView { schedule: Some(ScheduleView::EveryNumberOfHours { hours: 0 }), ..settings() }, RejectionReason::ZeroHourInterval ; "zero hour interval")]
-    #[test_case(PlanSettingsView { versions_to_keep: 0, ..settings() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
-    fn should_reject_invalid_plan_settings(settings: PlanSettingsView, expected: RejectionReason) {
-        assert_eq!(settings.try_into_domain().map(|_| ()), Err(expected));
     }
 
     #[test]
@@ -392,18 +379,22 @@ mod tests {
         }
     }
 
-    fn new_plan() -> PlanWithGroupsView {
-        PlanWithGroupsView {
+    fn new_plan() -> PlanChoicesView {
+        PlanChoicesView {
             name: "Photos".to_string(),
             source_folders: vec![path("/home/anna/photos")],
             destinations: vec![DestinationChoiceView::NewFolder {
                 path: path("/mnt/nas"),
             }],
-            schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
+            schedule: Some(ScheduleView::Weekly {
+                weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
+                time_of_day: TimeOfDayView {
+                    hour: 8,
+                    minute: 30,
+                },
+            }),
             versions_to_keep: 5,
             usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-            source_group_suffix: " (folders)".to_string(),
-            destination_group_suffix: " (destinations)".to_string(),
         }
     }
 
@@ -420,29 +411,25 @@ mod tests {
             converted.destinations,
             vec![DestinationChoice::NewFolder(absolute_path("/mnt/nas"))]
         );
-        assert!(converted.schedule.is_some());
+        assert_eq!(
+            converted.schedule,
+            Some(Schedule::Weekly {
+                weekdays: Weekdays::new([Weekday::Monday, Weekday::Friday]).unwrap(),
+                time_of_day: time(8, 30, 0, 0),
+            })
+        );
         assert_eq!(converted.retention_policy.versions_to_keep().get(), 5);
     }
 
-    #[test]
-    fn should_cut_group_name_suffixes_too_long_for_a_name() {
-        let new_plan = PlanWithGroupsView {
-            source_group_suffix: "x".repeat(200),
-            ..new_plan()
-        };
-
-        let converted = new_plan.try_into_domain().unwrap();
-
-        assert_eq!(
-            converted.source_group_suffix,
-            "x".repeat(MAXIMUM_GROUP_SUFFIX_LENGTH)
-        );
-    }
-
-    #[test_case(PlanWithGroupsView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
-    #[test_case(PlanWithGroupsView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
-    #[test_case(PlanWithGroupsView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
-    fn should_reject_an_invalid_new_plan(new_plan: PlanWithGroupsView, expected: RejectionReason) {
+    #[test_case(PlanChoicesView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
+    #[test_case(PlanChoicesView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
+    #[test_case(PlanChoicesView { name: "x".repeat(101), ..new_plan() }, RejectionReason::NameTooLong { maximum_length: 100 } ; "name too long")]
+    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 24, minute: 0 } }), ..new_plan() }, RejectionReason::InvalidTimeOfDay { hour: 24, minute: 0 } ; "hour out of range")]
+    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } }), ..new_plan() }, RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
+    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } }), ..new_plan() }, RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
+    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::EveryNumberOfHours { hours: 0 }), ..new_plan() }, RejectionReason::ZeroHourInterval ; "zero hour interval")]
+    #[test_case(PlanChoicesView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    fn should_reject_an_invalid_new_plan(new_plan: PlanChoicesView, expected: RejectionReason) {
         assert_eq!(new_plan.try_into_domain().map(|_| ()), Err(expected));
     }
 }

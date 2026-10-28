@@ -9,6 +9,7 @@ outcome-failed = Failed: { $reason }
 outcome-stopped = Stopped, continues where it left off next time
 outcome-interrupted = Interrupted because lazymum was closed, continues where it left off next time
 outcome-skipped-already-running = Skipped, it was already running
+outcome-skipped-sync-first = Skipped, another computer backed up newer files. Sync first.
 outcome-stopped-started-over = Stopped, the next backup starts over
 outcome-interrupted-started-over = Interrupted because lazymum was closed, the next backup starts over
 outcome-device-removed-started-over = Failed: the drive was unplugged, the next backup starts over
@@ -39,6 +40,8 @@ rejection-invalid-folder = { $path } is not a valid folder.
 rejection-invalid-subfolder = { $subfolder } is not a valid folder on the drive.
 rejection-no-source-folders = Please choose at least one folder to back up.
 rejection-duplicate-source-folder = { $path } is chosen twice.
+rejection-duplicate-source-name = Two folders would be saved as { $name }.
+rejection-invalid-source-name = The backup names a folder { $name }, which can't be used here.
 rejection-nested-source-folder = { $inner } is already backed up as part of { $outer }.
 rejection-no-destinations = Please choose where to back up to.
 rejection-duplicate-destination = A backup location is chosen twice.
@@ -49,6 +52,7 @@ rejection-zero-versions = Please keep at least one version.
 rejection-not-found = The { $kind } no longer exists.
 rejection-name-taken = The name { $name } is already used.
 rejection-in-use = It is still used by { $plans }.
+rejection-plan-already-set-up = This plan is already set up on this computer.
 rejection-destination-inside-source = { $destination } is inside a folder that is backed up.
 rejection-folder-already-saved = { $path } is saved as a backup place already.
 rejection-not-a-folder = Only a folder can be moved. A drive is found wherever it is plugged in.
@@ -62,8 +66,6 @@ rejection-autostart-failed = lazymum couldn't change whether it starts with the 
 rejection-zero-page-size = Nothing to show.
 rejection-engine-stopped = lazymum stopped working. Please restart it.
 
-entity-source-group = list of folders to back up
-entity-destination-group = list of backup locations
 entity-backup-place = backup place
 entity-plan = backup plan
 
@@ -72,6 +74,7 @@ entity-plan = backup plan
 trigger-manual = Manual
 trigger-schedule = Schedule
 trigger-usb-drive = USB drive
+trigger-sync = Sync from another computer
 destination-in-place = { $place }, folder { $subfolder }
 destination-unknown-place = a removed backup place
 statistics-no-changes = no changes
@@ -118,9 +121,6 @@ date-and-time-format = %Y-%m-%d %H:%M
 
 ## Names the wizard suggests
 
-# Leading spaces are kept with a quoted placeable, Fluent trims them otherwise.
-group-suffix-source = {" "}(folders)
-group-suffix-destination = {" "}(destinations)
 plan-name-list = { $others } and { $last }
 
 ## Common buttons
@@ -153,6 +153,7 @@ sidebar-status-failed-explanation = The plans show what went wrong.
 
 home-heading = Your backup plans
 home-explanation = What gets backed up, when, and where it goes.
+home-set-up-from-backup = Set up from a backup
 home-new-plan = +  Create new plan
 home-no-plans = No backup plans yet.
 home-unopened-folder = The file manager could not open { $folder }.
@@ -175,6 +176,10 @@ plan-starting = Starting…
 plan-stop = Stop
 plan-stopping = Stopping…
 plan-start-over = Start over
+plan-sync = Sync
+plan-sync-waiting = { $computer } backed up newer files { $moment }
+plan-sync-first-question = { $computer } backed up newer files. Sync them here first, so your backup doesn't hide them? Changes made here are kept as a version.
+plan-back-up-anyway = Back up anyway
 plan-history = History
 plan-edit = Edit
 plan-edit-while-running = A running backup can't be changed. Stop it or wait until it's finished.
@@ -291,7 +296,6 @@ weekday-sunday = Su
 
 editor-heading = Edit { $plan }
 editor-explanation = Changes apply from the next backup.
-editor-shared = This also changes { $plans }, which use the same folders or backup places.
 editor-loading = Loading…
 editor-removed-destinations = A place you remove keeps the backups already on it. lazymum no longer deletes old ones there.
 editor-save = Save changes
@@ -316,3 +320,28 @@ settings-language = Language
 settings-language-system = Same as the computer
 settings-language-english = English
 settings-language-german = Deutsch
+
+## Setting up a plan from a backup
+
+adoption-heading = Set up from a backup
+adoption-explanation = Use a plan another computer backs up, so both computers share the same files.
+adoption-where = Where are the backups?
+adoption-pick-folder = Choose folder
+adoption-looking = Looking for backups…
+adoption-none-found = There are no lazymum backups here.
+adoption-found = Plans found
+adoption-unnamed-plan = Plan without a name
+adoption-newest-backup = Backed up by { $computer } { $moment }: { $folders }
+adoption-unknown-computer = another computer
+adoption-no-backup-yet = Not backed up yet
+adoption-set-up-here = Already on this computer
+adoption-choose = Set up here
+adoption-name = Name
+adoption-folders = Folders on this computer
+adoption-folders-explanation = Choose where each folder of the backup is on this computer. Syncing makes it hold what the backup holds.
+adoption-folder-not-chosen = not chosen yet
+adoption-choose-folder = Choose
+adoption-versions = Versions to keep
+adoption-set-up = Set up plan
+adoption-setting-up = Setting up…
+adoption-after = Then press Sync on the plan to bring the files here.

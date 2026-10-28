@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT document FROM destination_groups",
+  "query": "SELECT computer_id FROM this_computer WHERE id = 1",
   "describe": {
     "columns": [
       {
-        "name": "document",
+        "name": "computer_id",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "destination_groups",
-            "name": "document"
+            "table": "this_computer",
+            "name": "computer_id"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "5328ed661dfd1fe9a05a026251b7d0406e58bb19ccd5bb661ea983eb43602bf2"
+  "hash": "c4d41e326a053d8ebfb237a9c7a23538142fe585fc85c87442170af4277760e9"
 }

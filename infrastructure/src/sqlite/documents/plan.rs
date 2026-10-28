@@ -3,15 +3,16 @@
 use std::num::NonZeroU8;
 
 use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
+use domain::configuration::destinations::Destinations;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::{Schedule, Weekdays};
-use domain::ids::{BackupPlanId, DestinationGroupId, SourceGroupId};
+use domain::ids::BackupPlanId;
 use domain::name::Name;
 use jiff::civil::{Time, Weekday};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::Document;
+use super::{DestinationDocument, Document, SourceDocument};
 
 #[derive(Serialize, Deserialize)]
 enum WeekdayDocument {
@@ -126,8 +127,8 @@ impl ScheduleDocument {
 pub(in crate::sqlite) struct PlanDocument {
     id: Uuid,
     name: String,
-    source_group_id: Uuid,
-    destination_group_id: Uuid,
+    sources: Vec<SourceDocument>,
+    destinations: Vec<DestinationDocument>,
     schedule: Option<ScheduleDocument>,
     versions_to_keep: u8,
     is_enabled: bool,
@@ -147,8 +148,13 @@ impl Document for PlanDocument {
         Self {
             id: plan.id().as_uuid(),
             name: plan.name().as_str().to_string(),
-            source_group_id: plan.source_group_id().as_uuid(),
-            destination_group_id: plan.destination_group_id().as_uuid(),
+            sources: SourceDocument::from_sources(plan.sources()),
+            destinations: plan
+                .destinations()
+                .list()
+                .iter()
+                .map(DestinationDocument::from_destination)
+                .collect(),
             schedule: plan.schedule().map(ScheduleDocument::from_schedule),
             versions_to_keep: plan.retention_policy().versions_to_keep().get(),
             is_enabled: plan.is_enabled(),
@@ -165,8 +171,14 @@ impl Document for PlanDocument {
         let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.id),
             Name::new(&self.name).map_err(|error| error.to_string())?,
-            SourceGroupId::from_uuid(self.source_group_id),
-            DestinationGroupId::from_uuid(self.destination_group_id),
+            SourceDocument::into_sources(self.sources)?,
+            Destinations::new(
+                self.destinations
+                    .into_iter()
+                    .map(DestinationDocument::into_destination)
+                    .collect::<Result<Vec<_>, String>>()?,
+            )
+            .map_err(|error| error.to_string())?,
             self.schedule
                 .map(ScheduleDocument::into_schedule)
                 .transpose()?,

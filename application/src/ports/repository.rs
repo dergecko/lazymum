@@ -5,11 +5,7 @@ use std::future::Future;
 
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::DestinationGroup;
-use domain::configuration::source_group::SourceGroup;
-use domain::ids::{
-    BackupPlaceId, BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId,
-};
+use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::ExecutionRecord;
 
 /// An entity stored and loaded as a whole, identified by its id.
@@ -59,8 +55,6 @@ macro_rules! impl_aggregate {
     };
 }
 
-impl_aggregate!(SourceGroup, SourceGroupId);
-impl_aggregate!(DestinationGroup, DestinationGroupId);
 impl_aggregate!(BackupPlan, BackupPlanId);
 impl_aggregate!(BackupPlace, BackupPlaceId);
 impl_aggregate!(ExecutionRecord, ExecutionRecordId);

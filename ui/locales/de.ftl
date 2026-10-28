@@ -9,6 +9,7 @@ outcome-failed = Fehlgeschlagen: { $reason }
 outcome-stopped = Angehalten, macht beim nächsten Mal dort weiter
 outcome-interrupted = Unterbrochen, weil lazymum geschlossen wurde, macht beim nächsten Mal dort weiter
 outcome-skipped-already-running = Übersprungen, lief bereits
+outcome-skipped-sync-first = Übersprungen, ein anderer Computer hat neuere Dateien gesichert. Erst abgleichen.
 outcome-stopped-started-over = Angehalten, die nächste Sicherung beginnt neu
 outcome-interrupted-started-over = Unterbrochen, weil lazymum geschlossen wurde, die nächste Sicherung beginnt neu
 outcome-device-removed-started-over = Fehlgeschlagen: das Laufwerk wurde abgezogen, die nächste Sicherung beginnt neu
@@ -39,6 +40,8 @@ rejection-invalid-folder = { $path } ist kein gültiger Ordner.
 rejection-invalid-subfolder = { $subfolder } ist kein gültiger Ordner auf dem Laufwerk.
 rejection-no-source-folders = Bitte mindestens einen Ordner zum Sichern wählen.
 rejection-duplicate-source-folder = { $path } ist doppelt gewählt.
+rejection-duplicate-source-name = Zwei Ordner würden als { $name } gesichert.
+rejection-invalid-source-name = Die Sicherung nennt einen Ordner { $name }, der hier nicht verwendet werden kann.
 rejection-nested-source-folder = { $inner } wird schon als Teil von { $outer } gesichert.
 rejection-no-destinations = Bitte wählen, wohin gesichert werden soll.
 rejection-duplicate-destination = Ein Sicherungsziel ist doppelt gewählt.
@@ -49,6 +52,7 @@ rejection-zero-versions = Bitte mindestens eine Version behalten.
 rejection-not-found = { $kind } existiert nicht mehr.
 rejection-name-taken = Der Name { $name } wird schon verwendet.
 rejection-in-use = Wird noch verwendet von { $plans }.
+rejection-plan-already-set-up = Dieser Plan ist auf diesem Computer schon eingerichtet.
 rejection-destination-inside-source = { $destination } liegt in einem Ordner, der gesichert wird.
 rejection-folder-already-saved = { $path } ist schon als Sicherungsort gespeichert.
 rejection-not-a-folder = Nur ein Ordner kann verschoben werden. Ein Laufwerk wird gefunden, wo immer es angesteckt ist.
@@ -62,8 +66,6 @@ rejection-autostart-failed = lazymum konnte nicht ändern, ob es mit dem Compute
 rejection-zero-page-size = Nichts anzuzeigen.
 rejection-engine-stopped = lazymum funktioniert nicht mehr. Bitte neu starten.
 
-entity-source-group = Die Liste der zu sichernden Ordner
-entity-destination-group = Die Liste der Sicherungsziele
 entity-backup-place = Der Sicherungsort
 entity-plan = Der Sicherungsplan
 
@@ -72,6 +74,7 @@ entity-plan = Der Sicherungsplan
 trigger-manual = Von Hand
 trigger-schedule = Zeitplan
 trigger-usb-drive = USB-Laufwerk
+trigger-sync = Abgleich von einem anderen Computer
 destination-in-place = { $place }, Ordner { $subfolder }
 destination-unknown-place = ein entfernter Sicherungsort
 statistics-no-changes = keine Änderungen
@@ -118,8 +121,6 @@ date-and-time-format = %d.%m.%Y %H:%M
 
 ## Namen, die der Assistent vorschlägt
 
-group-suffix-source = {" "}(Ordner)
-group-suffix-destination = {" "}(Ziele)
 plan-name-list = { $others } und { $last }
 
 ## Gemeinsame Schaltflächen
@@ -152,6 +153,7 @@ sidebar-status-failed-explanation = Die Pläne zeigen, was schiefging.
 
 home-heading = Sicherungspläne
 home-explanation = Was gesichert wird, wann und wohin.
+home-set-up-from-backup = Aus einer Sicherung einrichten
 home-new-plan = +  Neuen Plan erstellen
 home-no-plans = Noch keine Sicherungspläne.
 home-unopened-folder = Der Dateimanager konnte { $folder } nicht öffnen.
@@ -171,6 +173,10 @@ plan-starting = Startet…
 plan-stop = Anhalten
 plan-stopping = Hält an…
 plan-start-over = Neu beginnen
+plan-sync = Abgleichen
+plan-sync-waiting = { $computer } hat { $moment } neuere Dateien gesichert
+plan-sync-first-question = { $computer } hat neuere Dateien gesichert. Erst hierher abgleichen, damit deine Sicherung sie nicht verdeckt? Änderungen auf diesem Computer bleiben als Version erhalten.
+plan-back-up-anyway = Trotzdem sichern
 plan-history = Verlauf
 plan-edit = Bearbeiten
 plan-edit-while-running = Eine laufende Sicherung kann nicht geändert werden. Erst anhalten oder abwarten, bis sie fertig ist.
@@ -287,7 +293,6 @@ weekday-sunday = So
 
 editor-heading = { $plan } bearbeiten
 editor-explanation = Änderungen gelten ab der nächsten Sicherung.
-editor-shared = Das ändert auch { $plans }, die dieselben Ordner oder Sicherungsorte verwenden.
 editor-loading = Wird geladen…
 editor-removed-destinations = Ein entfernter Ort behält die Sicherungen, die schon darauf sind. lazymum löscht dort keine alten mehr.
 editor-save = Änderungen speichern
@@ -312,3 +317,28 @@ settings-language = Sprache
 settings-language-system = Wie der Computer
 settings-language-english = English
 settings-language-german = Deutsch
+
+## Einen Plan aus einer Sicherung einrichten
+
+adoption-heading = Aus einer Sicherung einrichten
+adoption-explanation = Einen Plan verwenden, den ein anderer Computer sichert, damit beide Computer dieselben Dateien haben.
+adoption-where = Wo sind die Sicherungen?
+adoption-pick-folder = Ordner wählen
+adoption-looking = Sicherungen werden gesucht…
+adoption-none-found = Hier gibt es keine lazymum-Sicherungen.
+adoption-found = Gefundene Pläne
+adoption-unnamed-plan = Plan ohne Namen
+adoption-newest-backup = Gesichert von { $computer } { $moment }: { $folders }
+adoption-unknown-computer = einem anderen Computer
+adoption-no-backup-yet = Noch nicht gesichert
+adoption-set-up-here = Schon auf diesem Computer
+adoption-choose = Hier einrichten
+adoption-name = Name
+adoption-folders = Ordner auf diesem Computer
+adoption-folders-explanation = Wähle, wo jeder Ordner der Sicherung auf diesem Computer liegt. Beim Abgleichen bekommt er den Inhalt der Sicherung.
+adoption-folder-not-chosen = noch nicht gewählt
+adoption-choose-folder = Wählen
+adoption-versions = Aufzubewahrende Versionen
+adoption-set-up = Plan einrichten
+adoption-setting-up = Wird eingerichtet…
+adoption-after = Danach beim Plan auf Abgleichen drücken, um die Dateien hierher zu holen.

@@ -198,18 +198,7 @@ impl<P: Ports> Drives<P> {
         &self,
         device_id: BackupPlaceId,
     ) -> Result<Vec<PlanOnDrive>, RepositoryError> {
-        let destination_groups = self.ports.destination_groups().list().await?;
-        let is_on_drive = |plan: &BackupPlan| {
-            destination_groups
-                .iter()
-                .find(|group| group.id() == plan.destination_group_id())
-                .is_some_and(|group| {
-                    group
-                        .destinations()
-                        .iter()
-                        .any(|destination| destination.is_at(device_id))
-                })
-        };
+        let is_on_drive = |plan: &BackupPlan| plan.destinations().targets_place(device_id);
         Ok(self
             .ports
             .plans()

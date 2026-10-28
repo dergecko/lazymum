@@ -8,7 +8,7 @@ use infrastructure::autostart::SystemAutostart;
 use infrastructure::file_system::LocalFileSystem;
 use infrastructure::mounted_volumes::SystemMountedVolumes;
 use infrastructure::sqlite::SqliteDatabase;
-use infrastructure::system::{SystemClock, UuidGenerator};
+use infrastructure::system::{SystemClock, SystemHostName, UuidGenerator};
 
 /// The real adapters behind every port.
 #[derive(Debug, Clone)]
@@ -19,6 +19,7 @@ pub struct LocalPorts {
     id_generator: UuidGenerator,
     mounted_volumes: SystemMountedVolumes,
     autostart: SystemAutostart,
+    host_name: SystemHostName,
 }
 
 impl LocalPorts {
@@ -31,13 +32,12 @@ impl LocalPorts {
             id_generator: UuidGenerator,
             mounted_volumes: SystemMountedVolumes,
             autostart: SystemAutostart::for_this_program(),
+            host_name: SystemHostName,
         }
     }
 }
 
 impl Ports for LocalPorts {
-    type SourceGroups = SqliteDatabase;
-    type DestinationGroups = SqliteDatabase;
     type Plans = SqliteDatabase;
     type BackupPlaces = SqliteDatabase;
     type History = SqliteDatabase;
@@ -47,14 +47,8 @@ impl Ports for LocalPorts {
     type IdGenerator = UuidGenerator;
     type MountedVolumes = SystemMountedVolumes;
     type Autostart = SystemAutostart;
-
-    fn source_groups(&self) -> &SqliteDatabase {
-        &self.database
-    }
-
-    fn destination_groups(&self) -> &SqliteDatabase {
-        &self.database
-    }
+    type ComputerIds = SqliteDatabase;
+    type HostName = SystemHostName;
 
     fn plans(&self) -> &SqliteDatabase {
         &self.database
@@ -90,5 +84,13 @@ impl Ports for LocalPorts {
 
     fn autostart(&self) -> &SystemAutostart {
         &self.autostart
+    }
+
+    fn computer_ids(&self) -> &SqliteDatabase {
+        &self.database
+    }
+
+    fn host_name(&self) -> &SystemHostName {
+        &self.host_name
     }
 }

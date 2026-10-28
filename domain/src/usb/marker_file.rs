@@ -2,6 +2,7 @@
 
 use crate::absolute_path::AbsolutePath;
 use crate::ids::{BackupPlaceId, InvalidId};
+use crate::key_value_file::{key_values, value_of};
 use crate::relative_path::RelativePath;
 
 /// Name of the marker file at the root of the drive.
@@ -51,26 +52,9 @@ impl Marker {
 
     /// Reads file contents, ignoring blank lines, unknown keys, a byte order mark and Windows line endings.
     pub fn parse(file_contents: &str) -> Result<Self, MarkerError> {
-        let file_contents = file_contents
-            .strip_prefix('\u{feff}')
-            .unwrap_or(file_contents);
-        let mut lines = file_contents
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty());
-        if lines.next() != Some(HEADER) {
-            return Err(MarkerError::NotAMarkerFile);
-        }
-
-        let mut version = "";
-        let mut place_id = None;
-        for (key, value) in lines.filter_map(|line| line.split_once('=')) {
-            match key.trim() {
-                "version" => version = value.trim(),
-                "device_id" => place_id = Some(value.trim()),
-                _ => {}
-            }
-        }
+        let pairs = key_values(file_contents, HEADER).ok_or(MarkerError::NotAMarkerFile)?;
+        let version = value_of(&pairs, "version").unwrap_or_default();
+        let place_id = value_of(&pairs, "device_id");
         if version != CURRENT_VERSION {
             return Err(MarkerError::UnsupportedVersion(version.to_string()));
         }

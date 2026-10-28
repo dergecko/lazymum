@@ -4,16 +4,18 @@ mod destination;
 mod execution;
 mod preparation;
 mod source_scan;
+mod sync;
 
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::source_group::SourceGroup;
+use domain::configuration::destinations::Destination;
+use domain::configuration::sources::Sources;
 use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
-    ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger,
+    ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
 use domain::run::progress::Progress;
 use tokio::sync::mpsc::UnboundedSender;
@@ -24,9 +26,11 @@ use crate::ports::clock::Clock;
 use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::this_computer::ThisComputer;
 use crate::use_cases::{EntityKind, LookupError, find_existing};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
+pub use sync::{SyncOutcome, WaitingSync};
 
 /// Something that happened during a run, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +48,8 @@ pub enum RunEvent {
     Progress(RunProgress),
     /// A destination is done, with its finished history record.
     DestinationFinished(ExecutionRecord),
+    /// The run didn't start, with the record of the skipped run.
+    Skipped(ExecutionRecord),
 }
 
 /// Progress of a run on one destination.
@@ -80,7 +86,7 @@ pub struct NewestSnapshot {
 /// Reasons a run could not even start.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BackupRunError {
-    /// The plan or one of its groups doesn't exist.
+    /// The plan doesn't exist.
     #[error("{0:?} not found")]
     NotFound(EntityKind),
     /// The storage failed.
@@ -111,6 +117,8 @@ impl<P: Ports> BackupRun<P> {
     /// Writes a snapshot to every destination and returns a history record for each one that started.
     ///
     /// Cancelling `stop` keeps the unfinished snapshot for the next run and starts no further destinations.
+    /// A scheduled or drive-triggered run is skipped while another computer's newer backup waits to be
+    /// synced, because a backup now would bury it under this computer's older files.
     pub async fn run(
         &self,
         plan_id: BackupPlanId,
@@ -119,10 +127,26 @@ impl<P: Ports> BackupRun<P> {
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
-        let (plan, source_group, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
+        let computer = ThisComputer::new(self.ports.clone()).identify().await?;
+        if matches!(trigger, RunTrigger::Schedule | RunTrigger::UsbDrive)
+            && self.is_sync_waiting(&plan, computer.id).await?
+        {
+            let skipped = ExecutionRecord::skipped(
+                ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+                plan_id,
+                trigger,
+                self.ports.clock().now().timestamp(),
+                SkipReason::NewerBackupFromAnotherComputer,
+            );
+            self.ports.history().save(&skipped).await?;
+            // A dropped receiver only means nobody watches the run.
+            let _ = events.send(RunEvent::Skipped(skipped.clone()));
+            return Ok(vec![skipped]);
+        }
 
         let mut records = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             if stop.is_cancelled() {
                 break;
             }
@@ -133,12 +157,13 @@ impl<P: Ports> BackupRun<P> {
             }
             let target = Target {
                 plan: &plan,
+                computer: &computer,
                 destination,
                 events: &events,
                 stop: &stop,
             };
             records.push(
-                self.run_on_destination(&target, &source_group, trigger)
+                self.run_on_destination(&target, plan.sources(), trigger)
                     .await?,
             );
         }
@@ -153,10 +178,11 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<(), BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
-        for destination in destination_group.destinations() {
+        let plan = self.load_plan(plan_id).await?;
+        let computer = ThisComputer::new(self.ports.clone()).identify().await?;
+        for destination in plan.destinations().list() {
             if !self
-                .discard_unfinished_snapshots_on(plan.id(), destination)
+                .discard_unfinished_snapshots_on(plan.id(), destination, computer.id)
                 .await
             {
                 continue;
@@ -181,9 +207,9 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Vec<NewestSnapshot>, BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let mut folders = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             folders.push(self.newest_snapshot_on(plan.id(), destination).await);
         }
         Ok(folders)
@@ -194,9 +220,9 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
-        let (plan, _, destination_group) = self.load_plan(plan_id).await?;
+        let plan = self.load_plan(plan_id).await?;
         let mut records = Vec::new();
-        for destination in destination_group.destinations() {
+        for destination in plan.destinations().list() {
             records.extend(
                 self.ports
                     .history()
@@ -226,30 +252,14 @@ impl<P: Ports> BackupRun<P> {
         outcome
     }
 
-    async fn load_plan(
-        &self,
-        plan_id: BackupPlanId,
-    ) -> Result<(BackupPlan, SourceGroup, DestinationGroup), BackupRunError> {
-        let plan = find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?;
-        let source_group = find_existing(
-            self.ports.source_groups(),
-            plan.source_group_id(),
-            EntityKind::SourceGroup,
-        )
-        .await?;
-        let destination_group = find_existing(
-            self.ports.destination_groups(),
-            plan.destination_group_id(),
-            EntityKind::DestinationGroup,
-        )
-        .await?;
-        Ok((plan, source_group, destination_group))
+    async fn load_plan(&self, plan_id: BackupPlanId) -> Result<BackupPlan, BackupRunError> {
+        Ok(find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?)
     }
 
     async fn run_on_destination(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources: &Sources,
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let layout = self.inspect_destination(target).await;
@@ -277,7 +287,7 @@ impl<P: Ports> BackupRun<P> {
 
         let (outcome, statistics) = match layout {
             Ok(layout) => {
-                let (outcome, statistics) = self.write_snapshot(target, source_group, layout).await;
+                let (outcome, statistics) = self.write_snapshot(target, sources, layout).await;
                 let outcome = self
                     .unless_drive_was_removed(target.destination, outcome)
                     .await;
@@ -319,10 +329,10 @@ impl<P: Ports> BackupRun<P> {
     async fn write_snapshot(
         &self,
         target: &Target<'_>,
-        source_group: &SourceGroup,
+        sources: &Sources,
         layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
-        let prepared = match self.prepare_snapshot(target, source_group, &layout).await {
+        let prepared = match self.prepare_snapshot(target, sources, &layout).await {
             Ok(prepared) => prepared,
             Err(early_end) => return early_end,
         };
@@ -352,7 +362,12 @@ impl<P: Ports> BackupRun<P> {
         let bytes_copied = execution.bytes_copied();
         let failed_files = execution.into_failed_files();
         if let Err(reason) = self
-            .finish_snapshot(target.plan, layout, prepared.snapshot)
+            .finish_snapshot(
+                target.plan,
+                layout,
+                prepared.snapshot,
+                &prepared.unfinished_folder,
+            )
             .await
         {
             return (RunOutcome::Failed(reason), statistics(bytes_copied));
@@ -367,6 +382,7 @@ impl<P: Ports> BackupRun<P> {
 /// What a run on one destination works on.
 struct Target<'run> {
     plan: &'run BackupPlan,
+    computer: &'run Computer,
     destination: &'run Destination,
     events: &'run UnboundedSender<RunEvent>,
     stop: &'run CancellationToken,

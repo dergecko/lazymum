@@ -58,10 +58,6 @@ macro_rules! convert_id {
     };
 }
 
-convert_id!(SourceGroupId);
-
-convert_id!(DestinationGroupId);
-
 convert_id!(BackupPlanId);
 
 convert_id!(BackupPlaceId);

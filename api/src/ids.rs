@@ -13,14 +13,6 @@ macro_rules! define_id {
 }
 
 define_id!(
-    /// Identifies a source group.
-    SourceGroupId
-);
-define_id!(
-    /// Identifies a destination group.
-    DestinationGroupId
-);
-define_id!(
     /// Identifies a backup plan.
     BackupPlanId
 );

@@ -55,22 +55,10 @@ impl<P: Ports> Configuration<P> {
         self.ensure_folder_is_not_saved(&path, Some(id)).await?;
         place.move_to(path)?;
         for plan in self.plans_backing_up_into(id).await? {
-            let source_group = find_existing(
-                self.ports.source_groups(),
-                plan.source_group_id(),
-                EntityKind::SourceGroup,
-            )
-            .await?;
-            let destination_group = find_existing(
-                self.ports.destination_groups(),
-                plan.destination_group_id(),
-                EntityKind::DestinationGroup,
-            )
-            .await?;
             let local_folders = self
-                .local_folders_of(&destination_group, std::slice::from_ref(&place))
+                .local_folders_of(plan.destinations(), std::slice::from_ref(&place))
                 .await?;
-            check_destinations_outside_sources(&source_group, &local_folders)?;
+            check_destinations_outside_sources(plan.sources(), &local_folders)?;
         }
         self.ports.backup_places().save(&place).await?;
         Ok(())
@@ -92,13 +80,8 @@ impl<P: Ports> Configuration<P> {
         &self,
         id: BackupPlaceId,
     ) -> Result<Vec<BackupPlan>, ConfigurationError> {
-        let destination_groups = self.ports.destination_groups().list().await?;
         Ok(self
-            .plans_matching(|plan| {
-                destination_groups.iter().any(|group| {
-                    group.id() == plan.destination_group_id() && group.targets_place(id)
-                })
-            })
+            .plans_matching(|plan| plan.destinations().targets_place(id))
             .await?)
     }
 
@@ -148,14 +131,8 @@ mod tests {
 
     /// The plan "Daily" backing up `/home/anna` into the folder place for `/mnt/nas`.
     async fn plan_backing_up_to_the_nas(fixture: &Fixture) {
-        let source_group = fixture
-            .store_source_group(100, "Home", &["/home/anna"])
-            .await;
-        let destination_group = fixture
-            .store_destination_group(200, "NAS", &["/mnt/nas"])
-            .await;
         fixture
-            .store_plan(300, "Daily", source_group, destination_group)
+            .store_plan(300, "Daily", &["/home/anna"], &["/mnt/nas"])
             .await;
     }
 

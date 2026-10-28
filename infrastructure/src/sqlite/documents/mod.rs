@@ -10,10 +10,9 @@ mod user_preferences;
 use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
-use domain::configuration::destination_group::{Destination, DestinationGroup};
-use domain::configuration::source_group::SourceGroup;
-use domain::ids::{BackupPlaceId, DestinationGroupId, SourceGroupId};
-use domain::name::Name;
+use domain::configuration::destinations::Destination;
+use domain::configuration::sources::{Source, SourceName, Sources};
+use domain::ids::BackupPlaceId;
 use domain::relative_path::RelativePath;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -35,37 +34,34 @@ pub(super) trait Document: Serialize + DeserializeOwned {
 }
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct SourceGroupDocument {
-    id: Uuid,
+pub(super) struct SourceDocument {
     name: String,
-    source_folders: Vec<PathBuf>,
+    folder: PathBuf,
 }
 
-impl Document for SourceGroupDocument {
-    type Aggregate = SourceGroup;
-
-    fn from_aggregate(group: &SourceGroup) -> Self {
-        Self {
-            id: group.id().as_uuid(),
-            name: group.name().as_str().to_string(),
-            source_folders: group
-                .source_folders()
-                .iter()
-                .map(|folder| folder.as_path().to_path_buf())
-                .collect(),
-        }
+impl SourceDocument {
+    pub(super) fn from_sources(sources: &Sources) -> Vec<Self> {
+        sources
+            .list()
+            .iter()
+            .map(|source| Self {
+                name: source.name.as_str().to_string(),
+                folder: source.folder.as_path().to_path_buf(),
+            })
+            .collect()
     }
 
-    fn into_aggregate(self) -> Result<SourceGroup, String> {
-        let name = Name::new(&self.name).map_err(|error| error.to_string())?;
-        let source_folders = self
-            .source_folders
+    pub(super) fn into_sources(documents: Vec<Self>) -> Result<Sources, String> {
+        let sources = documents
             .into_iter()
-            .map(AbsolutePath::new)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
-        SourceGroup::new(SourceGroupId::from_uuid(self.id), name, source_folders)
-            .map_err(|error| error.to_string())
+            .map(|source| {
+                Ok(Source {
+                    name: SourceName::new(&source.name).map_err(|error| error.to_string())?,
+                    folder: AbsolutePath::new(source.folder).map_err(|error| error.to_string())?,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Sources::with_names(sources).map_err(|error| error.to_string())
     }
 }
 
@@ -95,39 +91,5 @@ impl DestinationDocument {
                 .transpose()
                 .map_err(|error| error.to_string())?,
         })
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct DestinationGroupDocument {
-    id: Uuid,
-    name: String,
-    destinations: Vec<DestinationDocument>,
-}
-
-impl Document for DestinationGroupDocument {
-    type Aggregate = DestinationGroup;
-
-    fn from_aggregate(group: &DestinationGroup) -> Self {
-        Self {
-            id: group.id().as_uuid(),
-            name: group.name().as_str().to_string(),
-            destinations: group
-                .destinations()
-                .iter()
-                .map(DestinationDocument::from_destination)
-                .collect(),
-        }
-    }
-
-    fn into_aggregate(self) -> Result<DestinationGroup, String> {
-        let name = Name::new(&self.name).map_err(|error| error.to_string())?;
-        let destinations = self
-            .destinations
-            .into_iter()
-            .map(DestinationDocument::into_destination)
-            .collect::<Result<Vec<_>, _>>()?;
-        DestinationGroup::new(DestinationGroupId::from_uuid(self.id), name, destinations)
-            .map_err(|error| error.to_string())
     }
 }

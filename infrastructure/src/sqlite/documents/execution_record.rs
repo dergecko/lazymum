@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::DestinationInsideSource;
-use domain::configuration::destination_group::Destination;
+use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
@@ -12,6 +12,7 @@ use domain::run::execution_record::{
     SkipReason,
 };
 use domain::snapshot::change_plan::{CannotStoreReason, ChangeCounts};
+use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::space_requirement::InsufficientSpace;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ pub(in crate::sqlite) struct ExecutionRecordDocument {
     trigger: TriggerDocument,
     started_at: Timestamp,
     resumed_from: Option<Uuid>,
+    synced_snapshot: Option<Timestamp>,
     completion: Option<CompletionDocument>,
 }
 
@@ -50,6 +52,7 @@ enum TriggerDocument {
     Manual,
     Schedule,
     UsbDrive,
+    Sync,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -67,6 +70,23 @@ enum OutcomeDocument {
 #[derive(Serialize, Deserialize)]
 enum SkipReasonDocument {
     AlreadyRunning,
+    NewerBackupFromAnotherComputer,
+}
+
+impl SkipReasonDocument {
+    fn from_reason(reason: SkipReason) -> Self {
+        match reason {
+            SkipReason::AlreadyRunning => Self::AlreadyRunning,
+            SkipReason::NewerBackupFromAnotherComputer => Self::NewerBackupFromAnotherComputer,
+        }
+    }
+
+    fn into_reason(self) -> SkipReason {
+        match self {
+            Self::AlreadyRunning => SkipReason::AlreadyRunning,
+            Self::NewerBackupFromAnotherComputer => SkipReason::NewerBackupFromAnotherComputer,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -141,9 +161,13 @@ impl Document for ExecutionRecordDocument {
                 RunTrigger::Manual => TriggerDocument::Manual,
                 RunTrigger::Schedule => TriggerDocument::Schedule,
                 RunTrigger::UsbDrive => TriggerDocument::UsbDrive,
+                RunTrigger::Sync => TriggerDocument::Sync,
             },
             started_at: record.started_at(),
             resumed_from: record.resumed_from().map(|id| id.as_uuid()),
+            synced_snapshot: record
+                .synced_snapshot()
+                .map(|snapshot| snapshot.created_at()),
             completion,
         }
     }
@@ -156,30 +180,39 @@ impl Document for ExecutionRecordDocument {
             TriggerDocument::Manual => RunTrigger::Manual,
             TriggerDocument::Schedule => RunTrigger::Schedule,
             TriggerDocument::UsbDrive => RunTrigger::UsbDrive,
+            TriggerDocument::Sync => RunTrigger::Sync,
         };
         let Some(destination) = self.destination else {
             // Only skipped runs of a whole plan have no destination.
             return match self.completion.map(|completion| completion.outcome) {
-                Some(OutcomeDocument::Skipped(SkipReasonDocument::AlreadyRunning)) => {
-                    Ok(ExecutionRecord::skipped(
-                        id,
-                        plan_id,
-                        trigger,
-                        self.started_at,
-                        SkipReason::AlreadyRunning,
-                    ))
-                }
+                Some(OutcomeDocument::Skipped(reason)) => Ok(ExecutionRecord::skipped(
+                    id,
+                    plan_id,
+                    trigger,
+                    self.started_at,
+                    reason.into_reason(),
+                )),
                 _ => Err("a record without destination must be a skipped run".to_string()),
             };
         };
-        let mut record = ExecutionRecord::start(
-            id,
-            plan_id,
-            destination.into_destination()?,
-            trigger,
-            self.started_at,
-            self.resumed_from.map(ExecutionRecordId::from_uuid),
-        );
+        let destination = destination.into_destination()?;
+        let mut record = match self.synced_snapshot {
+            Some(synced_snapshot) => ExecutionRecord::start_sync(
+                id,
+                plan_id,
+                destination,
+                self.started_at,
+                SnapshotId::new(synced_snapshot),
+            ),
+            None => ExecutionRecord::start(
+                id,
+                plan_id,
+                destination,
+                trigger,
+                self.started_at,
+                self.resumed_from.map(ExecutionRecordId::from_uuid),
+            ),
+        };
         if let Some(completion) = self.completion {
             record
                 .finish(
@@ -212,9 +245,7 @@ impl OutcomeDocument {
             RunOutcome::Failed(reason) => Self::Failed(FailureDocument::from_reason(reason)),
             RunOutcome::Stopped => Self::Stopped,
             RunOutcome::Interrupted => Self::Interrupted,
-            RunOutcome::Skipped(SkipReason::AlreadyRunning) => {
-                Self::Skipped(SkipReasonDocument::AlreadyRunning)
-            }
+            RunOutcome::Skipped(reason) => Self::Skipped(SkipReasonDocument::from_reason(*reason)),
         }
     }
 
@@ -236,9 +267,7 @@ impl OutcomeDocument {
             Self::Failed(reason) => RunOutcome::Failed(reason.into_reason()?),
             Self::Stopped => RunOutcome::Stopped,
             Self::Interrupted => RunOutcome::Interrupted,
-            Self::Skipped(SkipReasonDocument::AlreadyRunning) => {
-                RunOutcome::Skipped(SkipReason::AlreadyRunning)
-            }
+            Self::Skipped(reason) => RunOutcome::Skipped(reason.into_reason()),
         })
     }
 }

@@ -1,4 +1,4 @@
-//! User-chosen names for groups, plans and drives.
+//! User-chosen names for plans and backup places.
 
 use std::fmt;
 

@@ -9,10 +9,12 @@ use std::time::Duration;
 use api::ids::BackupPlanId;
 use api::messages::{Command, CommandAccepted, Event, Query, QueryResult};
 use api::views::{
-    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanWithGroupsView, UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, OutcomeView, PlanAdoptionView, PlanChoicesView,
+    PlanView, SourceView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
-use domain::absolute_path::AbsolutePath;
+use application::ports::this_computer::ComputerIdRepository;
+use domain::ids::ComputerId;
 use filetime::FileTime;
 use infrastructure::sqlite::SqliteDatabase;
 use lazymum::LocalPorts;
@@ -22,9 +24,13 @@ use tokio::sync::broadcast;
 /// Longest a test waits for the engine before failing instead of hanging.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// One computer running lazymum, with its own folder, database and id.
 struct App {
     _folder: TempDir,
     root: PathBuf,
+    /// The folder backups go to, `nas` in the computer's own folder unless it shares another's.
+    nas: PathBuf,
+    computer_id: ComputerId,
     engine: EngineHandle,
     events: broadcast::Receiver<Event>,
 }
@@ -33,12 +39,25 @@ impl App {
     async fn start() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let root = dunce::canonicalize(folder.path()).unwrap();
+        let nas = root.join("nas");
+        std::fs::create_dir_all(&nas).unwrap();
+        Self::start_in(folder, nas, computer_id()).await
+    }
+
+    /// A second computer backing up to the same `nas` folder.
+    async fn start_sharing(nas: PathBuf, computer_id: ComputerId) -> Self {
+        Self::start_in(tempfile::tempdir().unwrap(), nas, computer_id).await
+    }
+
+    async fn start_in(folder: TempDir, nas: PathBuf, computer_id: ComputerId) -> Self {
+        let root = dunce::canonicalize(folder.path()).unwrap();
         std::fs::create_dir_all(root.join("home")).unwrap();
-        std::fs::create_dir_all(root.join("nas")).unwrap();
-        let (engine, events) = start_on(&root).await;
+        let (engine, events) = start_on(&root, computer_id).await;
         Self {
             _folder: folder,
             root,
+            nas,
+            computer_id,
             engine,
             events,
         }
@@ -48,14 +67,18 @@ impl App {
         let Self {
             _folder,
             root,
+            nas,
+            computer_id,
             engine,
             ..
         } = self;
         drop(engine);
-        let (engine, events) = start_on(&root).await;
+        let (engine, events) = start_on(&root, computer_id).await;
         Self {
             _folder,
             root,
+            nas,
+            computer_id,
             engine,
             events,
         }
@@ -85,18 +108,16 @@ impl App {
 
     async fn create_plan(&self, versions_to_keep: u8) -> BackupPlanId {
         let CommandAccepted::PlanCreated(plan_id) = self
-            .command(Command::CreatePlanWithNewGroups {
-                new_plan: PlanWithGroupsView {
+            .command(Command::CreatePlan {
+                plan: PlanChoicesView {
                     name: "Daily".to_string(),
                     source_folders: vec![self.path("home")],
                     destinations: vec![DestinationChoiceView::NewFolder {
-                        path: self.path("nas"),
+                        path: self.nas.clone(),
                     }],
                     schedule: None,
                     versions_to_keep,
                     usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-                    source_group_suffix: " (folders)".to_string(),
-                    destination_group_suffix: " (destinations)".to_string(),
                 },
             })
             .await
@@ -109,6 +130,23 @@ impl App {
     /// Runs the plan and returns its events up to the end of the run.
     async fn run(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
         self.command(Command::RunPlanNow { plan_id }).await;
+        self.events_until_run_finished(plan_id).await
+    }
+
+    /// Syncs the plan from another computer's newest backup and returns its events up to the end.
+    async fn sync(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
+        self.command(Command::SyncPlanNow { plan_id }).await;
+        self.events_until_run_finished(plan_id).await
+    }
+
+    async fn plans(&self) -> Vec<PlanView> {
+        match self.engine.query(Query::ListPlans).await {
+            QueryResult::Plans(plans) => plans,
+            other => panic!("no plans: {other:?}"),
+        }
+    }
+
+    async fn events_until_run_finished(&mut self, plan_id: BackupPlanId) -> Vec<Event> {
         let mut events = Vec::new();
         loop {
             let event = tokio::time::timeout(PATIENCE, self.events.recv())
@@ -125,14 +163,14 @@ impl App {
 
     /// The folder whose marker names the plan, as the engine finds it.
     fn plan_folder(&self, plan_id: BackupPlanId) -> PathBuf {
-        let backups_folder = self.path("nas/lazymum");
+        let backups_folder = self.nas.join("lazymum");
         std::fs::read_dir(&backups_folder)
             .into_iter()
             .flatten()
             .map(|entry| entry.unwrap().path())
             .find(|folder| {
                 std::fs::read_to_string(folder.join(".lazymum-plan"))
-                    .is_ok_and(|marker| marker.trim() == plan_id.0.to_string())
+                    .is_ok_and(|marker| marker.contains(&format!("plan_id={}", plan_id.0)))
             })
             .unwrap_or_else(|| backups_folder.join("Daily"))
     }
@@ -141,7 +179,8 @@ impl App {
     fn mark_plan_folder(&self, plan_id: BackupPlanId) {
         let plan_folder = self.plan_folder(plan_id);
         std::fs::create_dir_all(&plan_folder).unwrap();
-        std::fs::write(plan_folder.join(".lazymum-plan"), plan_id.0.to_string()).unwrap();
+        let marker = format!("lazymum-plan\nversion=1\nplan_id={}\n", plan_id.0);
+        std::fs::write(plan_folder.join(".lazymum-plan"), marker).unwrap();
     }
 
     fn snapshot_names(&self, plan_id: BackupPlanId) -> Vec<String> {
@@ -157,19 +196,15 @@ impl App {
         names
     }
 
-    /// Where a file below `home` ends up inside a snapshot, which mirrors its full path.
+    /// Where a file below `home` ends up inside a snapshot, below the source name `home`.
     fn in_snapshot(&self, plan_id: BackupPlanId, snapshot: &str, home_relative: &str) -> PathBuf {
-        let mirrored = AbsolutePath::new(self.path("home"))
-            .unwrap()
-            .without_root()
-            .unwrap();
         self.plan_folder(plan_id)
             .join(snapshot)
-            .join(mirrored.as_str())
+            .join("home")
             .join(home_relative)
     }
 
-    /// Every file in a snapshot, `/`-separated and sorted, relative to the mirrored `home` folder.
+    /// Every file in a snapshot, `/`-separated and sorted, relative to the `home` source.
     fn files_in_snapshot(&self, plan_id: BackupPlanId, snapshot: &str) -> Vec<String> {
         let home = self.in_snapshot(plan_id, snapshot, "");
         let mut files = Vec::new();
@@ -194,10 +229,19 @@ impl App {
     }
 }
 
-async fn start_on(root: &Path) -> (EngineHandle, broadcast::Receiver<Event>) {
+/// The id the test gives the computer, so it can name the computer's unfinished snapshots.
+fn computer_id() -> ComputerId {
+    "00000000-0000-0000-0000-000000000384".parse().unwrap()
+}
+
+async fn start_on(
+    root: &Path,
+    computer_id: ComputerId,
+) -> (EngineHandle, broadcast::Receiver<Event>) {
     let database = SqliteDatabase::open(&root.join("lazymum.db"))
         .await
         .unwrap();
+    database.save(computer_id).await.unwrap();
     let engine = start_engine(Arc::new(LocalPorts::new(database)));
     let events = engine.subscribe();
     (engine, events)
@@ -295,7 +339,7 @@ async fn should_finish_an_interrupted_snapshot_exactly_like_a_fresh_one() {
     app.write_file("home/b.txt", b"not copied yet", 100);
     let plan_id = app.create_plan(3).await;
     let interrupted = "2026-01-01T00-00-00+0000";
-    let unfinished = format!("{interrupted}.partial");
+    let unfinished = format!("{interrupted}.partial-{}", computer_id());
     app.mark_plan_folder(plan_id);
     let copied = app.in_snapshot(plan_id, &unfinished, "a.txt");
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();
@@ -382,4 +426,78 @@ async fn should_show_a_folder_picked_for_a_plan_as_a_backup_place_with_its_plan(
     assert_eq!(places[0].used_by, vec!["Daily".to_string()]);
     assert_eq!(places[0].location, Some(app.path("nas")));
     assert!(places[0].free_space_in_bytes.is_some_and(|free| free > 0));
+}
+
+#[tokio::test]
+async fn should_sync_two_computers_through_one_place() {
+    let mut desktop = App::start().await;
+    desktop.write_file("home/notes.txt", b"from the desktop", 100);
+    desktop.write_file("home/old.txt", b"deleted on the laptop", 100);
+    let plan_id = desktop.create_plan(5).await;
+    desktop.run(plan_id).await;
+    let laptop_id = "00000000-0000-0000-0000-000000000385".parse().unwrap();
+    let mut laptop = App::start_sharing(desktop.nas.clone(), laptop_id).await;
+
+    let QueryResult::PlansOnPlace(found) = laptop
+        .engine
+        .query(Query::ListPlansOnPlace {
+            folder: laptop.nas.clone(),
+        })
+        .await
+    else {
+        panic!("no plans on the place");
+    };
+    assert_eq!(found[0].plan_id, plan_id);
+    let source_names = &found[0].newest_backup.as_ref().unwrap().source_names;
+    assert_eq!(source_names, &["home".to_string()]);
+    laptop
+        .command(Command::AdoptPlan {
+            adoption: PlanAdoptionView {
+                plan_id,
+                name: "Daily".to_string(),
+                sources: vec![SourceView {
+                    name: "home".to_string(),
+                    folder: laptop.path("Documents"),
+                }],
+                destinations: vec![DestinationChoiceView::NewFolder {
+                    path: laptop.nas.clone(),
+                }],
+                schedule: None,
+                versions_to_keep: 5,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            },
+        })
+        .await;
+    assert!(laptop.plans().await[0].waiting_sync.is_some());
+    laptop.sync(plan_id).await;
+    assert_eq!(
+        read(&laptop.path("Documents/notes.txt")),
+        "from the desktop"
+    );
+    assert!(laptop.plans().await[0].waiting_sync.is_none());
+
+    laptop.write_file("Documents/notes.txt", b"changed on the laptop", 200);
+    std::fs::remove_file(laptop.path("Documents/old.txt")).unwrap();
+    laptop.write_file("Documents/new.txt", b"added on the laptop", 200);
+    laptop.run(plan_id).await;
+    let waiting = desktop.plans().await[0].waiting_sync.clone();
+    desktop.sync(plan_id).await;
+
+    assert!(
+        waiting.is_some(),
+        "the desktop sees the laptop's backup waiting"
+    );
+    assert_eq!(
+        read(&desktop.path("home/notes.txt")),
+        "changed on the laptop"
+    );
+    assert_eq!(read(&desktop.path("home/new.txt")), "added on the laptop");
+    assert!(!desktop.path("home/old.txt").exists());
+    assert!(desktop.plans().await[0].waiting_sync.is_none());
+    let names = desktop.snapshot_names(plan_id);
+    assert_eq!(
+        names.len(),
+        2,
+        "the desktop's and the laptop's backup, neither had changes to keep before syncing: {names:?}"
+    );
 }

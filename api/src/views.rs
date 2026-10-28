@@ -5,20 +5,7 @@ use std::path::PathBuf;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{
-    BackupPlaceId, BackupPlanId, DestinationGroupId, ExecutionRecordId, SourceGroupId,
-};
-
-/// A source group with its folders.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceGroupView {
-    /// The group's id.
-    pub id: SourceGroupId,
-    /// The group's name.
-    pub name: String,
-    /// The folders backed up together.
-    pub source_folders: Vec<PathBuf>,
-}
+use crate::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 
 /// Where a plan writes backups: a backup place and the folder inside it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,17 +49,6 @@ pub enum PlaceKindView {
     },
     /// A USB drive, found wherever it is plugged in.
     UsbDrive,
-}
-
-/// A destination group with its destinations.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DestinationGroupView {
-    /// The group's id.
-    pub id: DestinationGroupId,
-    /// The group's name.
-    pub name: String,
-    /// The places backups are written to.
-    pub destinations: Vec<DestinationView>,
 }
 
 /// A local time of day.
@@ -124,10 +100,10 @@ pub enum ScheduleView {
 pub struct PlanSettingsView {
     /// The plan's name.
     pub name: String,
-    /// What is backed up.
-    pub source_group_id: SourceGroupId,
-    /// Where it is backed up to.
-    pub destination_group_id: DestinationGroupId,
+    /// The folders backed up.
+    pub source_folders: Vec<PathBuf>,
+    /// Where they are backed up to.
+    pub destinations: Vec<DestinationView>,
     /// When it runs automatically. `None` for manual and USB runs only.
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
@@ -148,7 +124,7 @@ pub enum UsbTriggerModeView {
 
 /// Everything the user chooses for a plan together with its folders and destinations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlanWithGroupsView {
+pub struct PlanChoicesView {
     /// The plan's name.
     pub name: String,
     /// The folders to back up.
@@ -161,10 +137,6 @@ pub struct PlanWithGroupsView {
     pub versions_to_keep: u8,
     /// What happens when one of its USB drives is plugged in.
     pub usb_trigger_mode: UsbTriggerModeView,
-    /// Appended to the plan name to name its group of folders, e.g. " (folders)" in the user's language.
-    pub source_group_suffix: String,
-    /// Appended to the plan name to name its group of destinations.
-    pub destination_group_suffix: String,
 }
 
 /// A backup plan.
@@ -178,6 +150,71 @@ pub struct PlanView {
     pub is_enabled: bool,
     /// When the schedule starts the plan next. A time that has passed means it starts now.
     pub next_scheduled_run_at: Option<Timestamp>,
+    /// Another computer's newer backup this computer hasn't synced yet.
+    pub waiting_sync: Option<WaitingSyncView>,
+}
+
+/// Another computer's backup newer than what this computer has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingSyncView {
+    /// The name of the computer that made it.
+    pub computer_name: String,
+    /// When it was made.
+    pub backed_up_at: Timestamp,
+}
+
+/// A plan found in the backups on a place, which this computer can set up too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanOnPlaceView {
+    /// The plan's id, the same on every computer.
+    pub plan_id: BackupPlanId,
+    /// The plan's name, if the backup tells it.
+    pub plan_name: Option<String>,
+    /// How many versions it keeps, if the backup tells it.
+    pub versions_to_keep: Option<u8>,
+    /// Its newest finished backup, `None` before the first one is done.
+    pub newest_backup: Option<BackupOnPlaceView>,
+    /// Whether this computer has the plan already.
+    pub is_set_up_here: bool,
+}
+
+/// A finished backup found on a place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupOnPlaceView {
+    /// When it was made.
+    pub backed_up_at: Timestamp,
+    /// The computer that made it, `None` if the backup doesn't tell.
+    pub computer_name: Option<String>,
+    /// The folders it holds, by the names they have on every computer.
+    pub source_names: Vec<String>,
+}
+
+/// A folder of a plan set up from a backup: the name it has in the backups and where it is here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceView {
+    /// The folder's name in the backups.
+    pub name: String,
+    /// The folder on this computer.
+    pub folder: PathBuf,
+}
+
+/// What the user chooses for a plan found on a place, to set it up on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanAdoptionView {
+    /// The plan's id from the backup.
+    pub plan_id: BackupPlanId,
+    /// The plan's name on this computer.
+    pub name: String,
+    /// Each folder of the backup with the folder it is on this computer.
+    pub sources: Vec<SourceView>,
+    /// Where to back up to, at least the place the plan was found on.
+    pub destinations: Vec<DestinationChoiceView>,
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<ScheduleView>,
+    /// How many versions are kept, at least 1.
+    pub versions_to_keep: u8,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerModeView,
 }
 
 /// What started a run.
@@ -189,6 +226,8 @@ pub enum TriggerView {
     Schedule,
     /// A registered USB drive was plugged in.
     UsbDrive,
+    /// The user brought another computer's newest backup onto this one.
+    Sync,
 }
 
 /// A file that could not be backed up.
@@ -270,6 +309,8 @@ pub enum FailureView {
 pub enum SkipReasonView {
     /// The plan was already running.
     AlreadyRunning,
+    /// Another computer made a newer backup this computer hasn't synced yet.
+    NewerBackupFromAnotherComputer,
 }
 
 /// How a run ended.

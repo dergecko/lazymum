@@ -47,16 +47,12 @@ macro_rules! define_id {
 }
 
 define_id!(
-    /// Identifies a source group.
-    SourceGroupId
-);
-define_id!(
-    /// Identifies a destination group.
-    DestinationGroupId
-);
-define_id!(
     /// Identifies a backup plan.
     BackupPlanId
+);
+define_id!(
+    /// Identifies a computer that backs up, created once and kept by that computer.
+    ComputerId
 );
 define_id!(
     /// Identifies a backup place. A drive keeps it in its marker file.

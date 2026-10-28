@@ -15,7 +15,7 @@ use super::Request;
 use super::conversion::{IntoRejection, ToView};
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::use_cases::backup_run::{BackupRun, RunEvent, RunScope};
+use crate::use_cases::backup_run::{BackupRun, RunEvent, RunScope, SyncOutcome};
 use crate::use_cases::{EntityKind, find_existing};
 
 /// Shortest time between two progress events of a destination, so the user interface isn't flooded.
@@ -28,6 +28,24 @@ impl<P: Ports> Engine<P> {
         plan_id: BackupPlanId,
         trigger: RunTrigger,
         scope: RunScope,
+    ) -> Result<CommandAccepted, RejectionReason> {
+        self.start_in_background(plan_id, RunKind::Backup { trigger, scope })
+            .await
+    }
+
+    /// Starts syncing the plan in the background unless it is already running.
+    pub(super) async fn start_sync(
+        &mut self,
+        plan_id: BackupPlanId,
+    ) -> Result<CommandAccepted, RejectionReason> {
+        self.start_in_background(plan_id, RunKind::Sync).await
+    }
+
+    /// Starts a backup or sync in the background. A plan never runs twice at a time, whatever the kind.
+    async fn start_in_background(
+        &mut self,
+        plan_id: BackupPlanId,
+        kind: RunKind,
     ) -> Result<CommandAccepted, RejectionReason> {
         if self.running_plans.contains_key(&plan_id) {
             self.publish(Event::RunRejected {
@@ -48,7 +66,7 @@ impl<P: Ports> Engine<P> {
             events: self.events.clone(),
             requests: self.requests.clone(),
         };
-        tokio::spawn(run.execute(plan_id, trigger, scope, stop));
+        tokio::spawn(run.execute(plan_id, kind, stop));
         Ok(CommandAccepted::Done)
     }
 
@@ -98,6 +116,17 @@ impl<P: Ports> Engine<P> {
     }
 }
 
+/// What runs in the background.
+enum RunKind {
+    /// A backup started by `trigger`, on the destinations in `scope`.
+    Backup {
+        trigger: RunTrigger,
+        scope: RunScope,
+    },
+    /// A sync from another computer's newest backup.
+    Sync,
+}
+
 /// One run in the background, reporting its events and releasing the plan at the end.
 struct BackgroundRun<P: Ports> {
     backup_run: Arc<BackupRun<P>>,
@@ -107,24 +136,26 @@ struct BackgroundRun<P: Ports> {
 }
 
 impl<P: Ports> BackgroundRun<P> {
-    async fn execute(
-        self,
-        plan_id: BackupPlanId,
-        trigger: RunTrigger,
-        scope: RunScope,
-        stop: CancellationToken,
-    ) {
+    async fn execute(self, plan_id: BackupPlanId, kind: RunKind, stop: CancellationToken) {
         let (run_events, received_run_events) = mpsc::unbounded_channel();
         let backup_run = Arc::clone(&self.backup_run);
         // Its own task, so a panicking run still releases the plan below.
         let run = tokio::spawn(async move {
-            backup_run
-                .run(plan_id, trigger, scope, run_events, stop)
-                .await
+            match kind {
+                RunKind::Backup { trigger, scope } => backup_run
+                    .run(plan_id, trigger, scope, run_events, stop)
+                    .await
+                    .map(|_| None),
+                RunKind::Sync => backup_run.sync(plan_id, run_events, stop).await.map(Some),
+            }
         });
         self.forward(plan_id, received_run_events).await;
         // Errors already ended up in the history or happened before anything started.
-        let _ = run.await;
+        if let Ok(Ok(Some(SyncOutcome::UpToDate))) = run.await {
+            let _ = self.events.send(Event::AlreadyInSync {
+                plan_id: plan_id.to_view(),
+            });
+        }
 
         let _ = self.events.send(Event::RunFinished {
             plan_id: plan_id.to_view(),
@@ -168,6 +199,10 @@ impl<P: Ports> BackgroundRun<P> {
                     }
                 }
                 RunEvent::DestinationFinished(record) => Event::DestinationFinished {
+                    plan_id: plan_id.to_view(),
+                    entry: record.to_view(),
+                },
+                RunEvent::Skipped(record) => Event::RunSkipped {
                     plan_id: plan_id.to_view(),
                     entry: record.to_view(),
                 },

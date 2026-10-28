@@ -58,6 +58,14 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
             {
                 actions.push(UserAction::OpenWizard);
             }
+            if ui
+                .add(theme::quiet_button(
+                    localization.text("home-set-up-from-backup"),
+                ))
+                .clicked()
+            {
+                actions.push(UserAction::OpenAdoption);
+            }
         });
     });
     ui.add_space(24.0);
@@ -154,6 +162,24 @@ fn show_card(
                         theme::SUCCESS_TINT,
                     );
                 }
+                if let Some(waiting) = &card.plan.waiting_sync {
+                    theme::chip(
+                        ui,
+                        "⇅",
+                        &localization.text_with(
+                            "plan-sync-waiting",
+                            &[
+                                ("computer", waiting.computer_name.clone().into()),
+                                (
+                                    "moment",
+                                    day_and_time(waiting.backed_up_at, now, localization).into(),
+                                ),
+                            ],
+                        ),
+                        theme::WARNING,
+                        theme::WARNING_TINT,
+                    );
+                }
                 if let Some(next_run_at) = card.plan.next_scheduled_run_at
                     && next_run_at > now
                 {
@@ -175,6 +201,10 @@ fn show_card(
             main_button(ui, card, actions, localization);
         });
     });
+    if card.is_asking_to_sync_first {
+        ui.add_space(6.0);
+        sync_first_question(ui, card, actions, localization);
+    }
     ui.add_space(6.0);
     theme::inset(ui, |ui| latest_results(ui, card, places, localization));
     ui.add_space(2.0);
@@ -224,6 +254,49 @@ fn show_card(
     }
 }
 
+/// Asks whether to sync before backing up, while another computer's newer backup waits.
+fn sync_first_question(
+    ui: &mut egui::Ui,
+    card: &PlanCard,
+    actions: &mut Vec<UserAction>,
+    localization: &Localization,
+) {
+    let plan_id = card.plan.id;
+    let computer = card
+        .plan
+        .waiting_sync
+        .as_ref()
+        .map(|waiting| waiting.computer_name.clone())
+        .unwrap_or_default();
+    theme::notice(ui, "⇅", theme::WARNING, theme::WARNING_TINT, |ui| {
+        ui.label(
+            localization.text_with("plan-sync-first-question", &[("computer", computer.into())]),
+        );
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(theme::accent_button(localization.text("plan-sync")))
+                .clicked()
+            {
+                actions.push(UserAction::SyncPlan(plan_id));
+            }
+            if ui
+                .add(theme::quiet_button(
+                    localization.text("plan-back-up-anyway"),
+                ))
+                .clicked()
+            {
+                actions.push(UserAction::BackUpAnyway(plan_id));
+            }
+            if ui
+                .add(theme::quiet_button(localization.text("button-cancel")))
+                .clicked()
+            {
+                actions.push(UserAction::CancelSyncQuestion(plan_id));
+            }
+        });
+    });
+}
+
 /// The plan's main button, with starting over next to it while a backup can be resumed.
 fn main_button(
     ui: &mut egui::Ui,
@@ -253,6 +326,17 @@ fn main_button(
             .clicked()
     {
         actions.push(UserAction::StartOver(plan_id));
+    }
+    if card.plan.waiting_sync.is_some()
+        && card.run_state == RunState::Idle
+        && ui
+            .add(theme::accent_button(format!(
+                "⇅  {}",
+                localization.text("plan-sync")
+            )))
+            .clicked()
+    {
+        actions.push(UserAction::SyncPlan(plan_id));
     }
 }
 
@@ -540,20 +624,22 @@ mod tests {
                 id: BackupPlanId(Uuid::nil()),
                 settings: api::views::PlanSettingsView {
                     name: "Photos".to_string(),
-                    source_group_id: api::ids::SourceGroupId(Uuid::nil()),
-                    destination_group_id: api::ids::DestinationGroupId(Uuid::nil()),
+                    source_folders: Vec::new(),
+                    destinations: Vec::new(),
                     schedule: None,
                     versions_to_keep: 3,
                     usb_trigger_mode: api::views::UsbTriggerModeView::StartAtOnce,
                 },
                 is_enabled: true,
                 next_scheduled_run_at: None,
+                waiting_sync: None,
             },
             run_state,
             progress: None,
             latest_entries: Vec::new(),
             ready_drive: None,
             newest_snapshots: None,
+            is_asking_to_sync_first: false,
         }
     }
 

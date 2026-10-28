@@ -4,81 +4,37 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{BackupPlaceId, BackupPlanId, DestinationGroupId, SourceGroupId};
+use crate::ids::{BackupPlaceId, BackupPlanId};
 use crate::views::{
-    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationGroupView,
-    DestinationView, FileProblemView, HistoryEntryView, NewestSnapshotView, PlanSettingsView,
-    PlanView, PlanWithGroupsView, PreferencesView, ProgressView, SourceGroupView,
+    BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationView, FileProblemView,
+    HistoryEntryView, NewestSnapshotView, PlanAdoptionView, PlanChoicesView, PlanOnPlaceView,
+    PlanView, PreferencesView, ProgressView,
 };
 
 /// A change the user asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Command {
-    /// Creates a source group.
-    CreateSourceGroup {
-        /// The group's name.
-        name: String,
-        /// The folders backed up together.
-        source_folders: Vec<PathBuf>,
-    },
-    /// Renames a source group and replaces its folders.
-    UpdateSourceGroup {
-        /// The group to change.
-        id: SourceGroupId,
-        /// The new name.
-        name: String,
-        /// The new folders.
-        source_folders: Vec<PathBuf>,
-    },
-    /// Deletes a source group no plan uses.
-    DeleteSourceGroup {
-        /// The group to delete.
-        id: SourceGroupId,
-    },
-    /// Creates a destination group.
-    CreateDestinationGroup {
-        /// The group's name.
-        name: String,
-        /// The places backups are written to.
-        destinations: Vec<DestinationView>,
-    },
-    /// Renames a destination group and replaces its destinations.
-    UpdateDestinationGroup {
-        /// The group to change.
-        id: DestinationGroupId,
-        /// The new name.
-        name: String,
-        /// The new destinations.
-        destinations: Vec<DestinationView>,
-    },
-    /// Deletes a destination group no plan uses.
-    DeleteDestinationGroup {
-        /// The group to delete.
-        id: DestinationGroupId,
-    },
-    /// Creates an enabled plan.
+    /// Creates a plan with its folders and destinations, or nothing when anything fails.
     CreatePlan {
-        /// The user's choices.
-        settings: PlanSettingsView,
-    },
-    /// Creates a plan with its own new source and destination group, or nothing when anything fails.
-    CreatePlanWithNewGroups {
         /// What the wizard collected.
-        new_plan: PlanWithGroupsView,
+        plan: PlanChoicesView,
     },
-    /// Changes a plan with its source and destination group, or nothing when anything fails.
-    EditPlanWithGroups {
+    /// Changes a plan with its folders and destinations, or nothing when anything fails.
+    EditPlanChoices {
         /// The plan to change.
         id: BackupPlanId,
         /// Everything the user chose, replacing the plan's settings, folders and destinations.
-        plan: PlanWithGroupsView,
+        plan: PlanChoicesView,
     },
-    /// Replaces a plan's settings.
-    UpdatePlan {
-        /// The plan to change.
-        id: BackupPlanId,
-        /// The new choices.
-        settings: PlanSettingsView,
+    /// Sets up a plan found on a place on this computer, under the plan's id.
+    AdoptPlan {
+        /// What the user chose.
+        adoption: PlanAdoptionView,
+    },
+    /// Brings the newest backup another computer made onto the plan's folders.
+    SyncPlanNow {
+        /// The plan to sync.
+        plan_id: BackupPlanId,
     },
     /// Deletes a plan, keeping its history.
     DeletePlan {
@@ -152,10 +108,6 @@ pub enum Command {
 pub enum CommandAccepted {
     /// The command was carried out and created nothing.
     Done,
-    /// A source group was created.
-    SourceGroupCreated(SourceGroupId),
-    /// A destination group was created.
-    DestinationGroupCreated(DestinationGroupId),
     /// A plan was created.
     PlanCreated(BackupPlanId),
     /// A drive was registered.
@@ -174,10 +126,6 @@ pub struct CommandRejected {
 /// The kinds of stored items a request can refer to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EntityKind {
-    /// A source group.
-    SourceGroup,
-    /// A destination group.
-    DestinationGroup,
     /// A backup place, like a folder or a USB drive.
     BackupPlace,
     /// A backup plan.
@@ -209,23 +157,33 @@ pub enum RejectionReason {
         /// The subfolder as entered.
         subfolder: String,
     },
-    /// A source group has no folders.
+    /// A plan has no folders.
     NoSourceFolders,
-    /// A folder is listed twice in a source group.
+    /// A folder is listed twice in a plan.
     DuplicateSourceFolder {
         /// The folder.
         path: PathBuf,
     },
-    /// A source folder lies inside another one of the same group.
+    /// A folder name from a backup can't be used as a folder name.
+    InvalidSourceName {
+        /// The name.
+        name: String,
+    },
+    /// Two sources of a plan would be stored under the same name in a snapshot.
+    DuplicateSourceName {
+        /// The name.
+        name: String,
+    },
+    /// A source folder lies inside another one of the plan.
     NestedSourceFolder {
         /// The containing folder.
         outer: PathBuf,
         /// The folder inside it.
         inner: PathBuf,
     },
-    /// A destination group has no destinations.
+    /// A plan has no destinations.
     NoDestinations,
-    /// A destination is listed twice in a destination group.
+    /// A destination is listed twice in a plan.
     DuplicateDestination {
         /// The destination.
         destination: DestinationView,
@@ -253,7 +211,9 @@ pub enum RejectionReason {
         /// The name.
         name: String,
     },
-    /// The group is used by plans and can't be deleted.
+    /// This computer has the plan already, so it can't be set up from a backup again.
+    PlanAlreadySetUp,
+    /// The place is used by plans and can't be deleted.
     InUse {
         /// Names of the plans using it.
         plan_names: Vec<String>,
@@ -312,10 +272,6 @@ pub enum RejectionReason {
 /// A question to the engine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Query {
-    /// All source groups.
-    ListSourceGroups,
-    /// All destination groups.
-    ListDestinationGroups,
     /// All plans.
     ListPlans,
     /// One page of a plan's history, newest first.
@@ -333,6 +289,11 @@ pub enum Query {
     GetLatestEntries {
         /// The plan.
         plan_id: BackupPlanId,
+    },
+    /// The plans backed up below a folder, such as a NAS folder or the root of a drive.
+    ListPlansOnPlace {
+        /// The folder that holds the `lazymum` folder.
+        folder: PathBuf,
     },
     /// A plan's newest finished snapshot on each of its destinations.
     ListNewestSnapshots {
@@ -352,14 +313,12 @@ pub enum Query {
 /// The engine's answer to a [`Query`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum QueryResult {
-    /// Answer to [`Query::ListSourceGroups`].
-    SourceGroups(Vec<SourceGroupView>),
-    /// Answer to [`Query::ListDestinationGroups`].
-    DestinationGroups(Vec<DestinationGroupView>),
     /// Answer to [`Query::ListPlans`].
     Plans(Vec<PlanView>),
     /// Answer to [`Query::GetHistory`].
     History(Vec<HistoryEntryView>),
+    /// Answer to [`Query::ListPlansOnPlace`].
+    PlansOnPlace(Vec<PlanOnPlaceView>),
     /// Answer to [`Query::ListNewestSnapshots`].
     NewestSnapshots(Vec<NewestSnapshotView>),
     /// Answer to [`Query::ListConnectedDrives`].
@@ -380,7 +339,7 @@ pub enum QueryResult {
 /// Something that happened in the engine.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
-    /// Source groups, destination groups or plans changed.
+    /// Plans or backup places changed.
     ConfigurationChanged,
     /// A plan started writing to a destination.
     RunStarted {
@@ -435,7 +394,12 @@ pub enum Event {
     },
     /// Drives were plugged in or unplugged, registered or not.
     DrivesChanged,
-    /// A scheduled run was skipped because the plan was already running, with its history entry.
+    /// A sync found nothing newer from another computer.
+    AlreadyInSync {
+        /// The plan.
+        plan_id: BackupPlanId,
+    },
+    /// A scheduled or drive-triggered run was skipped, with its history entry.
     RunSkipped {
         /// The plan.
         plan_id: BackupPlanId,
@@ -460,9 +424,10 @@ mod tests {
     use super::*;
     use crate::ids::{BackupPlaceId, ExecutionRecordId};
     use crate::views::{
-        CannotStoreReasonView, DestinationCapabilitiesView, DestinationChoiceView, FailedFileView,
-        FailureView, LanguageView, OutcomeView, PlaceKindView, ScheduleView, StatisticsView,
-        TimeOfDayView, TriggerView, UsbTriggerModeView, WeekdayView,
+        BackupOnPlaceView, CannotStoreReasonView, DestinationCapabilitiesView,
+        DestinationChoiceView, FailedFileView, FailureView, LanguageView, OutcomeView,
+        PlaceKindView, ScheduleView, SourceView, StatisticsView, TimeOfDayView, TriggerView,
+        UsbTriggerModeView, WeekdayView,
     };
 
     fn assert_round_trips<T>(message: T)
@@ -480,11 +445,16 @@ mod tests {
 
     #[test]
     fn should_round_trip_commands() {
-        assert_round_trips(Command::CreatePlan {
-            settings: PlanSettingsView {
-                name: "Daily".to_string(),
-                source_group_id: SourceGroupId(Uuid::from_u128(1)),
-                destination_group_id: DestinationGroupId(Uuid::from_u128(2)),
+        assert_round_trips(Command::StopRun { plan_id: plan_id() });
+        assert_round_trips(Command::EditPlanChoices {
+            id: plan_id(),
+            plan: PlanChoicesView {
+                name: "Photos".to_string(),
+                source_folders: vec![PathBuf::from("/home/anna/photos")],
+                destinations: vec![DestinationChoiceView::Place(DestinationView {
+                    place_id: BackupPlaceId(Uuid::from_u128(4)),
+                    subfolder: Some("Backups".to_string()),
+                })],
                 schedule: Some(ScheduleView::Weekly {
                     weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
                     time_of_day: TimeOfDayView {
@@ -492,42 +462,12 @@ mod tests {
                         minute: 30,
                     },
                 }),
-                versions_to_keep: 3,
-                usb_trigger_mode: UsbTriggerModeView::AskFirst,
-            },
-        });
-        assert_round_trips(Command::CreateDestinationGroup {
-            name: "Backups".to_string(),
-            destinations: vec![
-                DestinationView {
-                    place_id: BackupPlaceId(Uuid::from_u128(8)),
-                    subfolder: None,
-                },
-                DestinationView {
-                    place_id: BackupPlaceId(Uuid::from_u128(4)),
-                    subfolder: None,
-                },
-            ],
-        });
-        assert_round_trips(Command::StopRun { plan_id: plan_id() });
-        assert_round_trips(Command::EditPlanWithGroups {
-            id: plan_id(),
-            plan: PlanWithGroupsView {
-                name: "Photos".to_string(),
-                source_folders: vec![PathBuf::from("/home/anna/photos")],
-                destinations: vec![DestinationChoiceView::Place(DestinationView {
-                    place_id: BackupPlaceId(Uuid::from_u128(4)),
-                    subfolder: Some("Backups".to_string()),
-                })],
-                schedule: None,
                 versions_to_keep: 2,
                 usb_trigger_mode: UsbTriggerModeView::AskFirst,
-                source_group_suffix: " (folders)".to_string(),
-                destination_group_suffix: " (destinations)".to_string(),
             },
         });
-        assert_round_trips(Command::CreatePlanWithNewGroups {
-            new_plan: PlanWithGroupsView {
+        assert_round_trips(Command::CreatePlan {
+            plan: PlanChoicesView {
                 name: "Photos".to_string(),
                 source_folders: vec![PathBuf::from("/home/anna/photos")],
                 destinations: vec![DestinationChoiceView::NewFolder {
@@ -536,8 +476,6 @@ mod tests {
                 schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
                 versions_to_keep: 5,
                 usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
-                source_group_suffix: " (folders)".to_string(),
-                destination_group_suffix: " (destinations)".to_string(),
             },
         });
     }
@@ -611,6 +549,42 @@ mod tests {
             mount_path: PathBuf::from("/media/stick"),
             problem: FileProblemView::PermissionDenied,
         });
+    }
+
+    #[test]
+    fn should_round_trip_plans_on_a_place_and_their_adoption() {
+        assert_round_trips(Query::ListPlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+        });
+        assert_round_trips(QueryResult::PlansOnPlace(vec![PlanOnPlaceView {
+            plan_id: plan_id(),
+            plan_name: Some("Photos".to_string()),
+            versions_to_keep: Some(3),
+            newest_backup: Some(BackupOnPlaceView {
+                backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+                computer_name: Some("desktop".to_string()),
+                source_names: vec!["photos".to_string()],
+            }),
+            is_set_up_here: false,
+        }]));
+        assert_round_trips(Command::AdoptPlan {
+            adoption: PlanAdoptionView {
+                plan_id: plan_id(),
+                name: "Photos".to_string(),
+                sources: vec![SourceView {
+                    name: "photos".to_string(),
+                    folder: PathBuf::from("/home/anna/Pictures"),
+                }],
+                destinations: vec![DestinationChoiceView::NewFolder {
+                    path: PathBuf::from("/mnt/nas"),
+                }],
+                schedule: None,
+                versions_to_keep: 3,
+                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+            },
+        });
+        assert_round_trips(Command::SyncPlanNow { plan_id: plan_id() });
+        assert_round_trips(Event::AlreadyInSync { plan_id: plan_id() });
     }
 
     #[test]

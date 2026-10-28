@@ -7,6 +7,7 @@ use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
 use domain::snapshot::plan_folder::{PLAN_MARKER_FILE_NAME, marker_file};
+use domain::snapshot::plan_marker::PlanMarker;
 use domain::usb::marker_file::{Marker, marker_file_on};
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
@@ -17,6 +18,7 @@ use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress, Ru
 use crate::ports::file_system::FileSystem;
 use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
+use crate::testing::in_memory_computer::test_computer_id;
 use crate::testing::in_memory_ports::InMemoryPorts;
 use crate::testing::paths::{absolute_path, at_second};
 use crate::testing::places::folder_destination;
@@ -31,8 +33,17 @@ fn relative_path(text: &str) -> RelativePath {
 }
 
 /// Where a source file ends up inside a snapshot, which mirrors its full path.
-fn mirrored(unix_style_path: &str) -> RelativePath {
-    absolute_path(unix_style_path).without_root().unwrap()
+/// Where a file below the source `/home/anna` is stored in a snapshot, under the source's name.
+fn stored_as(source_path: &str) -> RelativePath {
+    let inside_source = source_path
+        .strip_prefix("/home/anna/")
+        .expect("test sources are below /home/anna");
+    relative_path(&format!("anna/{inside_source}"))
+}
+
+/// The marker the fixture's plan "Daily", keeping 3 versions, gets in its folder.
+fn daily_marker(plan_id: BackupPlanId) -> String {
+    format!("lazymum-plan\nversion=1\nplan_id={plan_id}\nplan_name=Daily\nversions_to_keep=3\n")
 }
 
 struct Fixture {
@@ -48,6 +59,7 @@ impl Fixture {
         ));
         ports.file_system.add_directory(&absolute_path("/mnt/nas"));
         ports.file_system.add_directory(&absolute_path("/mnt/usb"));
+        ports.computer_ids.set(test_computer_id());
         let backup_run = BackupRun::new(Arc::clone(&ports));
         Self { ports, backup_run }
     }
@@ -141,10 +153,8 @@ impl Fixture {
             .file_system
             .file_contents(&marker_file(&plan_folder))
         {
-            assert_eq!(
-                String::from_utf8(marker).unwrap().trim(),
-                plan_id.to_string()
-            );
+            let marker = PlanMarker::parse(&String::from_utf8(marker).unwrap()).unwrap();
+            assert_eq!(marker.plan_id, plan_id);
         }
         plan_folder
     }
@@ -158,7 +168,7 @@ impl Fixture {
     ) -> AbsolutePath {
         self.plan_folder(destination, plan_id)
             .join(&relative_path(snapshot))
-            .join(&mirrored(source_path))
+            .join(&stored_as(source_path))
     }
 
     /// Puts a file into a snapshot folder directly, e.g. to simulate an unfinished run.
@@ -209,7 +219,13 @@ impl Fixture {
     fn mark_plan_folder(&self, destination: &str, plan_id: BackupPlanId) {
         self.ports.file_system.add_file(
             &marker_file(&self.plan_folder(destination, plan_id)),
-            plan_id.to_string().as_bytes(),
+            PlanMarker {
+                plan_id,
+                plan_name: None,
+                retention_policy: None,
+            }
+            .to_file_contents()
+            .as_bytes(),
             at_second(0),
         );
     }
@@ -253,8 +269,9 @@ impl Fixture {
 /// An unfinished snapshot started an hour before the fixture's start time.
 const UNFINISHED_NAME: &str = "2026-05-12T09-00-00+0200";
 
+/// The folder name of a snapshot this computer is still writing.
 fn unfinished(name: &str) -> String {
-    format!("{name}.partial")
+    format!("{name}.partial-{}", test_computer_id())
 }
 
 mod newest_snapshots;
@@ -263,4 +280,5 @@ mod resume;
 mod snapshots;
 mod start_over;
 mod stop;
+mod sync;
 mod usb_drives;
