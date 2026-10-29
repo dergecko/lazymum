@@ -5,7 +5,7 @@ use domain::configuration::sources::SourceName;
 use domain::ids::ComputerId;
 use domain::name::Name;
 use domain::snapshot::snapshot_id::SnapshotId;
-use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
+use domain::snapshot::snapshot_info::SnapshotInfo;
 
 use super::*;
 use domain::run::execution_record::SkipReason;
@@ -54,13 +54,11 @@ impl Fixture {
             computer,
             source_names: vec![SourceName::new("anna").unwrap()],
         };
-        self.ports.file_system.add_file(
+        self.ports.file_system.add_snapshot_info(
             &self
                 .plan_folder("/mnt/nas", plan_id)
-                .join(&relative_path(snapshot))
-                .join(&snapshot_info_file()),
-            info.to_file_contents().as_bytes(),
-            at_second(0),
+                .join(&relative_path(snapshot)),
+            info,
         );
         self.mark_plan_folder("/mnt/nas", plan_id);
     }

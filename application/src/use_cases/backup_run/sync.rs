@@ -16,12 +16,13 @@ use domain::snapshot::change_plan::ChangeCounts;
 use domain::snapshot::file_metadata::{FileKind, Manifest};
 use domain::snapshot::restore::{changed_on_both, plan_restore};
 use domain::snapshot::snapshot_id::SnapshotId;
-use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
+use domain::snapshot::snapshot_info::SnapshotInfo;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
 use super::{BackupRun, BackupRunError, RunEvent, RunScope};
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
 use crate::ports::history_repository::{HistoryRepository, Page};
@@ -386,13 +387,8 @@ impl<P: Ports> BackupRun<P> {
     }
 
     async fn info_of(&self, snapshot_folder: &AbsolutePath) -> Option<SnapshotInfo> {
-        let contents = self
-            .ports
-            .file_system()
-            .read_text_file(&snapshot_folder.join(&snapshot_info_file()))
-            .await
-            .ok()?;
-        SnapshotInfo::parse(&contents).ok()
+        let info = self.ports.backup_metadata();
+        info.read_snapshot_info(snapshot_folder).await.ok()
     }
 }
 

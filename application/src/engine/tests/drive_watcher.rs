@@ -55,11 +55,9 @@ fn plug_in_stick(ports: &InMemoryPorts) {
     let marker = Marker {
         place_id: DomainDeviceId::from_uuid(device_id().0),
     };
-    ports.file_system.add_file(
-        &marker_file_on(&absolute_path(STICK)),
-        marker.to_file_contents().as_bytes(),
-        at_second(0),
-    );
+    ports
+        .file_system
+        .add_drive_marker(&absolute_path(STICK), marker);
     ports.mounted_volumes.mount(MountedVolume {
         mount_path: absolute_path(STICK),
         label: "STICK".to_string(),

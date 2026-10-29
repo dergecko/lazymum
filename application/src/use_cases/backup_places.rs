@@ -7,9 +7,9 @@ use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::ids::BackupPlaceId;
 use domain::name::Name;
 use domain::snapshot::change_plan::DestinationCapabilities;
-use domain::usb::marker_file::{Marker, marker_file_on};
 
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::file_system::FileSystem;
 use crate::ports::mounted_volumes::MountedVolumes;
 use crate::ports::repository::{Repository, RepositoryError};
@@ -93,12 +93,10 @@ pub(crate) async fn place_root<P: Ports>(ports: &P, place: &BackupPlace) -> Opti
 async fn mounted_drive<P: Ports>(ports: &P, place_id: BackupPlaceId) -> Option<AbsolutePath> {
     for volume in ports.mounted_volumes().list().await {
         let marker = ports
-            .file_system()
-            .read_text_file(&marker_file_on(&volume.mount_path))
+            .backup_metadata()
+            .read_drive_marker(&volume.mount_path)
             .await;
-        if let Ok(marker) = marker
-            && Marker::parse(&marker).is_ok_and(|marker| marker.place_id == place_id)
-        {
+        if marker.is_ok_and(|marker| marker.place_id == place_id) {
             return Some(volume.mount_path);
         }
     }
@@ -112,7 +110,9 @@ mod tests {
     use crate::ports::repository::Repository;
     use crate::testing::in_memory_file_system::InMemoryFileSystem;
     use crate::testing::in_memory_ports::InMemoryPorts;
-    use crate::testing::paths::{absolute_path, at_second};
+    use domain::usb::marker_file::Marker;
+
+    use crate::testing::paths::absolute_path;
     use crate::testing::places::{drive_place, drive_place_id, folder_place};
     use crate::testing::stored_plan::StoredPlan;
 
@@ -123,14 +123,11 @@ mod tests {
     }
 
     fn plug_in_drive(ports: &InMemoryPorts, drive: u128, mount_path: &str) {
-        ports.file_system.add_file(
-            &marker_file_on(&absolute_path(mount_path)),
+        ports.file_system.add_drive_marker(
+            &absolute_path(mount_path),
             Marker {
                 place_id: drive_place_id(drive),
-            }
-            .to_file_contents()
-            .as_bytes(),
-            at_second(0),
+            },
         );
         ports.mounted_volumes.mount(MountedVolume {
             mount_path: absolute_path(mount_path),

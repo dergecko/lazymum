@@ -15,9 +15,13 @@ use api::views::{
     PlanView, SourceView, TriggerView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
+use application::ports::backup_metadata::BackupMetadata;
 use application::ports::this_computer::ComputerIdRepository;
+use domain::absolute_path::AbsolutePath;
 use domain::ids::ComputerId;
+use domain::snapshot::plan_marker::PlanMarker;
 use filetime::FileTime;
+use infrastructure::backup_metadata::JsonBackupMetadata;
 use infrastructure::sqlite::SqliteDatabase;
 use lazymum::LocalPorts;
 use tempfile::TempDir;
@@ -176,17 +180,23 @@ impl App {
             .map(|entry| entry.unwrap().path())
             .find(|folder| {
                 std::fs::read_to_string(folder.join(".lazymum-plan"))
-                    .is_ok_and(|marker| marker.contains(&format!("plan_id={}", plan_id.0)))
+                    .is_ok_and(|marker| marker.contains(&plan_id.0.to_string()))
             })
             .unwrap_or_else(|| backups_folder.join("Daily"))
     }
 
     /// Writes the plan's marker into its folder, as the first run on the destination does.
-    fn mark_plan_folder(&self, plan_id: BackupPlanId) {
-        let plan_folder = self.plan_folder(plan_id);
-        std::fs::create_dir_all(&plan_folder).unwrap();
-        let marker = format!("lazymum-plan\nversion=1\nplan_id={}\n", plan_id.0);
-        std::fs::write(plan_folder.join(".lazymum-plan"), marker).unwrap();
+    async fn mark_plan_folder(&self, plan_id: BackupPlanId) {
+        let plan_folder = AbsolutePath::new(self.plan_folder(plan_id)).unwrap();
+        let marker = PlanMarker {
+            plan_id: domain::ids::BackupPlanId::from_uuid(plan_id.0),
+            plan_name: None,
+            retention_policy: None,
+        };
+        JsonBackupMetadata
+            .write_plan_marker(&plan_folder, &marker)
+            .await
+            .unwrap();
     }
 
     fn snapshot_names(&self, plan_id: BackupPlanId) -> Vec<String> {
@@ -346,7 +356,7 @@ async fn should_finish_an_interrupted_snapshot_exactly_like_a_fresh_one() {
     let plan_id = app.create_plan(3).await;
     let interrupted = "2026-01-01T00-00-00+0000";
     let unfinished = format!("{interrupted}.partial-{}", computer_id());
-    app.mark_plan_folder(plan_id);
+    app.mark_plan_folder(plan_id).await;
     let copied = app.in_snapshot(plan_id, &unfinished, "a.txt");
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();
     std::fs::copy(app.path("home/a.txt"), &copied).unwrap();

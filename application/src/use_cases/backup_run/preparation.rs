@@ -10,12 +10,13 @@ use domain::snapshot::change_plan::{ChangePlan, plan_changes};
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::resumption::{ResumptionPlan, plan_resumption};
 use domain::snapshot::snapshot_folder::SnapshotFolder;
-use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
+use domain::snapshot::snapshot_info::SnapshotInfo;
 use domain::snapshot::space_requirement::SpaceRequirement;
 
 use super::destination::DestinationLayout;
 use super::{BackupRun, Target};
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemErrorKind};
 
@@ -119,11 +120,8 @@ impl<P: Ports> BackupRun<P> {
         };
         if let Err(error) = self
             .ports
-            .file_system()
-            .write_text_file(
-                &unfinished_folder.join(&snapshot_info_file()),
-                &info.to_file_contents(),
-            )
+            .backup_metadata()
+            .write_snapshot_info(&unfinished_folder, &info)
             .await
         {
             return Err(ended_early(RunOutcome::Failed(error.into())));

@@ -1,7 +1,7 @@
 //! Writing, linking, pruning and reporting snapshots.
 
+use crate::ports::backup_metadata::BackupMetadata;
 use domain::configuration::sources::SourceName;
-use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
 
 use super::*;
 use crate::ports::this_computer::ComputerIdRepository;
@@ -111,13 +111,12 @@ async fn should_describe_the_computer_and_the_sources_in_the_snapshot() {
     let info = fixture
         .ports
         .file_system
-        .file_contents(
+        .read_snapshot_info(
             &fixture
                 .plan_folder("/mnt/nas", plan)
-                .join(&relative_path(FIRST_SNAPSHOT))
-                .join(&snapshot_info_file()),
+                .join(&relative_path(FIRST_SNAPSHOT)),
         )
-        .map(|contents| SnapshotInfo::parse(&String::from_utf8(contents).unwrap()).unwrap())
+        .await
         .unwrap();
     assert_eq!(info.computer.name.as_str(), "laptop");
     assert_eq!(

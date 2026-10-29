@@ -1,14 +1,17 @@
+use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::configuration::retention_policy::RetentionPolicy;
 use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
+use domain::name::Name;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunTrigger,
 };
-use domain::snapshot::plan_folder::{PLAN_MARKER_FILE_NAME, marker_file};
+use domain::snapshot::plan_folder::PLAN_MARKER_FILE_NAME;
 use domain::snapshot::plan_marker::PlanMarker;
-use domain::usb::marker_file::{Marker, marker_file_on};
+use domain::usb::marker_file::Marker;
 use jiff::SignedDuration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -42,8 +45,12 @@ fn stored_as(source_path: &str) -> RelativePath {
 }
 
 /// The marker the fixture's plan "Daily", keeping 3 versions, gets in its folder.
-fn daily_marker(plan_id: BackupPlanId) -> String {
-    format!("lazymum-plan\nversion=1\nplan_id={plan_id}\nplan_name=Daily\nversions_to_keep=3\n")
+fn daily_marker(plan_id: BackupPlanId) -> PlanMarker {
+    PlanMarker {
+        plan_id,
+        plan_name: Some(Name::new("Daily").unwrap()),
+        retention_policy: Some(RetentionPolicy::new(NonZeroU8::new(3).unwrap())),
+    }
 }
 
 struct Fixture {
@@ -148,12 +155,7 @@ impl Fixture {
     /// The folder of the fixture's plan, named after it. Panics if another plan's marker is in it.
     fn plan_folder(&self, destination: &str, plan_id: BackupPlanId) -> AbsolutePath {
         let plan_folder = absolute_path(destination).join(&relative_path("lazymum/Daily"));
-        if let Some(marker) = self
-            .ports
-            .file_system
-            .file_contents(&marker_file(&plan_folder))
-        {
-            let marker = PlanMarker::parse(&String::from_utf8(marker).unwrap()).unwrap();
+        if let Some(marker) = self.ports.file_system.plan_marker(&plan_folder) {
             assert_eq!(marker.plan_id, plan_id);
         }
         plan_folder
@@ -193,11 +195,9 @@ impl Fixture {
         let marker = Marker {
             place_id: BackupPlaceId::from_uuid(Uuid::from_u128(device_id)),
         };
-        self.ports.file_system.add_file(
-            &marker_file_on(&absolute_path(mount_path)),
-            marker.to_file_contents().as_bytes(),
-            at_second(0),
-        );
+        self.ports
+            .file_system
+            .add_drive_marker(&absolute_path(mount_path), marker);
         self.ports.mounted_volumes.mount(MountedVolume {
             mount_path: absolute_path(mount_path),
             label: "STICK".to_string(),
@@ -217,16 +217,13 @@ impl Fixture {
 
     /// Writes the plan's marker into its folder, as the first run on the destination does.
     fn mark_plan_folder(&self, destination: &str, plan_id: BackupPlanId) {
-        self.ports.file_system.add_file(
-            &marker_file(&self.plan_folder(destination, plan_id)),
+        self.ports.file_system.add_plan_marker(
+            &self.plan_folder(destination, plan_id),
             PlanMarker {
                 plan_id,
                 plan_name: None,
                 retention_policy: None,
-            }
-            .to_file_contents()
-            .as_bytes(),
-            at_second(0),
+            },
         );
     }
 

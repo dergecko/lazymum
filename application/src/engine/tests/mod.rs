@@ -179,25 +179,18 @@ fn add_desktop_backup(ports: &InMemoryPorts, plan_id: BackupPlanId, snapshot: &s
         },
         source_names: vec![SourceName::new("anna").unwrap()],
     };
-    let files = [
-        (
-            format!("{plan_folder}/.lazymum-plan"),
-            marker.to_file_contents(),
-        ),
-        (
-            format!("{plan_folder}/{snapshot}/.lazymum-snapshot"),
-            info.to_file_contents(),
-        ),
-        (
-            format!("{plan_folder}/{snapshot}/anna/notes.txt"),
-            "desktop notes".to_string(),
-        ),
-    ];
-    for (path, contents) in files {
-        ports
-            .file_system
-            .add_file(&absolute_path(&path), contents.as_bytes(), at_second(20));
-    }
+    let snapshot_folder = format!("{plan_folder}/{snapshot}");
+    ports
+        .file_system
+        .add_plan_marker(&absolute_path(plan_folder), marker);
+    ports
+        .file_system
+        .add_snapshot_info(&absolute_path(&snapshot_folder), info);
+    ports.file_system.add_file(
+        &absolute_path(&format!("{snapshot_folder}/anna/notes.txt")),
+        b"desktop notes",
+        at_second(20),
+    );
 }
 
 mod configuration;

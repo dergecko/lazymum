@@ -9,7 +9,7 @@ use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
-use domain::snapshot::plan_folder::{backups_folder, marker_file, plan_folder_name};
+use domain::snapshot::plan_folder::{backups_folder, plan_folder_name};
 use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_folder::{
     SnapshotFolder, SnapshotFolders, classify_snapshot_folders, finished_snapshot_folders,
@@ -19,6 +19,7 @@ use domain::snapshot::snapshot_info::is_snapshot_info_file;
 
 use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::file_system::{FileSystem, FileSystemError};
 use crate::ports::repository::Repository;
 use crate::use_cases::backup_places::place_root;
@@ -230,12 +231,12 @@ impl<P: Ports> BackupRun<P> {
             .backups_folder
             .join(&plan_folder_name(plan.name(), &search.taken_names));
         let file_system = self.ports.file_system();
+        let backup_metadata = self.ports.backup_metadata();
         let marker = PlanMarker {
             plan_id: plan.id(),
             plan_name: Some(plan.name().clone()),
             retention_policy: Some(plan.retention_policy()),
-        }
-        .to_file_contents();
+        };
         match search.own_folder {
             Some(own_folder) => {
                 // A folder that can't be renamed now keeps its old name until a later run.
@@ -248,15 +249,13 @@ impl<P: Ports> BackupRun<P> {
                     }
                 };
                 // The marker still names the plan, so an outdated description costs nothing.
-                let _ = file_system
-                    .write_text_file(&marker_file(&folder), &marker)
-                    .await;
+                let _ = backup_metadata.write_plan_marker(&folder, &marker).await;
                 Ok(folder)
             }
             None => {
                 file_system.create_directory_all(&wanted_folder).await?;
-                file_system
-                    .write_text_file(&marker_file(&wanted_folder), &marker)
+                backup_metadata
+                    .write_plan_marker(&wanted_folder, &marker)
                     .await?;
                 Ok(wanted_folder)
             }
@@ -301,15 +300,8 @@ impl<P: Ports> BackupRun<P> {
     }
 
     async fn plan_named_by_marker(&self, folder: &AbsolutePath) -> Option<BackupPlanId> {
-        let contents = self
-            .ports
-            .file_system()
-            .read_text_file(&marker_file(folder))
-            .await
-            .ok()?;
-        PlanMarker::parse(&contents)
-            .ok()
-            .map(|marker| marker.plan_id)
+        let marker = self.ports.backup_metadata().read_plan_marker(folder).await;
+        marker.ok().map(|marker| marker.plan_id)
     }
 
     /// The folder backups are written below, if the destination is available.

@@ -7,13 +7,13 @@ use domain::configuration::retention_policy::RetentionPolicy;
 use domain::ids::BackupPlanId;
 use domain::name::Name;
 use domain::relative_path::RelativePath;
-use domain::snapshot::plan_folder::{backups_folder, marker_file};
-use domain::snapshot::plan_marker::PlanMarker;
+use domain::snapshot::plan_folder::backups_folder;
 use domain::snapshot::snapshot_folder::finished_snapshot_folders;
 use domain::snapshot::snapshot_id::SnapshotId;
-use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
+use domain::snapshot::snapshot_info::SnapshotInfo;
 
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::file_system::FileSystem;
 use crate::ports::repository::{Repository, RepositoryError};
 
@@ -65,7 +65,12 @@ impl<P: Ports> PlansOnPlace<P> {
                 continue;
             };
             let plan_folder = backups_folder.join(&name);
-            let Some(marker) = self.marker_in(&plan_folder).await else {
+            let Ok(marker) = self
+                .ports
+                .backup_metadata()
+                .read_plan_marker(&plan_folder)
+                .await
+            else {
                 continue;
             };
             plans.push(PlanOnPlace {
@@ -80,26 +85,15 @@ impl<P: Ports> PlansOnPlace<P> {
         Ok(plans)
     }
 
-    async fn marker_in(&self, plan_folder: &AbsolutePath) -> Option<PlanMarker> {
-        let contents = self
-            .ports
-            .file_system()
-            .read_text_file(&marker_file(plan_folder))
-            .await
-            .ok()?;
-        PlanMarker::parse(&contents).ok()
-    }
-
     async fn newest_snapshot_in(&self, plan_folder: &AbsolutePath) -> Option<SnapshotOnPlace> {
         let newest = finished_snapshot_folders(self.names_in(plan_folder).await).pop()?;
         let folder = plan_folder.join(&newest.finished_name());
         let info = self
             .ports
-            .file_system()
-            .read_text_file(&folder.join(&snapshot_info_file()))
+            .backup_metadata()
+            .read_snapshot_info(&folder)
             .await
-            .ok()
-            .and_then(|contents| SnapshotInfo::parse(&contents).ok());
+            .ok();
         Some(SnapshotOnPlace {
             id: newest.id(),
             folder,
@@ -121,6 +115,7 @@ mod tests {
     use domain::computer::Computer;
     use domain::configuration::sources::SourceName;
     use domain::ids::ComputerId;
+    use domain::snapshot::plan_marker::PlanMarker;
     use uuid::Uuid;
 
     use super::*;
@@ -152,23 +147,21 @@ mod tests {
             .add_file(&absolute_path(path), contents.as_bytes(), at_second(0));
     }
 
-    fn marker(id: u128, name: &str) -> String {
-        PlanMarker {
+    fn add_marker(ports: &InMemoryPorts, plan_folder: &str, id: u128, name: &str) {
+        let marker = PlanMarker {
             plan_id: plan_id(id),
             plan_name: Some(Name::new(name).unwrap()),
             retention_policy: None,
-        }
-        .to_file_contents()
+        };
+        ports
+            .file_system
+            .add_plan_marker(&absolute_path(plan_folder), marker);
     }
 
     #[tokio::test]
     async fn should_find_each_plan_with_its_newest_snapshot_and_the_computer_that_made_it() {
         let (ports, plans_on_place) = fixture();
-        add(
-            &ports,
-            "/mnt/nas/lazymum/Photos/.lazymum-plan",
-            &marker(1, "Photos"),
-        );
+        add_marker(&ports, "/mnt/nas/lazymum/Photos", 1, "Photos");
         add(
             &ports,
             "/mnt/nas/lazymum/Photos/2026-05-10T10-00-00+0200/photos/a.jpg",
@@ -178,10 +171,9 @@ mod tests {
             computer: desktop(),
             source_names: vec![SourceName::new("photos").unwrap()],
         };
-        add(
-            &ports,
-            "/mnt/nas/lazymum/Photos/2026-05-11T10-00-00+0200/.lazymum-snapshot",
-            &info.to_file_contents(),
+        ports.file_system.add_snapshot_info(
+            &absolute_path("/mnt/nas/lazymum/Photos/2026-05-11T10-00-00+0200"),
+            info.clone(),
         );
 
         let plans = plans_on_place
@@ -235,10 +227,11 @@ mod tests {
             .to(&["/mnt/nas"])
             .store(&ports)
             .await;
-        add(
+        add_marker(
             &ports,
-            "/mnt/nas/lazymum/Daily/.lazymum-plan",
-            &marker(stored.id().as_uuid().as_u128(), "Daily"),
+            "/mnt/nas/lazymum/Daily",
+            stored.id().as_uuid().as_u128(),
+            "Daily",
         );
 
         let plans = plans_on_place

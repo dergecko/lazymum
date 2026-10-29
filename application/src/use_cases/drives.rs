@@ -9,9 +9,10 @@ use domain::ids::{BackupPlaceId, BackupPlanId};
 use domain::name::Name;
 use domain::run::execution_record::FileProblem;
 use domain::snapshot::change_plan::DestinationCapabilities;
-use domain::usb::marker_file::{Marker, marker_file_on};
+use domain::usb::marker_file::Marker;
 
 use crate::ports::Ports;
+use crate::ports::backup_metadata::{BackupMetadata, BackupMetadataError};
 use crate::ports::file_system::{FileSystem, FileSystemErrorKind};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::{MountedVolume, MountedVolumes};
@@ -140,13 +141,12 @@ impl<P: Ports> Drives<P> {
         }
         if existing.is_none() {
             self.ports
-                .file_system()
-                .write_text_file(
-                    &marker_file_on(&volume.mount_path),
+                .backup_metadata()
+                .write_drive_marker(
+                    &volume.mount_path,
                     &Marker {
                         place_id: device_id,
-                    }
-                    .to_file_contents(),
+                    },
                 )
                 .await
                 .map_err(|error| DriveError::CannotWriteMarker {
@@ -166,16 +166,20 @@ impl<P: Ports> Drives<P> {
         &self,
         mount_path: &AbsolutePath,
     ) -> Result<Recognition, RepositoryError> {
-        let contents = self
+        let marker = match self
             .ports
-            .file_system()
-            .read_text_file(&marker_file_on(mount_path))
-            .await;
-        let marker = match contents {
-            Ok(contents) => Marker::parse(&contents).ok(),
+            .backup_metadata()
+            .read_drive_marker(mount_path)
+            .await
+        {
+            Ok(marker) => Some(marker),
             // Without a marker it's simply not a backup drive.
-            Err(error) if error.kind == FileSystemErrorKind::NotFound => None,
-            Err(_) => return Ok(Recognition::NotReadableYet),
+            Err(BackupMetadataError::FileSystem(error))
+                if error.kind != FileSystemErrorKind::NotFound =>
+            {
+                return Ok(Recognition::NotReadableYet);
+            }
+            Err(_) => None,
         };
         let Some(marker) = marker else {
             return Ok(Recognition::NotRegistered);
@@ -225,13 +229,11 @@ impl<P: Ports> Drives<P> {
 
     /// The marker at the root of the volume, if it has a readable one.
     async fn marker_on(&self, mount_path: &AbsolutePath) -> Option<Marker> {
-        let contents = self
-            .ports
-            .file_system()
-            .read_text_file(&marker_file_on(mount_path))
+        self.ports
+            .backup_metadata()
+            .read_drive_marker(mount_path)
             .await
-            .ok()?;
-        Marker::parse(&contents).ok()
+            .ok()
     }
 }
 
@@ -243,7 +245,7 @@ mod tests {
     use super::*;
     use crate::testing::in_memory_file_system::InMemoryFileSystem;
     use crate::testing::in_memory_ports::InMemoryPorts;
-    use crate::testing::paths::{absolute_path, at_second};
+    use crate::testing::paths::absolute_path;
     use crate::testing::stored_plan::StoredPlan;
 
     fn fixture() -> (Arc<InMemoryPorts>, Drives<InMemoryPorts>) {
@@ -267,11 +269,9 @@ mod tests {
         let marker = Marker {
             place_id: BackupPlaceId::from_uuid(Uuid::from_u128(device_id)),
         };
-        ports.file_system.add_file(
-            &marker_file_on(&absolute_path(mount_path)),
-            marker.to_file_contents().as_bytes(),
-            at_second(0),
-        );
+        ports
+            .file_system
+            .add_drive_marker(&absolute_path(mount_path), marker);
     }
 
     fn name(text: &str) -> Name {
@@ -338,13 +338,11 @@ mod tests {
             .await
             .unwrap();
 
-        let marker = ports
-            .file_system
-            .file_contents(&absolute_path("/media/stick/.lazymum-id"))
-            .unwrap();
         assert_eq!(
-            Marker::parse(&String::from_utf8(marker).unwrap()),
-            Ok(Marker {
+            ports
+                .file_system
+                .drive_marker(&absolute_path("/media/stick")),
+            Some(Marker {
                 place_id: device_id
             })
         );
@@ -412,7 +410,7 @@ mod tests {
         assert_eq!(
             ports
                 .file_system
-                .file_contents(&absolute_path("/media/stick/.lazymum-id")),
+                .drive_marker(&absolute_path("/media/stick")),
             None
         );
     }

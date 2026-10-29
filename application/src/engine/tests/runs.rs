@@ -210,10 +210,13 @@ async fn should_report_progress_at_most_ten_times_a_second() {
 async fn should_start_over_by_discarding_unfinished_snapshots() {
     let fixture = Fixture::new();
     let plan_id = fixture.create_plan("Daily").await;
-    fixture.ports.file_system.add_file(
-        &absolute_path("/mnt/nas/lazymum/Daily/.lazymum-plan"),
-        format!("lazymum-plan\nversion=1\nplan_id={}\n", plan_id.0).as_bytes(),
-        at_second(0),
+    fixture.ports.file_system.add_plan_marker(
+        &absolute_path("/mnt/nas/lazymum/Daily"),
+        PlanMarker {
+            plan_id: plan_id.into_domain(),
+            plan_name: None,
+            retention_policy: None,
+        },
     );
     fixture
         .ports
