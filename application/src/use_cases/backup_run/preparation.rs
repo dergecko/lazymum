@@ -51,7 +51,7 @@ impl<P: Ports> BackupRun<P> {
             .last()
             .map(|folder| layout.plan_folder.join(&folder.finished_name()));
         let previous_manifest = match &previous_snapshot_folder {
-            Some(folder) => self.manifest_of(folder).await,
+            Some(folder) => self.recorded_manifest_of(folder).await,
             None => Manifest::default(),
         };
         let sources = self.collect_source_files(sources_to_back_up).await;
@@ -77,7 +77,7 @@ impl<P: Ports> BackupRun<P> {
             .plan_folder
             .join(&snapshot.unfinished_name(target.computer.id));
         let already_written = if layout.resumable_snapshot.is_some() {
-            self.manifest_of(&unfinished_folder).await
+            self.unfinished_manifest_of(&unfinished_folder).await
         } else {
             Manifest::default()
         };
@@ -132,12 +132,11 @@ impl<P: Ports> BackupRun<P> {
             return Err(ended_early(RunOutcome::Failed(error.into())));
         }
         let mut already_done = Manifest::default();
-        already_done.extend(
-            resumption
-                .already_done
-                .iter()
-                .map(|planned| manifest_entry(planned, &previous_manifest)),
-        );
+        already_done.extend(resumption.already_done.iter().map(|planned| {
+            let (file, hash) = manifest_entry(planned, &previous_manifest);
+            let path = &planned.file.relative_path;
+            (file, already_written.content_hash(path).or(hash))
+        }));
         let is_manifest_started = self
             .ports
             .backup_metadata()

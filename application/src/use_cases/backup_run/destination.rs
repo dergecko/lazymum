@@ -87,6 +87,46 @@ impl<P: Ports> BackupRun<P> {
         })
     }
 
+    /// The files a snapshot holds, from its finished manifest or else by walking it.
+    pub(super) async fn recorded_manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
+        match self
+            .ports
+            .backup_metadata()
+            .read_manifest(snapshot_folder)
+            .await
+        {
+            Ok(recorded) if recorded.is_complete => recorded.manifest,
+            _ => self.manifest_of(snapshot_folder).await,
+        }
+    }
+
+    /// What an unfinished snapshot holds, by walking it, with the hashes its manifest knows for unchanged files.
+    pub(super) async fn unfinished_manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
+        let walked = self.manifest_of(snapshot_folder).await;
+        let Ok(recorded) = self
+            .ports
+            .backup_metadata()
+            .read_manifest(snapshot_folder)
+            .await
+        else {
+            return walked;
+        };
+        let hashes: Vec<_> = walked
+            .files()
+            .filter(|file| {
+                recorded
+                    .manifest
+                    .get(&file.relative_path)
+                    .is_some_and(|known| file.is_unchanged_since(known))
+            })
+            .filter_map(|file| {
+                let hash = recorded.manifest.content_hash(&file.relative_path)?;
+                Some((file.relative_path.clone(), hash))
+            })
+            .collect();
+        walked.with_content_hashes(hashes)
+    }
+
     /// The backed up files in a snapshot folder. An unreadable folder only costs a full copy.
     pub(super) async fn manifest_of(&self, snapshot_folder: &AbsolutePath) -> Manifest {
         self.ports
