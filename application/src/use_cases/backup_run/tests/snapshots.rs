@@ -147,9 +147,16 @@ async fn should_not_count_the_snapshot_info_as_a_backed_up_file() {
 async fn should_hard_link_unchanged_files_from_the_previous_snapshot() {
     let fixture = Fixture::new();
     fixture.add_source_file("/home/anna/a.txt", b"aaa", 10);
+    fixture.add_source_file("/home/anna/b.txt", b"b", 10);
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
     fixture.run(plan).await;
     fixture.ports.clock.advance(SignedDuration::from_hours(24));
+    fixture
+        .ports
+        .file_system
+        .remove_file(&absolute_path("/home/anna/b.txt"))
+        .await
+        .unwrap();
 
     let (records, _) = fixture.run(plan).await;
 
@@ -216,7 +223,8 @@ async fn should_prune_snapshots_beyond_the_versions_to_keep() {
     fixture.add_source_file("/home/anna/a.txt", b"a", 10);
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 2).await;
 
-    for _ in 0..3 {
+    for day in 0..3 {
+        fixture.add_source_file("/home/anna/a.txt", b"a", 10 + day * 60);
         fixture.run(plan).await;
         fixture.ports.clock.advance(SignedDuration::from_hours(24));
     }
@@ -418,6 +426,7 @@ async fn should_name_a_second_snapshot_taken_in_the_same_second_one_second_later
     fixture.add_source_file("/home/anna/a.txt", b"a", 10);
     let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
     fixture.run(plan).await;
+    fixture.add_source_file("/home/anna/b.txt", b"b", 20);
 
     let (records, _) = fixture.run(plan).await;
 
@@ -465,4 +474,66 @@ async fn should_link_a_moved_file_only_when_its_contents_stayed_the_same(
         ),
     );
     assert_eq!(is_linked, expected_bytes_copied == 0);
+}
+
+#[tokio::test]
+async fn should_write_no_snapshot_when_nothing_changed() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::NothingChanged));
+    let statistics = records[0].statistics().unwrap();
+    assert_eq!(statistics.change_counts.files_unchanged, 1);
+    assert_eq!(
+        fixture.snapshot_names("/mnt/nas", plan).await,
+        vec![FIRST_SNAPSHOT]
+    );
+}
+
+#[tokio::test]
+async fn should_write_a_snapshot_when_a_source_was_added() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+    fixture
+        .ports
+        .file_system
+        .add_directory(&absolute_path("/home/bob"));
+    let mut stored = fixture.ports.plans.find(plan).await.unwrap().unwrap();
+    let folders = vec![absolute_path("/home/anna"), absolute_path("/home/bob")];
+    stored.change_sources(stored.sources().with_folders(folders).unwrap());
+    fixture.ports.plans.save(&stored).await.unwrap();
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(records[0].outcome(), Some(&RunOutcome::Success));
+    assert_eq!(fixture.snapshot_names("/mnt/nas", plan).await.len(), 2);
+}
+
+#[tokio::test]
+async fn should_report_an_unreadable_file_instead_of_saying_nothing_changed() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+    fixture.add_source_file("/home/anna/mail.pst", b"locked", 20);
+    fixture
+        .ports
+        .file_system
+        .make_unreadable(&absolute_path("/home/anna/mail.pst"));
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert!(matches!(
+        records[0].outcome(),
+        Some(RunOutcome::PartialFailure { .. })
+    ));
 }

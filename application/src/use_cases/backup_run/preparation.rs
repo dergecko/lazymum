@@ -65,6 +65,17 @@ impl<P: Ports> BackupRun<P> {
                 },
             )
         };
+        // Unreadable sources are no change, but they must still be reported, so a snapshot is written.
+        if layout.resumable_snapshot.is_none()
+            && sources.failed_files.is_empty()
+            && change_plan.changes_nothing()
+            && let Some(previous_snapshot_folder) = &previous_snapshot_folder
+            && self
+                .holds_sources(previous_snapshot_folder, sources_to_back_up)
+                .await
+        {
+            return Err(ended_early(RunOutcome::NothingChanged));
+        }
 
         let snapshot = match &layout.resumable_snapshot {
             Some(resumable) => resumable.clone(),
@@ -155,6 +166,14 @@ impl<P: Ports> BackupRun<P> {
             failed_files,
             space_requirement,
         })
+    }
+
+    /// Whether the snapshot holds exactly the sources of the plan, so adding an empty one still makes a snapshot.
+    async fn holds_sources(&self, snapshot_folder: &AbsolutePath, sources: &Sources) -> bool {
+        let names = sources.list().iter().map(|source| &source.name);
+        self.info_of(snapshot_folder)
+            .await
+            .is_some_and(|info| info.source_names.iter().eq(names))
     }
 
     /// Removes entries of an unfinished snapshot that the source no longer has as they are.

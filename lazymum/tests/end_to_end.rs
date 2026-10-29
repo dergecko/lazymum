@@ -330,6 +330,7 @@ async fn should_back_up_change_and_prune_real_files() {
         );
     }
 
+    app.write_file("home/notes.txt", b"third version", 300);
     app.run(plan_id).await;
 
     let snapshots = app.snapshot_names(plan_id);

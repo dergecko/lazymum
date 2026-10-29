@@ -310,6 +310,7 @@ async fn should_back_up_on_schedule_again_once_synced() {
     let fixture = Fixture::new();
     let plan = plan_with_newer_desktop_backup(&fixture).await;
     fixture.sync(plan).await;
+    fixture.add_source_file("/home/anna/new.txt", b"new", 40);
     let (events, _received) = mpsc::unbounded_channel();
 
     let records = fixture

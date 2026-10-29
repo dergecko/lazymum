@@ -137,6 +137,7 @@ async fn should_find_a_drive_again_when_it_is_mounted_at_another_path() {
         could_be_external: true,
     });
     fixture.ports.clock.advance(SignedDuration::from_hours(1));
+    fixture.add_source_file("/home/anna/b.txt", b"b", 20);
     let (records, _) = fixture.run(plan).await;
 
     let second_snapshot = "2026-05-12T11-00-00+0200";

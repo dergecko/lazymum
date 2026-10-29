@@ -423,7 +423,7 @@ impl<P: Ports> BackupRun<P> {
     }
 
     /// The info of a finished snapshot.
-    async fn info_of(&self, snapshot_folder: &AbsolutePath) -> Option<SnapshotInfo> {
+    pub(super) async fn info_of(&self, snapshot_folder: &AbsolutePath) -> Option<SnapshotInfo> {
         let known = self.found().snapshot_infos.get(snapshot_folder).cloned();
         if known.is_some() {
             return known;
