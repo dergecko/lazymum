@@ -95,6 +95,17 @@ pub struct ChangeCounts {
 }
 
 impl ChangePlan {
+    /// Whether the snapshot would hold the same files as the previous one.
+    ///
+    /// A file the destination can't store counts as no change, because it is never in a snapshot.
+    pub fn changes_nothing(&self) -> bool {
+        self.deleted_files.is_empty()
+            && self.planned_files.iter().all(|planned| {
+                planned.change == FileChange::Unchanged
+                    || matches!(planned.action, FileAction::CannotStore(_))
+            })
+    }
+
     /// Counts the files per kind of change.
     pub fn change_counts(&self) -> ChangeCounts {
         let mut counts = ChangeCounts {
@@ -409,6 +420,23 @@ mod tests {
         let huge = planned(file("huge.bin", u64::MAX), FileAction::Copy);
 
         assert_eq!(bytes_to_copy(&[huge.clone(), huge]), u64::MAX);
+    }
+
+    #[test_case(&[file("a.txt", 1)], &[file("a.txt", 1)], true ; "every file unchanged")]
+    #[test_case(&[file("a.txt", 1), file("b.txt", 1)], &[file("a.txt", 1)], false ; "a file added")]
+    #[test_case(&[file("a.txt", 2)], &[file("a.txt", 1)], false ; "a file changed")]
+    #[test_case(&[file("a.txt", 1)], &[file("a.txt", 1), file("b.txt", 1)], false ; "a file deleted")]
+    #[test_case(&[file("a.txt", 1), file("movie.mkv", FAT32_MAXIMUM_FILE_SIZE + 1)], &[file("a.txt", 1)], true ; "a file the destination can never store")]
+    fn should_tell_whether_a_plan_changes_nothing(
+        source_files: &[FileMetadata],
+        previous_files: &[FileMetadata],
+        expected: bool,
+    ) {
+        let previous_snapshot = Manifest::new(previous_files.to_vec());
+
+        let plan = plan_changes(source_files.to_vec(), &previous_snapshot, &fat32());
+
+        assert_eq!(plan.changes_nothing(), expected);
     }
 
     #[test]
