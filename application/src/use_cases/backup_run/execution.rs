@@ -5,15 +5,21 @@ use domain::run::execution_record::{FailedFile, FileProblem};
 use domain::run::progress::ProgressTracker;
 use domain::snapshot::change_plan::{FileAction, PlannedFile, bytes_to_copy};
 use domain::snapshot::file_metadata::FileKind;
+use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::space_requirement::InsufficientSpace;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use tokio::sync::mpsc::unbounded_channel;
 
-use super::preparation::PreparedSnapshot;
+use super::preparation::{PreparedSnapshot, manifest_entry};
 use super::{BackupRun, RunEvent, RunProgress, Target};
 use crate::ports::Ports;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
+
+/// Done files are added to the manifest in batches of this many, or after this long.
+const MANIFEST_BATCH_SIZE: usize = 1000;
+const MANIFEST_BATCH_INTERVAL: SignedDuration = SignedDuration::from_secs(2);
 
 /// How executing the remaining actions ended.
 pub(super) enum ExecutionEnd {
@@ -36,6 +42,12 @@ pub(super) struct Execution<'run> {
     /// Bytes copied by this attempt.
     bytes_copied: u64,
     failed_files: Vec<FailedFile>,
+    /// Done files not added to the manifest yet.
+    manifest_entries: Manifest,
+    manifest_entry_count: usize,
+    manifest_added_at: Timestamp,
+    /// Whether every done file reached the manifest so far. Once not, it is never finished.
+    is_manifest_whole: bool,
 }
 
 impl<'run> Execution<'run> {
@@ -61,6 +73,18 @@ impl<'run> Execution<'run> {
             bytes_already_done,
             bytes_copied: 0,
             failed_files: prepared.failed_files.clone(),
+            manifest_entries: Manifest::default(),
+            manifest_entry_count: 0,
+            manifest_added_at: started_at,
+            is_manifest_whole: prepared.is_manifest_started,
+        }
+    }
+
+    fn record_done(&mut self, planned: &PlannedFile) {
+        if !matches!(planned.action, FileAction::CannotStore(_)) {
+            let entry = manifest_entry(planned, &self.prepared.previous_manifest);
+            self.manifest_entries.extend([entry]);
+            self.manifest_entry_count += 1;
         }
     }
 
@@ -98,25 +122,62 @@ impl<P: Ports> BackupRun<P> {
         let stop = execution.target.stop;
         for planned in &prepared.resumption.remaining_actions {
             if stop.is_cancelled() {
+                self.add_to_manifest(execution, true).await;
                 return ExecutionEnd::Stopped;
             }
             let result = self.execute(execution, planned).await;
             if stop.is_cancelled() {
+                self.add_to_manifest(execution, true).await;
                 return ExecutionEnd::Stopped;
             }
-            if let Err(error) = result {
-                if error.kind == FileSystemErrorKind::NoSpaceLeft {
+            match result {
+                Ok(()) => execution.record_done(planned),
+                Err(error) if error.kind == FileSystemErrorKind::NoSpaceLeft => {
                     return ExecutionEnd::DestinationFull(self.insufficient_space(execution).await);
                 }
-                execution.failed_files.push(FailedFile {
+                Err(error) => execution.failed_files.push(FailedFile {
                     relative_path: planned.file.relative_path.clone(),
                     problem: error.kind.into(),
-                });
+                }),
             }
             execution.files_completed += 1;
             execution.report_progress(self.ports.clock().now().timestamp());
+            self.add_to_manifest(execution, false).await;
         }
+        self.add_to_manifest(execution, true).await;
         ExecutionEnd::Completed
+    }
+
+    /// Adds the done files to the manifest once a batch is full, or now if `is_due`.
+    async fn add_to_manifest(&self, execution: &mut Execution<'_>, is_due: bool) {
+        let now = self.ports.clock().now().timestamp();
+        let is_due = is_due
+            || execution.manifest_entry_count >= MANIFEST_BATCH_SIZE
+            || now.duration_since(execution.manifest_added_at) >= MANIFEST_BATCH_INTERVAL;
+        if !is_due || execution.manifest_entry_count == 0 || !execution.is_manifest_whole {
+            return;
+        }
+        let entries = std::mem::take(&mut execution.manifest_entries);
+        execution.manifest_entry_count = 0;
+        execution.manifest_added_at = now;
+        execution.is_manifest_whole = self
+            .ports
+            .backup_metadata()
+            .append_to_manifest(&execution.prepared.unfinished_folder, &entries)
+            .await
+            .is_ok();
+    }
+
+    /// Marks the manifest as complete, unless a file never reached it.
+    pub(super) async fn finish_manifest(&self, execution: &Execution<'_>) {
+        if execution.is_manifest_whole {
+            // Without the closing line the manifest is never trusted, so a failure costs only a walk.
+            let _ = self
+                .ports
+                .backup_metadata()
+                .finish_manifest(&execution.prepared.unfinished_folder)
+                .await;
+        }
     }
 
     async fn execute(

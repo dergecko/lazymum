@@ -6,8 +6,9 @@ use domain::absolute_path::AbsolutePath;
 use domain::configuration::sources::Sources;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{FailedFile, FailureReason, RunOutcome, RunStatistics};
-use domain::snapshot::change_plan::{ChangePlan, plan_changes};
-use domain::snapshot::file_metadata::Manifest;
+use domain::snapshot::change_plan::{ChangePlan, FileAction, PlannedFile, plan_changes};
+use domain::snapshot::content_hash::ContentHash;
+use domain::snapshot::file_metadata::{FileMetadata, Manifest};
 use domain::snapshot::resumption::{ResumptionPlan, plan_resumption};
 use domain::snapshot::snapshot_folder::SnapshotFolder;
 use domain::snapshot::snapshot_info::SnapshotInfo;
@@ -27,6 +28,10 @@ pub(super) struct PreparedSnapshot {
     pub(super) snapshot: SnapshotFolder,
     pub(super) unfinished_folder: AbsolutePath,
     pub(super) previous_snapshot_folder: Option<AbsolutePath>,
+    /// The previous snapshot's files, with the hashes hard linked files keep.
+    pub(super) previous_manifest: Manifest,
+    /// Whether the unfinished snapshot's manifest was started, so entries can be added.
+    pub(super) is_manifest_started: bool,
     pub(super) source_paths: HashMap<RelativePath, AbsolutePath>,
     /// Files already known to fail, e.g. unreadable sources.
     pub(super) failed_files: Vec<FailedFile>,
@@ -126,12 +131,27 @@ impl<P: Ports> BackupRun<P> {
         {
             return Err(ended_early(RunOutcome::Failed(error.into())));
         }
+        let mut already_done = Manifest::default();
+        already_done.extend(
+            resumption
+                .already_done
+                .iter()
+                .map(|planned| manifest_entry(planned, &previous_manifest)),
+        );
+        let is_manifest_started = self
+            .ports
+            .backup_metadata()
+            .start_manifest(&unfinished_folder, &already_done)
+            .await
+            .is_ok();
         Ok(PreparedSnapshot {
             change_plan,
             resumption,
             snapshot,
             unfinished_folder,
             previous_snapshot_folder,
+            previous_manifest,
+            is_manifest_started,
             source_paths: sources.source_paths,
             failed_files,
             space_requirement,
@@ -161,4 +181,18 @@ impl<P: Ports> BackupRun<P> {
         }
         failed_files
     }
+}
+
+/// A done file as the manifest lists it. A hard linked file keeps the hash the previous snapshot knew.
+pub(super) fn manifest_entry(
+    planned: &PlannedFile,
+    previous_manifest: &Manifest,
+) -> (FileMetadata, Option<ContentHash>) {
+    let content_hash = match planned.action {
+        FileAction::HardLinkFromPreviousSnapshot => {
+            previous_manifest.content_hash(&planned.file.relative_path)
+        }
+        _ => None,
+    };
+    (planned.file.clone(), content_hash)
 }

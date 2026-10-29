@@ -359,6 +359,7 @@ impl<P: Ports> BackupRun<P> {
             }
         }
 
+        self.finish_manifest(&execution).await;
         let bytes_copied = execution.bytes_copied();
         let failed_files = execution.into_failed_files();
         if let Err(reason) = self

@@ -263,6 +263,19 @@ impl Fixture {
     }
 }
 
+/// A stop token that is triggered when the run starts copying the file at `source_path`.
+fn stop_when_copying(fixture: &Fixture, source_path: &str) -> CancellationToken {
+    let stop = CancellationToken::new();
+    let trigger = stop.clone();
+    let watched = absolute_path(source_path);
+    fixture.ports.file_system.run_before_copy(move |source| {
+        if *source == watched {
+            trigger.cancel();
+        }
+    });
+    stop
+}
+
 /// An unfinished snapshot started an hour before the fixture's start time.
 const UNFINISHED_NAME: &str = "2026-05-12T09-00-00+0200";
 
@@ -271,6 +284,7 @@ fn unfinished(name: &str) -> String {
     format!("{name}.partial-{}", test_computer_id())
 }
 
+mod manifests;
 mod newest_snapshots;
 mod plan_folders;
 mod resume;

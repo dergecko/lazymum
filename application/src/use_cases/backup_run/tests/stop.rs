@@ -2,19 +2,6 @@
 
 use super::*;
 
-/// A stop token that is triggered when the run starts copying the file at `source_path`.
-fn stop_when_copying(fixture: &Fixture, source_path: &str) -> CancellationToken {
-    let stop = CancellationToken::new();
-    let trigger = stop.clone();
-    let watched = absolute_path(source_path);
-    fixture.ports.file_system.run_before_copy(move |source| {
-        if *source == watched {
-            trigger.cancel();
-        }
-    });
-    stop
-}
-
 #[tokio::test]
 async fn should_keep_the_unfinished_snapshot_and_record_stopped_when_stopped() {
     let fixture = Fixture::new();
