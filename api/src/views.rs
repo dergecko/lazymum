@@ -328,6 +328,8 @@ pub enum OutcomeView {
         /// Why.
         reason: FailureView,
     },
+    /// Nothing changed since the last backup, so no new snapshot was written.
+    NothingChanged,
     /// The user stopped the run. The next run continues it.
     Stopped,
     /// The app was closed during the run. The next run continues it.

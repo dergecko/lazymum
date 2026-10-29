@@ -6,6 +6,7 @@ outcome-partial-failure = { $count ->
    *[other] Backed up, but { $count } files couldn't be copied
 }
 outcome-failed = Failed: { $reason }
+outcome-nothing-changed = Nothing changed since the last backup
 outcome-stopped = Stopped, continues where it left off next time
 outcome-interrupted = Interrupted because lazymum was closed, continues where it left off next time
 outcome-skipped-already-running = Skipped, it was already running

@@ -85,6 +85,8 @@ pub enum SkipReason {
 pub enum RunOutcome {
     /// Every file was backed up.
     Success,
+    /// Nothing changed since the newest snapshot, so no new one was written.
+    NothingChanged,
     /// The snapshot was completed, but some files could not be backed up.
     PartialFailure {
         /// The files that are missing from the snapshot.
@@ -110,9 +112,12 @@ impl RunOutcome {
         }
     }
 
-    /// Whether the run completed a snapshot, even with some files missing.
+    /// Whether the destination holds a complete snapshot of the sources afterwards, new or not.
     pub fn completes_snapshot(&self) -> bool {
-        matches!(self, Self::Success | Self::PartialFailure { .. })
+        matches!(
+            self,
+            Self::Success | Self::NothingChanged | Self::PartialFailure { .. }
+        )
     }
 
     /// Whether the run left an unfinished snapshot that the next run resumes.
@@ -532,6 +537,7 @@ mod tests {
 
     #[test_case(RunTrigger::Manual, RunOutcome::Success, true ; "a manual backup that succeeded")]
     #[test_case(RunTrigger::UsbDrive, RunOutcome::PartialFailure { failed_files: vec![failed_file("mail.pst")] }, true ; "a backup with some files missing")]
+    #[test_case(RunTrigger::Manual, RunOutcome::NothingChanged, true ; "a manual backup that found nothing changed")]
     #[test_case(RunTrigger::Sync, RunOutcome::Success, false ; "a successful sync")]
     #[test_case(RunTrigger::Schedule, RunOutcome::Failed(FailureReason::DestinationUnreachable), true ; "a scheduled attempt that failed")]
     #[test_case(RunTrigger::Schedule, RunOutcome::Stopped, true ; "a scheduled attempt that was stopped")]

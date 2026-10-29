@@ -136,6 +136,7 @@ impl ToView for RunOutcome {
             RunOutcome::Failed(reason) => OutcomeView::Failed {
                 reason: reason.to_view(),
             },
+            RunOutcome::NothingChanged => OutcomeView::NothingChanged,
             RunOutcome::Stopped => OutcomeView::Stopped,
             RunOutcome::Interrupted => OutcomeView::Interrupted,
             RunOutcome::Skipped(reason) => OutcomeView::Skipped {

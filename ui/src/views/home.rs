@@ -15,6 +15,7 @@ use crate::text::{
     self, Describe, day_and_time, describe_destination, describe_schedule, moment, remaining,
 };
 use crate::theme;
+use crate::view_model::is_backed_up;
 use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
 
@@ -25,7 +26,7 @@ const REPLACED_FILES_SHOWN: usize = 5;
 fn entry_color(entry: &HistoryEntryView) -> Color32 {
     match &entry.outcome {
         None => theme::ACCENT,
-        Some(OutcomeView::Success) => theme::SUCCESS,
+        Some(outcome) if is_backed_up(outcome) => theme::SUCCESS,
         Some(OutcomeView::Failed { .. }) => theme::FAILURE,
         Some(_) => theme::WARNING,
     }
@@ -393,7 +394,7 @@ fn latest_results(
     let backed_up = card
         .latest_entries
         .iter()
-        .filter(|entry| matches!(entry.outcome, Some(OutcomeView::Success)))
+        .filter(|entry| entry.outcome.as_ref().is_some_and(is_backed_up))
         .count();
     if card.status() == PlanStatus::NeedsAttention && backed_up > 0 {
         ui.label(

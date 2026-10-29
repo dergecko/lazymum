@@ -157,7 +157,7 @@ fn show_entry(
 fn outcome_color(ui: &egui::Ui, outcome: &OutcomeView) -> Color32 {
     let visuals = ui.visuals();
     match outcome {
-        OutcomeView::Success => theme::SUCCESS,
+        OutcomeView::Success | OutcomeView::NothingChanged => theme::SUCCESS,
         OutcomeView::Failed { .. } => visuals.error_fg_color,
         OutcomeView::PartialFailure { .. }
         | OutcomeView::Stopped

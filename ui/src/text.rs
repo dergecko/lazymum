@@ -29,6 +29,7 @@ impl Describe for OutcomeView {
                 "outcome-failed",
                 &[("reason", reason.describe(localization).into())],
             ),
+            Self::NothingChanged => localization.text("outcome-nothing-changed"),
             Self::Stopped => localization.text("outcome-stopped"),
             Self::Interrupted => localization.text("outcome-interrupted"),
             Self::Skipped {
@@ -581,6 +582,7 @@ mod tests {
         }
     }
 
+    #[test_case(entry(OutcomeView::NothingChanged, false), "Nothing changed since the last backup" ; "nothing changed")]
     #[test_case(entry(OutcomeView::Stopped, false), "Stopped, continues where it left off next time" ; "stopped")]
     #[test_case(entry(OutcomeView::Stopped, true), "Stopped, the next backup starts over" ; "stopped and started over")]
     #[test_case(entry(OutcomeView::Interrupted, true), "Interrupted because lazymum was closed, the next backup starts over" ; "interrupted and started over")]

@@ -288,6 +288,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_store_a_run_that_found_nothing_changed() {
+        let database = database().await;
+        let unchanged = record(1, RunOutcome::NothingChanged);
+
+        database.save(&unchanged).await.unwrap();
+
+        let found = Repository::<ExecutionRecord>::find(&database, unchanged.id()).await;
+        assert_eq!(found, Ok(Some(unchanged)));
+    }
+
+    #[tokio::test]
     async fn should_store_skipped_runs_without_destination() {
         let database = database().await;
         let skipped = ExecutionRecord::skipped(

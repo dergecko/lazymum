@@ -6,6 +6,7 @@ outcome-partial-failure = { $count ->
    *[other] Gesichert, aber { $count } Dateien konnten nicht kopiert werden
 }
 outcome-failed = Fehlgeschlagen: { $reason }
+outcome-nothing-changed = Seit der letzten Sicherung hat sich nichts geändert
 outcome-stopped = Angehalten, macht beim nächsten Mal dort weiter
 outcome-interrupted = Unterbrochen, weil lazymum geschlossen wurde, macht beim nächsten Mal dort weiter
 outcome-skipped-already-running = Übersprungen, lief bereits

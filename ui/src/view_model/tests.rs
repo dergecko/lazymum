@@ -1367,6 +1367,7 @@ fn showing_entries(entries: Vec<HistoryEntryView>) -> ViewModel {
 #[test_case(Vec::new(), RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
 #[test_case(vec![OutcomeView::Success], RunState::Running, PlanStatus::Running ; "running whatever came before")]
 #[test_case(vec![OutcomeView::Success, OutcomeView::Success], RunState::Idle, PlanStatus::BackedUp ; "backed up everywhere")]
+#[test_case(vec![OutcomeView::Success, OutcomeView::NothingChanged], RunState::Idle, PlanStatus::BackedUp ; "nothing changed on one place")]
 #[test_case(vec![OutcomeView::Stopped], RunState::Idle, PlanStatus::NeedsAttention ; "stopped")]
 #[test_case(vec![OutcomeView::Success, failed()], RunState::Idle, PlanStatus::NeedsAttention ; "backed up to one place but not the other")]
 #[test_case(vec![failed(), failed()], RunState::Idle, PlanStatus::Failed ; "failed everywhere")]

@@ -76,6 +76,11 @@ pub struct PlanCard {
     pub replaced_by_sync: Vec<String>,
 }
 
+/// Whether the destination holds the current files after a run with this outcome.
+pub fn is_backed_up(outcome: &OutcomeView) -> bool {
+    matches!(outcome, OutcomeView::Success | OutcomeView::NothingChanged)
+}
+
 /// How a plan is doing, shown as the colour of its tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanStatus {
@@ -134,7 +139,7 @@ impl PlanCard {
             PlanStatus::Running
         } else if outcomes
             .iter()
-            .all(|outcome| matches!(outcome, Some(OutcomeView::Success)))
+            .all(|outcome| outcome.is_some_and(is_backed_up))
         {
             PlanStatus::BackedUp
         } else if outcomes
