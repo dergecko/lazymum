@@ -66,8 +66,9 @@ pub fn changed_on_both(base: &Manifest, local: &Manifest, other: &Manifest) -> V
         .chain(other.relative_paths())
         .chain(base.relative_paths())
         .filter(|path| {
-            let (base, local, other) = (base.get(path), local.get(path), other.get(path));
-            !is_same(local, base) && !is_same(other, base) && !is_same(local, other)
+            !is_same(path, local, base)
+                && !is_same(path, other, base)
+                && !is_same(path, local, other)
         })
         .cloned()
         .collect();
@@ -76,10 +77,16 @@ pub fn changed_on_both(base: &Manifest, local: &Manifest, other: &Manifest) -> V
     paths
 }
 
-fn is_same(first: Option<&FileMetadata>, second: Option<&FileMetadata>) -> bool {
-    match (first, second) {
+/// Whether both hold the same at `path`, by content when both know its hash and by metadata otherwise.
+fn is_same(path: &RelativePath, first: &Manifest, second: &Manifest) -> bool {
+    match (first.get(path), second.get(path)) {
         (None, None) => true,
-        (Some(first), Some(second)) => first.matches(second),
+        (Some(first_file), Some(second_file)) => {
+            match (first.content_hash(path), second.content_hash(path)) {
+                (Some(first_hash), Some(second_hash)) => first_hash == second_hash,
+                _ => first_file.matches(second_file),
+            }
+        }
         _ => false,
     }
 }
@@ -89,6 +96,7 @@ mod tests {
     use test_case::test_case;
 
     use super::*;
+    use crate::snapshot::content_hash::ContentHash;
     use crate::test_support::{
         ELEVEN_O_CLOCK, TEN_O_CLOCK, regular_file, relative_path, symbolic_link,
     };
@@ -271,6 +279,18 @@ mod tests {
         expected: bool,
     ) {
         assert_eq!(manifest(now).differs_from(&manifest(earlier)), expected);
+    }
+
+    #[test]
+    fn should_not_count_a_file_only_touched_on_the_other_computer_as_changed() {
+        let hash = ContentHash::from_bytes([1; 32]);
+        let with_hash =
+            |file| manifest(file).with_content_hashes([(relative_path("notes.txt"), hash)]);
+        let base = with_hash(notes(1, TEN_O_CLOCK));
+        let other = with_hash(notes(1, ELEVEN_O_CLOCK));
+        let local = manifest(notes(2, ELEVEN_O_CLOCK));
+
+        assert_eq!(changed_on_both(&base, &local, &other), Vec::new());
     }
 
     #[test]
