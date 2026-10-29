@@ -70,11 +70,16 @@ async fn should_record_every_file_the_finished_snapshot_holds() {
 
     let recorded = fixture.recorded_manifest(plan, FIRST_SNAPSHOT).await;
     assert!(recorded.is_complete);
-    assert_eq!(
-        recorded.manifest,
-        fixture.walked_manifest(plan, FIRST_SNAPSHOT).await
-    );
-    assert_eq!(recorded.manifest.relative_paths().count(), 2);
+    let walked = fixture.walked_manifest(plan, FIRST_SNAPSHOT).await;
+    assert!(recorded.manifest.files().eq(walked.files()));
+    assert_eq!(walked.relative_paths().count(), 2);
+    let a = recorded
+        .manifest
+        .content_hash(&stored_as("/home/anna/a.txt"));
+    let b = recorded
+        .manifest
+        .content_hash(&stored_as("/home/anna/photos/b.jpg"));
+    assert!(a.is_some() && b.is_some() && a != b, "copies are hashed");
 }
 
 #[tokio::test]
@@ -166,10 +171,8 @@ async fn should_keep_the_hashes_an_interrupted_attempt_recorded() {
             .content_hash(&stored_as("/home/anna/a.txt")),
         Some(hash)
     );
-    assert_eq!(
-        recorded
-            .manifest
-            .content_hash(&stored_as("/home/anna/b.txt")),
-        None
-    );
+    let copied = recorded
+        .manifest
+        .content_hash(&stored_as("/home/anna/b.txt"));
+    assert!(copied.is_some_and(|copied| copied != hash));
 }

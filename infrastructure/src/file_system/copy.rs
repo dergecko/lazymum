@@ -5,6 +5,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use application::ports::file_system::{FileSystemError, FileSystemErrorKind};
+use domain::snapshot::content_hash::ContentHash;
 use filetime::FileTime;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -15,28 +16,31 @@ const CHUNK_SIZE_IN_BYTES: usize = 1024 * 1024;
 /// Suffix of a copy that isn't complete yet. A resumed run removes leftovers with it.
 const INCOMPLETE_SUFFIX: &str = ".lazymum-incomplete";
 
-/// Copies contents and last-modified time. Stops when nobody receives the progress anymore.
+/// Copies contents and last-modified time and returns the hash of what was copied.
+///
+/// Stops when nobody receives the progress anymore.
 pub(super) fn copy_file(
     source: &Path,
     destination: &Path,
     progress: &UnboundedSender<u64>,
-) -> Result<(), FileSystemError> {
+) -> Result<ContentHash, FileSystemError> {
     let mut input = File::open(source).map_err(|error| error.at(source))?;
     let source_metadata = input.metadata().map_err(|error| error.at(source))?;
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.at(parent))?;
     }
     let incomplete = incomplete_path(destination);
-    let result = write_copy(&mut input, &incomplete, progress).and_then(|()| {
+    let result = write_copy(&mut input, &incomplete, progress).and_then(|content_hash| {
         let modified = FileTime::from_last_modification_time(&source_metadata);
-        filetime::set_file_mtime(&incomplete, modified).map_err(|error| error.at(&incomplete))
+        filetime::set_file_mtime(&incomplete, modified).map_err(|error| error.at(&incomplete))?;
+        Ok(content_hash)
     });
-    if let Err(error) = result {
+    let content_hash = result.inspect_err(|_| {
         // A failed copy must not leave anything behind. A leftover would be removed on resume anyway.
         let _ = std::fs::remove_file(&incomplete);
-        return Err(error);
-    }
-    std::fs::rename(&incomplete, destination).map_err(|error| error.at(destination))
+    })?;
+    std::fs::rename(&incomplete, destination).map_err(|error| error.at(destination))?;
+    Ok(content_hash)
 }
 
 /// Where a file is written until it is complete.
@@ -50,27 +54,42 @@ fn write_copy(
     input: &mut File,
     incomplete: &Path,
     progress: &UnboundedSender<u64>,
-) -> Result<(), FileSystemError> {
+) -> Result<ContentHash, FileSystemError> {
     let mut output = File::create(incomplete).map_err(|error| error.at(incomplete))?;
-    let mut buffer = vec![0; CHUNK_SIZE_IN_BYTES];
-    loop {
-        let read = fill(input, &mut buffer).map_err(|error| error.at(incomplete))?;
-        if read == 0 {
-            break;
-        }
+    let content_hash = read_chunks(input, incomplete, |chunk| {
         output
-            .write_all(&buffer[..read])
+            .write_all(chunk)
             .map_err(|error| error.at(incomplete))?;
         // The run stopped and dropped the receiver, so the rest of the copy is wasted work.
-        if progress.send(read as u64).is_err() {
+        if progress.send(chunk.len() as u64).is_err() {
             return Err(FileSystemError {
                 path: incomplete.to_path_buf(),
                 kind: FileSystemErrorKind::Other("copy abandoned".to_string()),
             });
         }
-    }
+        Ok(())
+    })?;
     // The data must be on the drive before the copy gets its real name.
-    output.sync_all().map_err(|error| error.at(incomplete))
+    output.sync_all().map_err(|error| error.at(incomplete))?;
+    Ok(content_hash)
+}
+
+/// Reads the whole file in chunks, hands each to `each_chunk` and returns the hash of the contents.
+fn read_chunks(
+    input: &mut File,
+    path: &Path,
+    mut each_chunk: impl FnMut(&[u8]) -> Result<(), FileSystemError>,
+) -> Result<ContentHash, FileSystemError> {
+    let mut hasher = blake3::Hasher::new();
+    let mut buffer = vec![0; CHUNK_SIZE_IN_BYTES];
+    loop {
+        let read = fill(input, &mut buffer).map_err(|error| error.at(path))?;
+        if read == 0 {
+            return Ok(ContentHash::from_bytes(*hasher.finalize().as_bytes()));
+        }
+        hasher.update(&buffer[..read]);
+        each_chunk(&buffer[..read])?;
+    }
 }
 
 /// Reads until the buffer is full or the file ends, so progress comes in whole chunks.

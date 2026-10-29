@@ -4,6 +4,7 @@ use domain::absolute_path::AbsolutePath;
 use domain::run::execution_record::{FailedFile, FileProblem};
 use domain::run::progress::ProgressTracker;
 use domain::snapshot::change_plan::{FileAction, PlannedFile, bytes_to_copy};
+use domain::snapshot::content_hash::ContentHash;
 use domain::snapshot::file_metadata::FileKind;
 use domain::snapshot::file_metadata::Manifest;
 use domain::snapshot::space_requirement::InsufficientSpace;
@@ -80,10 +81,11 @@ impl<'run> Execution<'run> {
         }
     }
 
-    fn record_done(&mut self, planned: &PlannedFile) {
+    fn record_done(&mut self, planned: &PlannedFile, copied_hash: Option<ContentHash>) {
         if !matches!(planned.action, FileAction::CannotStore(_)) {
-            let entry = manifest_entry(planned, &self.prepared.previous_manifest);
-            self.manifest_entries.extend([entry]);
+            let (file, known_hash) = manifest_entry(planned, &self.prepared.previous_manifest);
+            self.manifest_entries
+                .extend([(file, copied_hash.or(known_hash))]);
             self.manifest_entry_count += 1;
         }
     }
@@ -131,7 +133,7 @@ impl<P: Ports> BackupRun<P> {
                 return ExecutionEnd::Stopped;
             }
             match result {
-                Ok(()) => execution.record_done(planned),
+                Ok(copied_hash) => execution.record_done(planned, copied_hash),
                 Err(error) if error.kind == FileSystemErrorKind::NoSpaceLeft => {
                     return ExecutionEnd::DestinationFull(self.insufficient_space(execution).await);
                 }
@@ -184,7 +186,7 @@ impl<P: Ports> BackupRun<P> {
         &self,
         execution: &mut Execution<'_>,
         planned: &PlannedFile,
-    ) -> Result<(), FileSystemError> {
+    ) -> Result<Option<ContentHash>, FileSystemError> {
         let target_path = execution
             .prepared
             .unfinished_folder
@@ -213,35 +215,36 @@ impl<P: Ports> BackupRun<P> {
                     .file_system()
                     .hard_link(&existing_file, &target_path)
                     .await
+                    .map(|()| None)
             }
             FileAction::CreateSymbolicLink => match &planned.file.kind {
                 FileKind::SymbolicLink {
                     target_path: link_target,
-                } => {
-                    self.ports
-                        .file_system()
-                        .create_symbolic_link(link_target, &target_path)
-                        .await
-                }
-                FileKind::RegularFile => Ok(()),
+                } => self
+                    .ports
+                    .file_system()
+                    .create_symbolic_link(link_target, &target_path)
+                    .await
+                    .map(|()| None),
+                FileKind::RegularFile => Ok(None),
             },
             FileAction::CannotStore(reason) => {
                 execution.failed_files.push(FailedFile {
                     relative_path: planned.file.relative_path.clone(),
                     problem: FileProblem::CannotStore(reason),
                 });
-                Ok(())
+                Ok(None)
             }
         }
     }
 
-    /// Copies a file while forwarding its byte counts as progress.
+    /// Copies a file while forwarding its byte counts as progress. `None` when the run stopped first.
     async fn copy_with_progress(
         &self,
         execution: &mut Execution<'_>,
         source_path: &AbsolutePath,
         target_path: &AbsolutePath,
-    ) -> Result<(), FileSystemError> {
+    ) -> Result<Option<ContentHash>, FileSystemError> {
         let stop = execution.target.stop;
         let (bytes_sender, mut bytes_receiver) = unbounded_channel();
         let copy = self
@@ -257,9 +260,9 @@ impl<P: Ports> BackupRun<P> {
         tokio::select! {
             // A copy that is already complete counts, so the snapshot and the statistics agree.
             biased;
-            (result, ()) = async { tokio::join!(copy, forward_progress) } => result,
+            (result, ()) = async { tokio::join!(copy, forward_progress) } => result.map(Some),
             // The temporary file of the cut-off copy is removed when the run resumes.
-            () = stop.cancelled() => Ok(()),
+            () = stop.cancelled() => Ok(None),
         }
     }
 

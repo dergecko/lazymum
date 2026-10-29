@@ -382,7 +382,7 @@ impl<P: Ports> BackupRun<P> {
                     if copied.is_ok() {
                         statistics.bytes_copied += file.size_in_bytes;
                     }
-                    copied
+                    copied.map(|_| ())
                 }
                 FileKind::SymbolicLink { target_path } => {
                     file_system.create_symbolic_link(target_path, &target).await

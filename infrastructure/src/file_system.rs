@@ -14,6 +14,7 @@ use application::ports::file_system::{
 };
 use domain::absolute_path::AbsolutePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
+use domain::snapshot::content_hash::ContentHash;
 use tokio::sync::mpsc::UnboundedSender;
 
 use errors::IoErrorAt;
@@ -70,7 +71,7 @@ impl FileSystem for LocalFileSystem {
         source: &AbsolutePath,
         destination: &AbsolutePath,
         progress: UnboundedSender<u64>,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send {
         let source = source.as_path().to_path_buf();
         let destination = destination.as_path().to_path_buf();
         blocking(move || copy::copy_file(&source, &destination, &progress))

@@ -4,12 +4,14 @@ mod records;
 
 use std::collections::{BTreeMap, HashSet};
 use std::future::{Future, ready};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::absolute_path::AbsolutePath;
 use domain::relative_path::RelativePath;
 use domain::snapshot::change_plan::DestinationCapabilities;
+use domain::snapshot::content_hash::ContentHash;
 use domain::snapshot::file_metadata::{FileKind, FileMetadata};
 use jiff::Timestamp;
 use tokio::sync::mpsc::UnboundedSender;
@@ -314,7 +316,7 @@ impl State {
         source: &AbsolutePath,
         destination: &AbsolutePath,
         progress: &UnboundedSender<u64>,
-    ) -> Result<(), FileSystemError> {
+    ) -> Result<ContentHash, FileSystemError> {
         let Some(Entry::File(source_file)) = self.entries.get(source.as_path()) else {
             return Err(error(source.as_path(), FileSystemErrorKind::NotFound));
         };
@@ -343,9 +345,10 @@ impl State {
             // A dropped receiver only means nobody watches the progress.
             let _ = progress.send(chunk.len() as u64);
         }
+        let copied_hash = content_hash(&copy.contents);
         self.entries
             .insert(destination.as_path().to_path_buf(), Entry::File(copy));
-        Ok(())
+        Ok(copied_hash)
     }
 
     fn hard_link(
@@ -459,6 +462,17 @@ impl State {
     }
 }
 
+/// A hash of `contents` that differs whenever they differ, like the real adapter's.
+fn content_hash(contents: &[u8]) -> ContentHash {
+    let mut bytes = [0; 32];
+    for (seed, chunk) in bytes.chunks_mut(8).enumerate() {
+        let mut hasher = DefaultHasher::new();
+        (seed, contents).hash(&mut hasher);
+        chunk.copy_from_slice(&hasher.finish().to_le_bytes());
+    }
+    ContentHash::from_bytes(bytes)
+}
+
 fn error(path: &Path, kind: FileSystemErrorKind) -> FileSystemError {
     FileSystemError {
         path: path.to_path_buf(),
@@ -488,7 +502,7 @@ impl FileSystem for InMemoryFileSystem {
         source: &AbsolutePath,
         destination: &AbsolutePath,
         progress: UnboundedSender<u64>,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send {
         if let Some(hook) = self.before_copy.lock().unwrap().as_ref() {
             (hook.0)(source);
         }
@@ -628,7 +642,7 @@ mod tests {
         file_system: &InMemoryFileSystem,
         source: &str,
         destination: &str,
-    ) -> Result<(), FileSystemError> {
+    ) -> Result<ContentHash, FileSystemError> {
         file_system
             .copy_file(
                 &absolute_path(source),

@@ -38,6 +38,7 @@ pub async fn check_file_system_contract<F: FileSystemFixture>(create_fixture: im
     should_walk_symbolic_links_without_following_them(&create_fixture()).await;
     should_fail_to_walk_missing_folder(&create_fixture()).await;
     should_copy_contents_and_modification_time_and_report_progress(&create_fixture()).await;
+    should_hash_equal_contents_alike_and_different_contents_apart(&create_fixture()).await;
     should_replace_existing_file_when_copying(&create_fixture()).await;
     should_fail_to_copy_missing_file(&create_fixture()).await;
     should_hard_link_file_with_same_contents_and_time(&create_fixture()).await;
@@ -177,6 +178,35 @@ async fn should_copy_contents_and_modification_time_and_report_progress<F: FileS
         reported_bytes += bytes;
     }
     assert_eq!(reported_bytes, 10_000, "progress adds up to the file size");
+}
+
+async fn should_hash_equal_contents_alike_and_different_contents_apart<F: FileSystemFixture>(
+    fixture: &F,
+) {
+    let root = fixture.root();
+    fixture.add_file(&path(&root, "a.txt"), b"same", at_second(0));
+    fixture.add_file(&path(&root, "b.txt"), b"same", at_second(60));
+    fixture.add_file(&path(&root, "c.txt"), b"other", at_second(0));
+    let copy = async |name: &str| {
+        fixture
+            .file_system()
+            .copy_file(
+                &path(&root, name),
+                &path(&root, &format!("copies/{name}")),
+                mpsc::unbounded_channel().0,
+            )
+            .await
+            .expect("copy succeeds")
+    };
+
+    let (a, b, c) = (
+        copy("a.txt").await,
+        copy("b.txt").await,
+        copy("c.txt").await,
+    );
+
+    assert_eq!(a, b, "equal contents, whatever the name and time");
+    assert_ne!(a, c, "different contents");
 }
 
 async fn should_replace_existing_file_when_copying<F: FileSystemFixture>(fixture: &F) {

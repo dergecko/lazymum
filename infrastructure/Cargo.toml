@@ -7,6 +7,7 @@ edition.workspace = true
 domain.workspace = true
 application.workspace = true
 auto-launch.workspace = true
+blake3.workspace = true
 dunce.workspace = true
 filetime.workspace = true
 gethostname.workspace = true

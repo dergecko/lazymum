@@ -7,6 +7,7 @@ use domain::absolute_path::AbsolutePath;
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{FailureReason, FileProblem};
 use domain::snapshot::change_plan::DestinationCapabilities;
+use domain::snapshot::content_hash::ContentHash;
 use domain::snapshot::file_metadata::FileMetadata;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -90,12 +91,13 @@ pub trait FileSystem: Send + Sync {
     /// Copies contents and last-modified time, creating missing folders and replacing an existing file.
     ///
     /// The copy appears under `destination` only when complete. Copied byte counts are sent on `progress`.
+    /// Returns the hash of the copied contents.
     fn copy_file(
         &self,
         source: &AbsolutePath,
         destination: &AbsolutePath,
         progress: UnboundedSender<u64>,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send;
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send;
 
     /// Creates a hard link to an existing file, creating missing folders.
     fn hard_link(
