@@ -136,19 +136,6 @@ pub trait FileSystem: Send + Sync {
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send;
 
-    /// Reads a small text file whole, such as a marker file.
-    fn read_text_file(
-        &self,
-        path: &AbsolutePath,
-    ) -> impl Future<Output = Result<String, FileSystemError>> + Send;
-
-    /// Writes a small text file, creating missing folders and replacing an existing file.
-    fn write_text_file(
-        &self,
-        path: &AbsolutePath,
-        contents: &str,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send;
-
     /// Names of the entries directly inside a folder, sorted.
     fn list_directory_names(
         &self,

@@ -146,27 +146,6 @@ impl FileSystem for LocalFileSystem {
         blocking(move || std::fs::create_dir_all(&path).map_err(|error| error.at(&path)))
     }
 
-    fn read_text_file(
-        &self,
-        path: &AbsolutePath,
-    ) -> impl Future<Output = Result<String, FileSystemError>> + Send {
-        let path = path.as_path().to_path_buf();
-        blocking(move || std::fs::read_to_string(&path).map_err(|error| error.at(&path)))
-    }
-
-    fn write_text_file(
-        &self,
-        path: &AbsolutePath,
-        contents: &str,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        let path = path.as_path().to_path_buf();
-        let contents = contents.to_string();
-        blocking(move || {
-            create_parent(&path)?;
-            std::fs::write(&path, contents).map_err(|error| error.at(&path))
-        })
-    }
-
     fn list_directory_names(
         &self,
         path: &AbsolutePath,

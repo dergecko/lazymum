@@ -48,9 +48,6 @@ pub async fn check_file_system_contract<F: FileSystemFixture>(create_fixture: im
     should_refuse_to_rename_onto_existing_entry(&create_fixture()).await;
     should_remove_file(&create_fixture()).await;
     should_remove_folder_with_its_contents(&create_fixture()).await;
-    should_write_text_file_and_read_it_back(&create_fixture()).await;
-    should_replace_existing_text_file(&create_fixture()).await;
-    should_fail_to_read_missing_text_file(&create_fixture()).await;
     should_list_names_directly_inside_a_folder_sorted(&create_fixture()).await;
     should_report_free_space(&create_fixture()).await;
     should_fail_to_probe_a_missing_folder(&create_fixture()).await;
@@ -285,50 +282,6 @@ async fn should_keep_hard_linked_file_when_the_folder_it_was_linked_from_is_remo
         walked.files,
         vec![regular_file("notes.txt", 5, at_second(60))]
     );
-}
-
-async fn should_write_text_file_and_read_it_back<F: FileSystemFixture>(fixture: &F) {
-    let root = fixture.root();
-    let marker = path(&root, "lazymum/Photos/.lazymum-plan");
-
-    fixture
-        .file_system()
-        .write_text_file(&marker, "67e55044-10b1-426f-9247-bb680e5fe0c8")
-        .await
-        .expect("writing succeeds");
-
-    let contents = fixture
-        .file_system()
-        .read_text_file(&marker)
-        .await
-        .expect("reading succeeds");
-    assert_eq!(contents, "67e55044-10b1-426f-9247-bb680e5fe0c8");
-}
-
-async fn should_replace_existing_text_file<F: FileSystemFixture>(fixture: &F) {
-    let root = fixture.root();
-    let marker = path(&root, ".lazymum-plan");
-    fixture.add_file(&marker, b"an older and longer text", at_second(60));
-
-    fixture
-        .file_system()
-        .write_text_file(&marker, "new")
-        .await
-        .expect("writing succeeds");
-
-    assert_eq!(fixture.read_file(&marker), Some(b"new".to_vec()));
-}
-
-async fn should_fail_to_read_missing_text_file<F: FileSystemFixture>(fixture: &F) {
-    let root = fixture.root();
-
-    let error = fixture
-        .file_system()
-        .read_text_file(&path(&root, "missing.txt"))
-        .await
-        .expect_err("reading a missing file fails");
-
-    assert_eq!(error.kind, FileSystemErrorKind::NotFound);
 }
 
 async fn should_create_symbolic_link_with_target<F: FileSystemFixture>(fixture: &F) {

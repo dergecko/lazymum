@@ -433,44 +433,6 @@ impl State {
         }
     }
 
-    fn read_text_file(&self, path: &AbsolutePath) -> Result<String, FileSystemError> {
-        if self.unreadable_paths.contains(path.as_path()) {
-            return Err(error(path.as_path(), FileSystemErrorKind::PermissionDenied));
-        }
-        match self.entries.get(path.as_path()) {
-            Some(Entry::File(file)) => String::from_utf8(file.contents.clone()).map_err(|_| {
-                error(
-                    path.as_path(),
-                    FileSystemErrorKind::Other("not text".to_string()),
-                )
-            }),
-            Some(_) => Err(error(
-                path.as_path(),
-                FileSystemErrorKind::Other("not a file".to_string()),
-            )),
-            None => Err(error(path.as_path(), FileSystemErrorKind::NotFound)),
-        }
-    }
-
-    fn write_text_file(
-        &mut self,
-        path: &AbsolutePath,
-        contents: &str,
-    ) -> Result<(), FileSystemError> {
-        if matches!(self.entries.get(path.as_path()), Some(Entry::Directory)) {
-            return Err(error(path.as_path(), FileSystemErrorKind::AlreadyExists));
-        }
-        self.create_parents(path.as_path());
-        let file = StoredFile {
-            contents: contents.as_bytes().to_vec(),
-            last_modified_at: Timestamp::UNIX_EPOCH,
-            record: None,
-        };
-        self.entries
-            .insert(path.as_path().to_path_buf(), Entry::File(Arc::new(file)));
-        Ok(())
-    }
-
     fn list_directory_names(&self, path: &AbsolutePath) -> Result<Vec<String>, FileSystemError> {
         if !matches!(self.entries.get(path.as_path()), Some(Entry::Directory)) {
             return Err(error(path.as_path(), FileSystemErrorKind::NotFound));
@@ -586,21 +548,6 @@ impl FileSystem for InMemoryFileSystem {
         ready(self.on_plugged_in_drives(&[path], |state| state.create_directory_all(path)))
     }
 
-    fn read_text_file(
-        &self,
-        path: &AbsolutePath,
-    ) -> impl Future<Output = Result<String, FileSystemError>> + Send {
-        ready(self.on_plugged_in_drives(&[path], |state| state.read_text_file(path)))
-    }
-
-    fn write_text_file(
-        &self,
-        path: &AbsolutePath,
-        contents: &str,
-    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        ready(self.on_plugged_in_drives(&[path], |state| state.write_text_file(path, contents)))
-    }
-
     fn list_directory_names(
         &self,
         path: &AbsolutePath,
@@ -699,7 +646,7 @@ mod tests {
 
         file_system.unplug(&absolute_path("/media/stick"));
         let while_unplugged = file_system
-            .write_text_file(&absolute_path("/media/stick/new.txt"), "new")
+            .create_directory_all(&absolute_path("/media/stick/new"))
             .await;
         file_system.plug_in(&absolute_path("/media/stick"));
 
@@ -709,8 +656,10 @@ mod tests {
         );
         assert_eq!(file_system.file_contents(&file), Some(b"notes".to_vec()));
         assert_eq!(
-            file_system.file_contents(&absolute_path("/media/stick/new.txt")),
-            None
+            file_system
+                .list_directory_names(&absolute_path("/media/stick"))
+                .await,
+            Ok(vec!["notes.txt".to_string()])
         );
     }
 
