@@ -1,6 +1,7 @@
 //! Planning one snapshot: comparing files, choosing actions, resuming and checking free space.
 
 pub mod change_plan;
+pub mod content_hash;
 pub mod file_metadata;
 pub mod plan_folder;
 pub mod plan_marker;

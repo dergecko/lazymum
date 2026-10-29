@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use jiff::{SignedDuration, Timestamp};
 
 use crate::relative_path::RelativePath;
+use crate::snapshot::content_hash::ContentHash;
 
 /// Modification times closer than this count as equal, because FAT stores them in 2 second steps.
 const LAST_MODIFIED_TOLERANCE: SignedDuration = SignedDuration::from_secs(2);
@@ -47,10 +48,11 @@ impl FileMetadata {
     }
 }
 
-/// Files of one snapshot, looked up by relative path.
+/// Files of one snapshot, looked up by relative path, with the content hashes known for them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Manifest {
     files: BTreeMap<RelativePath, FileMetadata>,
+    content_hashes: BTreeMap<RelativePath, ContentHash>,
 }
 
 impl Manifest {
@@ -60,12 +62,53 @@ impl Manifest {
             .into_iter()
             .map(|file| (file.relative_path.clone(), file))
             .collect();
-        Self { files }
+        Self {
+            files,
+            content_hashes: BTreeMap::new(),
+        }
+    }
+
+    /// The same files with known content hashes. Hashes of paths the manifest doesn't hold are left out.
+    pub fn with_content_hashes(
+        mut self,
+        content_hashes: impl IntoIterator<Item = (RelativePath, ContentHash)>,
+    ) -> Self {
+        let known = content_hashes
+            .into_iter()
+            .filter(|(path, _)| self.files.contains_key(path));
+        self.content_hashes.extend(known);
+        self
     }
 
     /// The file at `relative_path`, if the snapshot contains it.
     pub fn get(&self, relative_path: &RelativePath) -> Option<&FileMetadata> {
         self.files.get(relative_path)
+    }
+
+    /// The content hash of the file at `relative_path`, if it is known.
+    pub fn content_hash(&self, relative_path: &RelativePath) -> Option<ContentHash> {
+        self.content_hashes.get(relative_path).copied()
+    }
+
+    /// All files in the snapshot, sorted by path.
+    pub fn files(&self) -> impl Iterator<Item = &FileMetadata> {
+        self.files.values()
+    }
+
+    /// The files below `prefix`, e.g. one source of a snapshot, with paths relative to it.
+    pub fn below(&self, prefix: &RelativePath) -> Manifest {
+        let strip = |path: &RelativePath| path.strip_prefix(prefix);
+        let files = self.files().filter_map(|file| {
+            Some(FileMetadata {
+                relative_path: strip(&file.relative_path)?,
+                ..file.clone()
+            })
+        });
+        let content_hashes = self
+            .content_hashes
+            .iter()
+            .filter_map(|(path, hash)| Some((strip(path)?, *hash)));
+        Manifest::new(files).with_content_hashes(content_hashes)
     }
 
     /// All paths in the snapshot, sorted.
@@ -109,6 +152,45 @@ mod tests {
     #[test]
     fn should_treat_symbolic_link_with_new_target_as_changed() {
         assert!(!notes_link("new.txt").is_unchanged_since(&notes_link("old.txt")));
+    }
+
+    fn hash(byte: u8) -> ContentHash {
+        ContentHash::from_bytes([byte; 32])
+    }
+
+    #[test]
+    fn should_keep_content_hashes_only_of_files_it_holds() {
+        let manifest = Manifest::new([notes(100, "2026-03-28T10:00:00Z")]).with_content_hashes([
+            (relative_path("notes.txt"), hash(1)),
+            (relative_path("other.txt"), hash(2)),
+        ]);
+
+        assert_eq!(
+            manifest.content_hash(&relative_path("notes.txt")),
+            Some(hash(1))
+        );
+        assert_eq!(manifest.content_hash(&relative_path("other.txt")), None);
+    }
+
+    #[test]
+    fn should_take_the_files_below_a_folder_with_their_hashes() {
+        let manifest = Manifest::new([
+            regular_file("photos/beach.jpg", 9, TEN_O_CLOCK),
+            regular_file("photos/2026/dog.jpg", 7, TEN_O_CLOCK),
+            regular_file("music/song.mp3", 5, TEN_O_CLOCK),
+        ])
+        .with_content_hashes([(relative_path("photos/beach.jpg"), hash(1))]);
+
+        let photos = manifest.below(&relative_path("photos"));
+
+        assert_eq!(
+            photos,
+            Manifest::new([
+                regular_file("2026/dog.jpg", 7, TEN_O_CLOCK),
+                regular_file("beach.jpg", 9, TEN_O_CLOCK),
+            ])
+            .with_content_hashes([(relative_path("beach.jpg"), hash(1))])
+        );
     }
 
     #[test]

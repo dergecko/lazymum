@@ -49,6 +49,12 @@ impl RelativePath {
         RelativePath(format!("{}/{}", self.0, other.0))
     }
 
+    /// The rest of this path below `prefix`, `None` when it isn't below it.
+    pub fn strip_prefix(&self, prefix: &RelativePath) -> Option<RelativePath> {
+        let rest = self.0.strip_prefix(&prefix.0)?.strip_prefix('/')?;
+        Some(RelativePath(rest.to_string()))
+    }
+
     /// The path as `/`-separated text.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -105,6 +111,19 @@ mod tests {
             .join(&RelativePath::new("photos/beach.jpg").unwrap());
 
         assert_eq!(joined.as_str(), "home/anna/photos/beach.jpg");
+    }
+
+    #[test_case("photos/beach.jpg", Some("beach.jpg") ; "a file below the prefix")]
+    #[test_case("photos/2026/beach.jpg", Some("2026/beach.jpg") ; "a nested file")]
+    #[test_case("photos", None ; "the prefix itself")]
+    #[test_case("photos-old/beach.jpg", None ; "a sibling that starts like the prefix")]
+    #[test_case("music/song.mp3", None ; "another folder")]
+    fn should_strip_a_prefix(path: &str, expected: Option<&str>) {
+        let stripped = RelativePath::new(path)
+            .unwrap()
+            .strip_prefix(&RelativePath::new("photos").unwrap());
+
+        assert_eq!(stripped.as_ref().map(RelativePath::as_str), expected);
     }
 
     #[test]
