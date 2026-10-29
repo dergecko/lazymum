@@ -511,6 +511,21 @@ impl FileSystem for InMemoryFileSystem {
         }))
     }
 
+    fn hash_file(
+        &self,
+        path: &AbsolutePath,
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send {
+        ready(self.on_plugged_in_drives(&[path], |state| {
+            if state.unreadable_paths.contains(path.as_path()) {
+                return Err(error(path.as_path(), FileSystemErrorKind::PermissionDenied));
+            }
+            match state.entries.get(path.as_path()) {
+                Some(Entry::File(file)) => Ok(content_hash(&file.contents)),
+                _ => Err(error(path.as_path(), FileSystemErrorKind::NotFound)),
+            }
+        }))
+    }
+
     fn hard_link(
         &self,
         existing_file: &AbsolutePath,

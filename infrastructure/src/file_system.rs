@@ -77,6 +77,14 @@ impl FileSystem for LocalFileSystem {
         blocking(move || copy::copy_file(&source, &destination, &progress))
     }
 
+    fn hash_file(
+        &self,
+        path: &AbsolutePath,
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send {
+        let path = path.as_path().to_path_buf();
+        blocking(move || copy::hash_file(&path))
+    }
+
     fn hard_link(
         &self,
         existing_file: &AbsolutePath,

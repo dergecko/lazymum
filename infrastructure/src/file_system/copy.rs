@@ -74,6 +74,12 @@ fn write_copy(
     Ok(content_hash)
 }
 
+/// The hash of a file's contents, read the same way a copy reads them.
+pub(super) fn hash_file(path: &Path) -> Result<ContentHash, FileSystemError> {
+    let mut input = File::open(path).map_err(|error| error.at(path))?;
+    read_chunks(&mut input, path, |_| Ok(()))
+}
+
 /// Reads the whole file in chunks, hands each to `each_chunk` and returns the hash of the contents.
 fn read_chunks(
     input: &mut File,

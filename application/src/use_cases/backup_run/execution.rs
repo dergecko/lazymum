@@ -42,6 +42,8 @@ pub(super) struct Execution<'run> {
     bytes_already_done: u64,
     /// Bytes copied by this attempt.
     bytes_copied: u64,
+    /// Bytes of moved files linked instead of copied, which count as done for progress only.
+    bytes_linked: u64,
     failed_files: Vec<FailedFile>,
     /// Done files not added to the manifest yet.
     manifest_entries: Manifest,
@@ -73,6 +75,7 @@ impl<'run> Execution<'run> {
             files_completed: files_already_done,
             bytes_already_done,
             bytes_copied: 0,
+            bytes_linked: 0,
             failed_files: prepared.failed_files.clone(),
             manifest_entries: Manifest::default(),
             manifest_entry_count: 0,
@@ -103,7 +106,7 @@ impl<'run> Execution<'run> {
     fn report_progress(&mut self, now: Timestamp) {
         let progress = self.tracker.record(
             self.files_completed,
-            self.bytes_already_done + self.bytes_copied,
+            self.bytes_already_done + self.bytes_copied + self.bytes_linked,
             now,
         );
         self.target.announce(RunEvent::Progress(RunProgress {
@@ -191,14 +194,35 @@ impl<P: Ports> BackupRun<P> {
             .prepared
             .unfinished_folder
             .join(&planned.file.relative_path);
-        match planned.action {
-            FileAction::Copy | FileAction::HardLinkIfSameContent { .. } => {
-                let source_path = execution
-                    .prepared
-                    .source_paths
-                    .get(&planned.file.relative_path)
-                    .cloned()
-                    .unwrap_or_else(|| target_path.clone());
+        let source_path = execution
+            .prepared
+            .source_paths
+            .get(&planned.file.relative_path)
+            .cloned()
+            .unwrap_or_else(|| target_path.clone());
+        match &planned.action {
+            FileAction::Copy => {
+                self.copy_with_progress(execution, &source_path, &target_path)
+                    .await
+            }
+            FileAction::HardLinkIfSameContent {
+                existing_path,
+                content_hash,
+            } => {
+                let file_system = self.ports.file_system();
+                let is_same_content =
+                    file_system.hash_file(&source_path).await.ok() == Some(*content_hash);
+                if is_same_content
+                    && let Some(previous_snapshot_folder) =
+                        &execution.prepared.previous_snapshot_folder
+                    && file_system
+                        .hard_link(&previous_snapshot_folder.join(existing_path), &target_path)
+                        .await
+                        .is_ok()
+                {
+                    execution.bytes_linked += planned.file.size_in_bytes;
+                    return Ok(Some(*content_hash));
+                }
                 self.copy_with_progress(execution, &source_path, &target_path)
                     .await
             }
@@ -231,7 +255,7 @@ impl<P: Ports> BackupRun<P> {
             FileAction::CannotStore(reason) => {
                 execution.failed_files.push(FailedFile {
                     relative_path: planned.file.relative_path.clone(),
-                    problem: FileProblem::CannotStore(reason),
+                    problem: FileProblem::CannotStore(*reason),
                 });
                 Ok(None)
             }

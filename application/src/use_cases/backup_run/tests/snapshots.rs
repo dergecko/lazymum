@@ -3,6 +3,8 @@
 use crate::ports::backup_metadata::BackupMetadata;
 use domain::configuration::sources::SourceName;
 
+use test_case::test_case;
+
 use super::*;
 use crate::ports::this_computer::ComputerIdRepository;
 use crate::testing::places::folder_destination;
@@ -427,4 +429,40 @@ async fn should_name_a_second_snapshot_taken_in_the_same_second_one_second_later
             "2026-05-12T10-00-01+0200".to_string()
         ]
     );
+}
+
+#[test_case(b"a", 0 ; "the same contents")]
+#[test_case(b"b", 1 ; "other contents of the same size and time")]
+#[tokio::test]
+async fn should_link_a_moved_file_only_when_its_contents_stayed_the_same(
+    moved_contents: &[u8],
+    expected_bytes_copied: u64,
+) {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/old/a.txt", b"a", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 3).await;
+    fixture.run(plan).await;
+    fixture
+        .ports
+        .file_system
+        .remove_file(&absolute_path("/home/anna/old/a.txt"))
+        .await
+        .unwrap();
+    fixture.add_source_file("/home/anna/new/a.txt", moved_contents, 10);
+    fixture.ports.clock.advance(SignedDuration::from_hours(24));
+
+    let (records, _) = fixture.run(plan).await;
+
+    let statistics = records[0].statistics().unwrap();
+    assert_eq!(statistics.bytes_copied, expected_bytes_copied);
+    let is_linked = fixture.ports.file_system.are_hard_linked(
+        &fixture.snapshot_file("/mnt/nas", plan, FIRST_SNAPSHOT, "/home/anna/old/a.txt"),
+        &fixture.snapshot_file(
+            "/mnt/nas",
+            plan,
+            "2026-05-13T10-00-00+0200",
+            "/home/anna/new/a.txt",
+        ),
+    );
+    assert_eq!(is_linked, expected_bytes_copied == 0);
 }

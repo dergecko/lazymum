@@ -207,6 +207,11 @@ async fn should_hash_equal_contents_alike_and_different_contents_apart<F: FileSy
 
     assert_eq!(a, b, "equal contents, whatever the name and time");
     assert_ne!(a, c, "different contents");
+    assert_eq!(
+        fixture.file_system().hash_file(&path(&root, "a.txt")).await,
+        Ok(a),
+        "hashing without copying gives the same hash"
+    );
 }
 
 async fn should_replace_existing_file_when_copying<F: FileSystemFixture>(fixture: &F) {

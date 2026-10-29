@@ -99,6 +99,12 @@ pub trait FileSystem: Send + Sync {
         progress: UnboundedSender<u64>,
     ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send;
 
+    /// The hash of a file's contents, the same a copy of it returns.
+    fn hash_file(
+        &self,
+        path: &AbsolutePath,
+    ) -> impl Future<Output = Result<ContentHash, FileSystemError>> + Send;
+
     /// Creates a hard link to an existing file, creating missing folders.
     fn hard_link(
         &self,
