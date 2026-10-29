@@ -192,7 +192,7 @@ impl<P: Ports> BackupRun<P> {
             .unfinished_folder
             .join(&planned.file.relative_path);
         match planned.action {
-            FileAction::Copy => {
+            FileAction::Copy | FileAction::HardLinkIfSameContent { .. } => {
                 let source_path = execution
                     .prepared
                     .source_paths

@@ -1,8 +1,9 @@
 //! Decides per file what a backup run does, by comparing the source with the previous snapshot.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::relative_path::RelativePath;
+use crate::snapshot::content_hash::ContentHash;
 use crate::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
 
 /// What a destination file system can store.
@@ -28,12 +29,20 @@ pub enum FileChange {
 }
 
 /// What the backup run does with a source file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileAction {
     /// Copy the contents.
     Copy,
     /// Hard link the identical file from the previous snapshot.
     HardLinkFromPreviousSnapshot,
+    /// Hard link a file of the previous snapshot at another path, e.g. after a move, if the contents match.
+    /// Otherwise copy.
+    HardLinkIfSameContent {
+        /// The file in the previous snapshot with the same size and time.
+        existing_path: RelativePath,
+        /// Its contents' hash, which the source file must have too.
+        content_hash: ContentHash,
+    },
     /// Recreate the symbolic link.
     CreateSymbolicLink,
     /// Skip the file and report it as failed.
@@ -109,11 +118,12 @@ pub fn plan_changes(
     previous_snapshot: &Manifest,
     destination: &DestinationCapabilities,
 ) -> ChangePlan {
+    let moved_from = MovedFrom::index(previous_snapshot);
     let planned_files: Vec<PlannedFile> = source_files
         .into_iter()
         .map(|file| {
             let change = classify_change(&file, previous_snapshot);
-            let action = choose_action(&file, change, destination);
+            let action = choose_action(&file, change, destination, &moved_from);
             PlannedFile {
                 file,
                 change,
@@ -138,11 +148,49 @@ pub fn plan_changes(
     }
 }
 
-/// Total size of the files that are copied. Links and files that can't be stored take no bytes.
+/// Files of the previous snapshot with a known hash, by size, where an added file may have come from.
+struct MovedFrom<'snapshot> {
+    by_size: HashMap<u64, Vec<(&'snapshot FileMetadata, ContentHash)>>,
+}
+
+impl<'snapshot> MovedFrom<'snapshot> {
+    fn index(previous_snapshot: &'snapshot Manifest) -> Self {
+        let mut by_size: HashMap<u64, Vec<_>> = HashMap::new();
+        for (file, content_hash) in previous_snapshot.entries() {
+            if let Some(content_hash) = content_hash {
+                by_size
+                    .entry(file.size_in_bytes)
+                    .or_default()
+                    .push((file, content_hash));
+            }
+        }
+        Self { by_size }
+    }
+
+    /// A file of the previous snapshot with the same kind, size and time as `file`.
+    fn candidate(&self, file: &FileMetadata) -> Option<FileAction> {
+        let (existing, content_hash) = self
+            .by_size
+            .get(&file.size_in_bytes)?
+            .iter()
+            .find(|(existing, _)| file.is_unchanged_since(existing))?;
+        Some(FileAction::HardLinkIfSameContent {
+            existing_path: existing.relative_path.clone(),
+            content_hash: *content_hash,
+        })
+    }
+}
+
+/// Total size of the files that may be copied. Links and files that can't be stored take no bytes.
 pub fn bytes_to_copy(planned_files: &[PlannedFile]) -> u64 {
     planned_files
         .iter()
-        .filter(|planned| planned.action == FileAction::Copy)
+        .filter(|planned| {
+            matches!(
+                planned.action,
+                FileAction::Copy | FileAction::HardLinkIfSameContent { .. }
+            )
+        })
         .fold(0_u64, |total, planned| {
             total.saturating_add(planned.file.size_in_bytes)
         })
@@ -160,6 +208,7 @@ fn choose_action(
     file: &FileMetadata,
     change: FileChange,
     destination: &DestinationCapabilities,
+    moved_from: &MovedFrom,
 ) -> FileAction {
     match file.kind {
         FileKind::SymbolicLink { .. } if destination.supports_symbolic_links => {
@@ -176,6 +225,9 @@ fn choose_action(
             }
             _ if change == FileChange::Unchanged && destination.supports_hard_links => {
                 FileAction::HardLinkFromPreviousSnapshot
+            }
+            _ if change == FileChange::Added && destination.supports_hard_links => {
+                moved_from.candidate(file).unwrap_or(FileAction::Copy)
             }
             _ => FileAction::Copy,
         },
@@ -261,6 +313,49 @@ mod tests {
         let planned = plan_single(source_file, previous_file, destination);
 
         assert_eq!(planned.action, expected_action);
+    }
+
+    fn moved_to_new_folder(
+        previous_file: FileMetadata,
+        content_hash: Option<u8>,
+        destination: DestinationCapabilities,
+    ) -> FileAction {
+        let hashes = content_hash.map(|byte| {
+            (
+                previous_file.relative_path.clone(),
+                ContentHash::from_bytes([byte; 32]),
+            )
+        });
+        let previous_snapshot = Manifest::new([previous_file]).with_content_hashes(hashes);
+        let plan = plan_changes([file("new/a.txt", 10)], &previous_snapshot, &destination);
+        plan.planned_files[0].action.clone()
+    }
+
+    #[test]
+    fn should_link_a_moved_file_whose_contents_are_known() {
+        let action = moved_to_new_folder(file("old/a.txt", 10), Some(1), full_featured());
+
+        assert_eq!(
+            action,
+            FileAction::HardLinkIfSameContent {
+                existing_path: relative_path("old/a.txt"),
+                content_hash: ContentHash::from_bytes([1; 32]),
+            }
+        );
+    }
+
+    #[test_case(file("old/a.txt", 10), None, full_featured() ; "contents not known")]
+    #[test_case(file("old/a.txt", 11), Some(1), full_featured() ; "another size")]
+    #[test_case(file("old/a.txt", 10), Some(1), without_hard_links() ; "no hard links")]
+    fn should_copy_an_added_file_that_cannot_be_linked(
+        previous_file: FileMetadata,
+        content_hash: Option<u8>,
+        destination: DestinationCapabilities,
+    ) {
+        assert_eq!(
+            moved_to_new_folder(previous_file, content_hash, destination),
+            FileAction::Copy
+        );
     }
 
     #[test]
