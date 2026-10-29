@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -11,6 +12,7 @@ env:
 jobs:
   release-pr:
     name: Open or update the release PR
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -32,6 +34,7 @@ jobs:
 
   release:
     name: Tag and create the GitHub release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
