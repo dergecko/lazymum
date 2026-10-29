@@ -17,6 +17,7 @@ use domain::snapshot::file_metadata::{FileKind, Manifest};
 use domain::snapshot::restore::{changed_on_both, plan_restore};
 use domain::snapshot::snapshot_id::SnapshotId;
 use domain::snapshot::snapshot_info::SnapshotInfo;
+use domain::snapshot::sync_decision::{KnownSnapshot, is_waiting, sync_base};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
@@ -179,31 +180,41 @@ impl<P: Ports> BackupRun<P> {
     ) -> Option<SnapshotToSync> {
         let mut newest: Option<SnapshotToSync> = None;
         for destination in plan.destinations().list() {
-            let Some(plan_folder) = self.plan_folder_on(plan.id(), destination).await else {
+            let Some(found) = self.newest_readable_snapshot(plan.id(), destination).await else {
                 continue;
             };
-            for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
-                let folder = plan_folder.join(&snapshot.finished_name());
-                let Some(info) = self.info_of(&folder).await else {
-                    continue;
-                };
-                // A snapshot of this computer is newer than anything older another computer made.
-                if info.computer.id != computer {
-                    let is_new = last_synced.is_none_or(|synced| snapshot.id() > synced);
-                    let is_newest = newest.as_ref().is_none_or(|found| snapshot.id() > found.id);
-                    if is_new && is_newest {
-                        newest = Some(SnapshotToSync {
-                            destination: destination.clone(),
-                            id: snapshot.id(),
-                            folder,
-                            info,
-                        });
-                    }
-                }
-                break;
+            let known = KnownSnapshot {
+                id: found.id,
+                computer: Some(found.info.computer.id),
+            };
+            if is_waiting(&known, computer, last_synced)
+                && newest.as_ref().is_none_or(|newest| found.id > newest.id)
+            {
+                newest = Some(found);
             }
         }
         newest
+    }
+
+    /// The newest snapshot on the destination whose info can be read.
+    async fn newest_readable_snapshot(
+        &self,
+        plan_id: BackupPlanId,
+        destination: &Destination,
+    ) -> Option<SnapshotToSync> {
+        let plan_folder = self.plan_folder_on(plan_id, destination).await?;
+        for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
+            let folder = plan_folder.join(&snapshot.finished_name());
+            if let Some(info) = self.info_of(&folder).await {
+                return Some(SnapshotToSync {
+                    destination: destination.clone(),
+                    id: snapshot.id(),
+                    folder,
+                    info,
+                });
+            }
+        }
+        None
     }
 
     /// This computer's last backup or sync on the snapshot's place, the state both computers started from.
@@ -215,17 +226,22 @@ impl<P: Ports> BackupRun<P> {
         last_synced: Option<SnapshotId>,
     ) -> Option<AbsolutePath> {
         let plan_folder = self.plan_folder_on(plan.id(), &to_sync.destination).await?;
-        for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
-            let folder = plan_folder.join(&snapshot.finished_name());
-            let is_own = self
-                .info_of(&folder)
-                .await
-                .is_some_and(|info| info.computer.id == computer);
-            if is_own || Some(snapshot.id()) == last_synced {
-                return Some(folder);
-            }
+        let finished = self.finished_snapshots_in(&plan_folder).await;
+        let mut known = Vec::new();
+        for snapshot in &finished {
+            let info = self
+                .info_of(&plan_folder.join(&snapshot.finished_name()))
+                .await;
+            known.push(KnownSnapshot {
+                id: snapshot.id(),
+                computer: info.map(|info| info.computer.id),
+            });
         }
-        None
+        let base = sync_base(&known, computer, last_synced)?;
+        finished
+            .iter()
+            .find(|snapshot| snapshot.id() == base)
+            .map(|snapshot| plan_folder.join(&snapshot.finished_name()))
     }
 
     /// Whether the folders changed since `base`. Without one, any file in the folders counts as a change.
@@ -234,9 +250,7 @@ impl<P: Ports> BackupRun<P> {
             let Ok(local) = self.local_manifest(&source.folder).await else {
                 return true;
             };
-            let earlier = self.base_manifest(base, source).await;
-            let counts = plan_restore(&earlier, &local).change_counts;
-            if counts.files_added + counts.files_changed + counts.files_deleted > 0 {
+            if local.differs_from(&self.base_manifest(base, source).await) {
                 return true;
             }
         }
