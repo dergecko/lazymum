@@ -6,7 +6,8 @@ mod preparation;
 mod source_scan;
 mod sync;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
@@ -18,6 +19,7 @@ use domain::run::execution_record::{
     ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
 use domain::run::progress::Progress;
+use domain::snapshot::snapshot_info::SnapshotInfo;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
@@ -106,12 +108,30 @@ impl From<LookupError> for BackupRunError {
 /// Runs backup plans on top of the ports.
 pub struct BackupRun<P: Ports> {
     ports: Arc<P>,
+    found: Mutex<Found>,
+}
+
+/// Plan folders and snapshot infos found before, so looking again for a waiting sync reads less.
+#[derive(Default)]
+struct Found {
+    /// The plan's folder below each destination root, checked by its marker before it is used.
+    plan_folders: HashMap<(BackupPlanId, AbsolutePath), AbsolutePath>,
+    /// Infos of finished snapshots, which never change.
+    snapshot_infos: HashMap<AbsolutePath, SnapshotInfo>,
 }
 
 impl<P: Ports> BackupRun<P> {
     /// Creates the use case on top of the given ports.
     pub fn new(ports: Arc<P>) -> Self {
-        Self { ports }
+        Self {
+            ports,
+            found: Mutex::default(),
+        }
+    }
+
+    fn found(&self) -> MutexGuard<'_, Found> {
+        // A panic while holding the lock leaves nothing half changed, so the data stays usable.
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Writes a snapshot to every destination and returns a history record for each one that started.

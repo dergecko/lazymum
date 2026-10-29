@@ -339,7 +339,7 @@ impl<P: Ports> BackupRun<P> {
         search
     }
 
-    async fn plan_named_by_marker(&self, folder: &AbsolutePath) -> Option<BackupPlanId> {
+    pub(super) async fn plan_named_by_marker(&self, folder: &AbsolutePath) -> Option<BackupPlanId> {
         let marker = self.ports.backup_metadata().read_plan_marker(folder).await;
         marker.ok().map(|marker| marker.plan_id)
     }

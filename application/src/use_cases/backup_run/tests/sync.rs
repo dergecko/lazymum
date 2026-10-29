@@ -328,6 +328,23 @@ async fn should_back_up_on_schedule_again_once_synced() {
 }
 
 #[tokio::test]
+async fn should_only_check_the_plan_marker_when_looking_for_a_waiting_sync_again() {
+    let fixture = Fixture::new();
+    let plan = plan_with_newer_desktop_backup(&fixture).await;
+    fixture.ports.file_system.add_plan_marker(
+        &absolute_path("/mnt/nas/lazymum/Archive"),
+        daily_marker(BackupPlanId::from_uuid(Uuid::from_u128(999))),
+    );
+    fixture.backup_run.waiting_sync(plan).await.unwrap();
+    let reads_before = fixture.ports.file_system.metadata_reads();
+
+    let waiting = fixture.backup_run.waiting_sync(plan).await.unwrap();
+
+    assert!(waiting.is_some());
+    assert_eq!(fixture.ports.file_system.metadata_reads() - reads_before, 1);
+}
+
+#[tokio::test]
 async fn should_tell_which_computer_made_the_backup_that_waits() {
     let fixture = Fixture::new();
     let plan = plan_with_newer_desktop_backup(&fixture).await;

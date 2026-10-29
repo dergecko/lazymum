@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::future::{Future, ready};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::absolute_path::AbsolutePath;
@@ -29,6 +30,8 @@ const COPY_CHUNK_SIZE_IN_BYTES: usize = 4096;
 #[derive(Debug)]
 pub struct InMemoryFileSystem {
     state: Mutex<State>,
+    /// How often a marker, snapshot info or manifest was read.
+    metadata_reads: AtomicUsize,
     before_copy: Mutex<Option<BeforeCopyHook>>,
 }
 
@@ -81,6 +84,7 @@ impl Default for InMemoryFileSystem {
                 unplugged_drives: BTreeMap::new(),
             }),
             before_copy: Mutex::new(None),
+            metadata_reads: AtomicUsize::new(0),
         }
     }
 }
@@ -202,6 +206,11 @@ impl InMemoryFileSystem {
         if let Some(entries) = state.unplugged_drives.remove(mount_path.as_path()) {
             state.entries.extend(entries);
         }
+    }
+
+    /// How often a marker, snapshot info or manifest was read so far.
+    pub fn metadata_reads(&self) -> usize {
+        self.metadata_reads.load(Ordering::Relaxed)
     }
 
     /// Runs `hook` with the source path before every copy.

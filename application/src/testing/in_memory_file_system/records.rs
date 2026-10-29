@@ -2,6 +2,7 @@
 
 use std::future::{Future, ready};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use domain::absolute_path::AbsolutePath;
 use domain::snapshot::file_metadata::{Manifest, manifest_file};
@@ -85,6 +86,7 @@ impl InMemoryFileSystem {
         path: &AbsolutePath,
         pick: fn(Record) -> Option<T>,
     ) -> Result<T, BackupMetadataError> {
+        self.metadata_reads.fetch_add(1, Ordering::Relaxed);
         let record = self.on_plugged_in_drives(&[path], |state| Ok(state.read_record(path)))??;
         pick(record).ok_or(BackupMetadataError::NotLazymumFile)
     }

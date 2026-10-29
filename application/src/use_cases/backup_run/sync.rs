@@ -410,12 +410,33 @@ impl<P: Ports> BackupRun<P> {
         destination: &Destination,
     ) -> Option<AbsolutePath> {
         let root = self.reachable_root(destination).await?;
-        self.find_plan_folder(&root, plan_id).await.own_folder
+        let key = (plan_id, root);
+        let known = self.found().plan_folders.get(&key).cloned();
+        if let Some(known) = known
+            && self.plan_named_by_marker(&known).await == Some(plan_id)
+        {
+            return Some(known);
+        }
+        let folder = self.find_plan_folder(&key.1, plan_id).await.own_folder?;
+        self.found().plan_folders.insert(key, folder.clone());
+        Some(folder)
     }
 
+    /// The info of a finished snapshot.
     async fn info_of(&self, snapshot_folder: &AbsolutePath) -> Option<SnapshotInfo> {
-        let info = self.ports.backup_metadata();
-        info.read_snapshot_info(snapshot_folder).await.ok()
+        let known = self.found().snapshot_infos.get(snapshot_folder).cloned();
+        if known.is_some() {
+            return known;
+        }
+        let backup_metadata = self.ports.backup_metadata();
+        let info = backup_metadata
+            .read_snapshot_info(snapshot_folder)
+            .await
+            .ok()?;
+        self.found()
+            .snapshot_infos
+            .insert(snapshot_folder.clone(), info.clone());
+        Some(info)
     }
 }
 
