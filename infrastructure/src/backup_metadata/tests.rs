@@ -9,6 +9,9 @@ use domain::absolute_path::AbsolutePath;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::sources::SourceName;
 use domain::name::Name;
+use domain::relative_path::RelativePath;
+use domain::snapshot::content_hash::ContentHash;
+use domain::snapshot::file_metadata::{FileKind, FileMetadata, Manifest, manifest_file};
 use domain::snapshot::plan_folder::marker_file;
 use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_info::snapshot_info_file;
@@ -167,5 +170,68 @@ async fn should_refuse_a_drive_marker_it_cannot_read(
     assert_eq!(
         JsonBackupMetadata.read_drive_marker(&fixture.root()).await,
         Err(expected)
+    );
+}
+
+const MANIFEST_HEADER: &str = "{\"format\":\"lazymum-manifest\",\"version\":1}";
+const BEACH_LINE: &str = "{\"path\":\"photos/beach.jpg\",\"kind\":\"file\",\"size\":9,\"modified\":\"2026-03-28T10:00:00Z\"}";
+
+#[tokio::test]
+async fn should_write_one_json_line_per_file() {
+    let fixture = LocalFixture::new();
+    let link = FileMetadata {
+        relative_path: RelativePath::new("photos/latest").unwrap(),
+        kind: FileKind::SymbolicLink {
+            target_path: "beach.jpg".to_string(),
+        },
+        size_in_bytes: 9,
+        last_modified_at: "2026-03-28T10:00:00Z".parse().unwrap(),
+    };
+    let mut entries = Manifest::default();
+    entries.extend([(link, Some(ContentHash::from_bytes([171; 32])))]);
+
+    JsonBackupMetadata
+        .start_manifest(&fixture.root(), &entries)
+        .await
+        .unwrap();
+    JsonBackupMetadata
+        .finish_manifest(&fixture.root())
+        .await
+        .unwrap();
+
+    let written = std::fs::read_to_string(fixture.root().join(&manifest_file()).as_path()).unwrap();
+    assert_eq!(
+        written,
+        format!(
+            "{MANIFEST_HEADER}\n{{\"path\":\"photos/latest\",\"kind\":\"link\",\"target\":\"beach.jpg\",\
+             \"size\":9,\"modified\":\"2026-03-28T10:00:00Z\",\"hash\":\"{}\"}}\n{{\"complete\":true}}\n",
+            "ab".repeat(32)
+        )
+    );
+}
+
+#[test_case(&[BEACH_LINE, "{\"path\":\"photos/do"], Ok(false) ; "a cut-off last line")]
+#[test_case(&[BEACH_LINE, "{\"complete\":true}"], Ok(true) ; "a finished manifest")]
+#[test_case(&["{\"complete\":true}", BEACH_LINE], Ok(false) ; "files after the closing line")]
+#[test_case(&["{\"path\":\"photos/do", BEACH_LINE], Err(BackupMetadataError::NotLazymumFile) ; "a damaged line before the last")]
+#[test_case(&["{\"path\":\"../outside\",\"kind\":\"file\",\"size\":1,\"modified\":\"2026-03-28T10:00:00Z\"}", BEACH_LINE], Err(BackupMetadataError::NotLazymumFile) ; "a path outside the snapshot")]
+#[tokio::test]
+async fn should_read_what_a_manifest_holds(
+    lines: &[&str],
+    expected: Result<bool, BackupMetadataError>,
+) {
+    let fixture = LocalFixture::new();
+    let contents = format!("{MANIFEST_HEADER}\n{}", lines.join("\n"));
+    write(
+        fixture.root().join(&manifest_file()).as_path(),
+        contents.as_bytes(),
+    );
+
+    let recorded = JsonBackupMetadata.read_manifest(&fixture.root()).await;
+
+    assert_eq!(
+        recorded.map(|recorded| recorded.is_complete),
+        expected,
+        "{contents}"
     );
 }

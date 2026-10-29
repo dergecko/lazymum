@@ -1,16 +1,19 @@
-//! Markers and snapshot infos stored as small JSON files.
+//! Markers and snapshot infos stored as small JSON files, manifests as JSON Lines.
+
+mod manifest;
 
 use std::future::Future;
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 
-use application::ports::backup_metadata::{BackupMetadata, BackupMetadataError};
+use application::ports::backup_metadata::{BackupMetadata, BackupMetadataError, RecordedManifest};
 use application::ports::file_system::FileSystemError;
 use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::sources::SourceName;
 use domain::name::Name;
+use domain::snapshot::file_metadata::{Manifest, manifest_file};
 use domain::snapshot::plan_folder::marker_file;
 use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
@@ -36,6 +39,11 @@ type Object = Map<String, Value>;
 fn read_object(path: &Path, format: &str) -> Result<Object, BackupMetadataError> {
     let bytes = std::fs::read(path).map_err(|error| error.at(path))?;
     let text = std::str::from_utf8(&bytes).map_err(|_| BackupMetadataError::NotLazymumFile)?;
+    parse_object(text, format)
+}
+
+/// The JSON object in `text` if it has the `format` and the current version.
+fn parse_object(text: &str, format: &str) -> Result<Object, BackupMetadataError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let Ok(Value::Object(object)) = serde_json::from_str(text) else {
         return Err(BackupMetadataError::NotLazymumFile);
@@ -50,17 +58,27 @@ fn read_object(path: &Path, format: &str) -> Result<Object, BackupMetadataError>
     }
 }
 
-/// Writes `fields` with the format and version, under a temporary name first so it is never half written.
+/// The format and version every file starts with.
+fn header(format: &str) -> Value {
+    json!({ "format": format, "version": CURRENT_VERSION })
+}
+
+/// Writes `fields` with the format and version.
 fn write_object(path: &Path, format: &str, fields: Value) -> Result<(), FileSystemError> {
-    let mut object = json!({ "format": format, "version": CURRENT_VERSION });
+    let mut object = header(format);
     if let (Value::Object(object), Value::Object(fields)) = (&mut object, fields) {
         object.extend(fields);
     }
     let mut text = serde_json::to_string_pretty(&object).unwrap_or_default();
     text.push('\n');
+    write_atomically(path, text.as_bytes())
+}
+
+/// Writes under a temporary name first, so the file is never half written.
+fn write_atomically(path: &Path, contents: &[u8]) -> Result<(), FileSystemError> {
     create_parent(path)?;
     let incomplete = incomplete_path(path);
-    std::fs::write(&incomplete, text).map_err(|error| error.at(&incomplete))?;
+    std::fs::write(&incomplete, contents).map_err(|error| error.at(&incomplete))?;
     std::fs::rename(&incomplete, path).map_err(|error| error.at(path))
 }
 
@@ -189,6 +207,49 @@ impl BackupMetadata for JsonBackupMetadata {
             fields,
         )
     }
+
+    fn read_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+    ) -> impl Future<Output = Result<RecordedManifest, BackupMetadataError>> + Send {
+        let path = manifest_path(snapshot_folder);
+        blocking(move || manifest::read(&path))
+    }
+
+    fn start_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+        entries: &Manifest,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        let path = manifest_path(snapshot_folder);
+        let entries = entries.clone();
+        blocking(move || manifest::start(&path, &entries))
+    }
+
+    fn append_to_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+        entries: &Manifest,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        let path = manifest_path(snapshot_folder);
+        let entries = entries.clone();
+        blocking(move || manifest::append_entries(&path, &entries))
+    }
+
+    fn finish_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        let path = manifest_path(snapshot_folder);
+        blocking(move || manifest::finish(&path))
+    }
+}
+
+fn manifest_path(snapshot_folder: &AbsolutePath) -> PathBuf {
+    snapshot_folder
+        .join(&manifest_file())
+        .as_path()
+        .to_path_buf()
 }
 
 #[cfg(test)]

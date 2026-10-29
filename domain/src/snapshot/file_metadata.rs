@@ -6,6 +6,10 @@ use jiff::{SignedDuration, Timestamp};
 
 use crate::relative_path::RelativePath;
 use crate::snapshot::content_hash::ContentHash;
+use crate::snapshot::snapshot_info::SNAPSHOT_INFO_FILE_NAME;
+
+/// Name of the manifest file at the top of every snapshot.
+pub const MANIFEST_FILE_NAME: &str = ".lazymum-manifest";
 
 /// Modification times closer than this count as equal, because FAT stores them in 2 second steps.
 const LAST_MODIFIED_TOLERANCE: SignedDuration = SignedDuration::from_secs(2);
@@ -85,6 +89,12 @@ impl Manifest {
         self.files.get(relative_path)
     }
 
+    /// Each file with its content hash, if known, sorted by path.
+    pub fn entries(&self) -> impl Iterator<Item = (&FileMetadata, Option<ContentHash>)> {
+        self.files()
+            .map(|file| (file, self.content_hash(&file.relative_path)))
+    }
+
     /// The content hash of the file at `relative_path`, if it is known.
     pub fn content_hash(&self, relative_path: &RelativePath) -> Option<ContentHash> {
         self.content_hashes.get(relative_path).copied()
@@ -115,6 +125,31 @@ impl Manifest {
     pub fn relative_paths(&self) -> impl Iterator<Item = &RelativePath> {
         self.files.keys()
     }
+}
+
+impl Extend<(FileMetadata, Option<ContentHash>)> for Manifest {
+    /// Adds entries. A later entry for the same path replaces the file and its hash.
+    fn extend<T: IntoIterator<Item = (FileMetadata, Option<ContentHash>)>>(&mut self, entries: T) {
+        for (file, content_hash) in entries {
+            match content_hash {
+                Some(content_hash) => self
+                    .content_hashes
+                    .insert(file.relative_path.clone(), content_hash),
+                None => self.content_hashes.remove(&file.relative_path),
+            };
+            self.files.insert(file.relative_path.clone(), file);
+        }
+    }
+}
+
+/// Where the manifest is inside a snapshot folder.
+pub fn manifest_file() -> RelativePath {
+    RelativePath::new(MANIFEST_FILE_NAME).expect("the manifest file name is one component")
+}
+
+/// Whether `relative_path` inside a snapshot is a file lazymum keeps there rather than a backed up file.
+pub fn is_lazymum_file(relative_path: &RelativePath) -> bool {
+    [MANIFEST_FILE_NAME, SNAPSHOT_INFO_FILE_NAME].contains(&relative_path.as_str())
 }
 
 #[cfg(test)]
@@ -170,6 +205,26 @@ mod tests {
             Some(hash(1))
         );
         assert_eq!(manifest.content_hash(&relative_path("other.txt")), None);
+    }
+
+    #[test]
+    fn should_let_a_later_entry_replace_the_file_and_its_hash() {
+        let mut manifest = Manifest::new([notes(100, "2026-03-28T10:00:00Z")])
+            .with_content_hashes([(relative_path("notes.txt"), hash(1))]);
+
+        manifest.extend([(notes(200, "2026-03-28T11:00:00Z"), None)]);
+
+        assert_eq!(
+            manifest.entries().collect::<Vec<_>>(),
+            [(&notes(200, "2026-03-28T11:00:00Z"), None)]
+        );
+    }
+
+    #[test_case(".lazymum-manifest", true ; "the manifest")]
+    #[test_case(".lazymum-snapshot", true ; "the snapshot info")]
+    #[test_case("photos/.lazymum-manifest", false ; "a backed up file of that name")]
+    fn should_tell_files_lazymum_keeps_in_a_snapshot(path: &str, expected: bool) {
+        assert_eq!(is_lazymum_file(&relative_path(path)), expected);
     }
 
     #[test]

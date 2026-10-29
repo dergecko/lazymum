@@ -1,9 +1,10 @@
-//! Markers and snapshot infos kept as values inside the in-memory files.
+//! Markers, snapshot infos and manifests kept as values inside the in-memory files.
 
 use std::future::{Future, ready};
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
+use domain::snapshot::file_metadata::{Manifest, manifest_file};
 use domain::snapshot::plan_folder::marker_file;
 use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_info::{SnapshotInfo, snapshot_info_file};
@@ -11,7 +12,7 @@ use domain::usb::marker_file::{Marker, marker_file_on};
 use jiff::Timestamp;
 
 use super::{Entry, InMemoryFileSystem, State, StoredFile, error};
-use crate::ports::backup_metadata::{BackupMetadata, BackupMetadataError};
+use crate::ports::backup_metadata::{BackupMetadata, BackupMetadataError, RecordedManifest};
 use crate::ports::file_system::{FileSystemError, FileSystemErrorKind};
 
 /// What lazymum wrote into a file.
@@ -20,10 +21,15 @@ pub(super) enum Record {
     DriveMarker(Marker),
     PlanMarker(PlanMarker),
     SnapshotInfo(SnapshotInfo),
+    Manifest(RecordedManifest),
 }
 
 fn snapshot_info_path(snapshot_folder: &AbsolutePath) -> AbsolutePath {
     snapshot_folder.join(&snapshot_info_file())
+}
+
+fn manifest_path(snapshot_folder: &AbsolutePath) -> AbsolutePath {
+    snapshot_folder.join(&manifest_file())
 }
 
 impl InMemoryFileSystem {
@@ -53,6 +59,21 @@ impl InMemoryFileSystem {
     /// The marker of a plan folder, if it has one.
     pub fn plan_marker(&self, plan_folder: &AbsolutePath) -> Option<PlanMarker> {
         self.read(&marker_file(plan_folder), plan_marker).ok()
+    }
+
+    /// Changes the manifest in `snapshot_folder`, starting from an empty unfinished one if there is none.
+    fn change_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+        change: impl FnOnce(&mut RecordedManifest),
+    ) -> Result<(), FileSystemError> {
+        let path = manifest_path(snapshot_folder);
+        let mut recorded = self.read(&path, manifest).unwrap_or(RecordedManifest {
+            manifest: Manifest::default(),
+            is_complete: false,
+        });
+        change(&mut recorded);
+        self.write(&path, Record::Manifest(recorded))
     }
 
     fn write(&self, path: &AbsolutePath, record: Record) -> Result<(), FileSystemError> {
@@ -86,6 +107,13 @@ fn plan_marker(record: Record) -> Option<PlanMarker> {
 fn snapshot_info(record: Record) -> Option<SnapshotInfo> {
     match record {
         Record::SnapshotInfo(info) => Some(info),
+        _ => None,
+    }
+}
+
+fn manifest(record: Record) -> Option<RecordedManifest> {
+    match record {
+        Record::Manifest(manifest) => Some(manifest),
         _ => None,
     }
 }
@@ -171,6 +199,45 @@ impl BackupMetadata for InMemoryFileSystem {
             &snapshot_info_path(snapshot_folder),
             Record::SnapshotInfo(info.clone()),
         ))
+    }
+
+    fn read_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+    ) -> impl Future<Output = Result<RecordedManifest, BackupMetadataError>> + Send {
+        ready(self.read(&manifest_path(snapshot_folder), manifest))
+    }
+
+    fn start_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+        entries: &Manifest,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        let recorded = RecordedManifest {
+            manifest: entries.clone(),
+            is_complete: false,
+        };
+        ready(self.write(&manifest_path(snapshot_folder), Record::Manifest(recorded)))
+    }
+
+    fn append_to_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+        entries: &Manifest,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        let entries = entries.entries().map(|(file, hash)| (file.clone(), hash));
+        ready(self.change_manifest(snapshot_folder, |recorded| {
+            recorded.manifest.extend(entries);
+        }))
+    }
+
+    fn finish_manifest(
+        &self,
+        snapshot_folder: &AbsolutePath,
+    ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
+        ready(self.change_manifest(snapshot_folder, |recorded| {
+            recorded.is_complete = true;
+        }))
     }
 }
 

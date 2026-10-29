@@ -9,13 +9,13 @@ use domain::relative_path::RelativePath;
 use domain::run::execution_record::FailureReason;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use domain::snapshot::file_metadata::Manifest;
+use domain::snapshot::file_metadata::is_lazymum_file;
 use domain::snapshot::plan_folder::{backups_folder, plan_folder_name};
 use domain::snapshot::plan_marker::PlanMarker;
 use domain::snapshot::snapshot_folder::{
     SnapshotFolder, SnapshotFolders, classify_snapshot_folders, finished_snapshot_folders,
     folders_to_prune,
 };
-use domain::snapshot::snapshot_info::is_snapshot_info_file;
 
 use super::{BackupRun, NewestSnapshot, Target};
 use crate::ports::Ports;
@@ -98,7 +98,7 @@ impl<P: Ports> BackupRun<P> {
                     walked
                         .files
                         .into_iter()
-                        .filter(|file| !is_snapshot_info_file(&file.relative_path)),
+                        .filter(|file| !is_lazymum_file(&file.relative_path)),
                 )
             })
             .unwrap_or_default()

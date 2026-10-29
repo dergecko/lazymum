@@ -1,6 +1,6 @@
 //! Continuing unfinished snapshots.
 
-use domain::snapshot::snapshot_info::is_snapshot_info_file;
+use domain::snapshot::file_metadata::is_lazymum_file;
 
 use super::*;
 use crate::testing::places::folder_destination;
@@ -129,7 +129,7 @@ async fn should_remove_entries_that_changed_or_vanished_on_the_source_while_stop
         .files
         .iter()
         .map(|file| file.relative_path.clone())
-        .filter(|path| !is_snapshot_info_file(path))
+        .filter(|path| !is_lazymum_file(path))
         .collect();
     assert_eq!(paths, vec![stored_as("/home/anna/changed.txt")]);
     assert_eq!(
