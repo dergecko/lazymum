@@ -10,6 +10,7 @@ pub mod snapshot_folder;
 pub mod snapshot_id;
 pub mod snapshot_info;
 pub mod space_requirement;
+pub mod sync_decision;
 
 use crate::relative_path::RelativePath;
 

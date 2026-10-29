@@ -49,6 +49,14 @@ pub fn plan_restore(snapshot: &Manifest, local: &Manifest) -> RestorePlan {
     plan
 }
 
+impl Manifest {
+    /// Whether any file was added, changed or deleted since `earlier`.
+    pub fn differs_from(&self, earlier: &Manifest) -> bool {
+        let counts = plan_restore(earlier, self).change_counts;
+        counts.files_added + counts.files_changed + counts.files_deleted > 0
+    }
+}
+
 /// Paths changed both here and on the other computer since `base`, to different results. Sorted.
 ///
 /// A file added, changed or deleted on one side only is no conflict, and neither is the same change on both.
@@ -259,6 +267,18 @@ mod tests {
             Vec::new()
         };
         assert_eq!(conflicts, expected);
+    }
+
+    #[test_case(notes(1, TEN_O_CLOCK), notes(1, TEN_O_CLOCK), false ; "the same file")]
+    #[test_case(notes(1, TEN_O_CLOCK), notes(2, ELEVEN_O_CLOCK), true ; "a changed file")]
+    #[test_case(None, notes(1, TEN_O_CLOCK), true ; "an added file")]
+    #[test_case(notes(1, TEN_O_CLOCK), None, true ; "a deleted file")]
+    fn should_tell_whether_a_folder_differs_from_an_earlier_state(
+        earlier: Option<FileMetadata>,
+        now: Option<FileMetadata>,
+        expected: bool,
+    ) {
+        assert_eq!(manifest(now).differs_from(&manifest(earlier)), expected);
     }
 
     #[test]
