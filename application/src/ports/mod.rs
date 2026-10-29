@@ -18,6 +18,7 @@ use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
 
 use crate::ports::autostart::Autostart;
+use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::FileSystem;
 use crate::ports::history_repository::HistoryRepository;
@@ -39,6 +40,8 @@ pub trait Ports: Send + Sync + 'static {
     type Preferences: PreferencesRepository;
     /// Reading sources and writing snapshots.
     type FileSystem: FileSystem;
+    /// Markers and snapshot infos on drives and next to backups.
+    type BackupMetadata: BackupMetadata;
     /// The current time.
     type Clock: Clock;
     /// New ids.
@@ -62,6 +65,8 @@ pub trait Ports: Send + Sync + 'static {
     fn preferences(&self) -> &Self::Preferences;
     /// Reading sources and writing snapshots.
     fn file_system(&self) -> &Self::FileSystem;
+    /// Markers and snapshot infos on drives and next to backups.
+    fn backup_metadata(&self) -> &Self::BackupMetadata;
     /// The current time.
     fn clock(&self) -> &Self::Clock;
     /// New ids.

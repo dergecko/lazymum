@@ -26,7 +26,7 @@ pub struct InMemoryPorts {
     pub history: InMemoryRepository<ExecutionRecord>,
     /// Stored preferences.
     pub preferences: InMemoryPreferences,
-    /// Files and folders.
+    /// Files and folders, with the markers and snapshot infos in them.
     pub file_system: InMemoryFileSystem,
     /// The time, moved by the test.
     pub clock: FixedClock,
@@ -67,6 +67,7 @@ impl Ports for InMemoryPorts {
     type History = InMemoryRepository<ExecutionRecord>;
     type Preferences = InMemoryPreferences;
     type FileSystem = InMemoryFileSystem;
+    type BackupMetadata = InMemoryFileSystem;
     type Clock = FixedClock;
     type IdGenerator = SequentialIdGenerator;
     type MountedVolumes = InMemoryMountedVolumes;
@@ -91,6 +92,10 @@ impl Ports for InMemoryPorts {
     }
 
     fn file_system(&self) -> &Self::FileSystem {
+        &self.file_system
+    }
+
+    fn backup_metadata(&self) -> &Self::BackupMetadata {
         &self.file_system
     }
 

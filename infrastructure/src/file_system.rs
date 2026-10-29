@@ -1,8 +1,8 @@
 //! The computer's own file system, including mounted drives and network shares.
 
 mod capabilities;
-mod copy;
-mod errors;
+pub(crate) mod copy;
+pub(crate) mod errors;
 mod walk;
 
 use std::future::Future;
@@ -23,20 +23,21 @@ use errors::IoErrorAt;
 pub struct LocalFileSystem;
 
 /// Runs blocking file system work without stalling the async runtime.
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, FileSystemError> + Send + 'static,
-) -> Result<T, FileSystemError> {
+pub(crate) async fn blocking<T: Send + 'static, E: From<FileSystemError> + Send + 'static>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
     tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|error| {
             Err(FileSystemError {
                 path: PathBuf::new(),
                 kind: FileSystemErrorKind::Other(error.to_string()),
-            })
+            }
+            .into())
         })
 }
 
-fn create_parent(path: &Path) -> Result<(), FileSystemError> {
+pub(crate) fn create_parent(path: &Path) -> Result<(), FileSystemError> {
     match path.parent() {
         Some(parent) => std::fs::create_dir_all(parent).map_err(|error| error.at(parent)),
         None => Ok(()),

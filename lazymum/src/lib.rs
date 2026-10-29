@@ -5,6 +5,7 @@ pub mod ui_connection;
 
 use application::ports::Ports;
 use infrastructure::autostart::SystemAutostart;
+use infrastructure::backup_metadata::JsonBackupMetadata;
 use infrastructure::file_system::LocalFileSystem;
 use infrastructure::mounted_volumes::SystemMountedVolumes;
 use infrastructure::sqlite::SqliteDatabase;
@@ -15,6 +16,7 @@ use infrastructure::system::{SystemClock, SystemHostName, UuidGenerator};
 pub struct LocalPorts {
     database: SqliteDatabase,
     file_system: LocalFileSystem,
+    backup_metadata: JsonBackupMetadata,
     clock: SystemClock,
     id_generator: UuidGenerator,
     mounted_volumes: SystemMountedVolumes,
@@ -28,6 +30,7 @@ impl LocalPorts {
         Self {
             database,
             file_system: LocalFileSystem,
+            backup_metadata: JsonBackupMetadata,
             clock: SystemClock,
             id_generator: UuidGenerator,
             mounted_volumes: SystemMountedVolumes,
@@ -43,6 +46,7 @@ impl Ports for LocalPorts {
     type History = SqliteDatabase;
     type Preferences = SqliteDatabase;
     type FileSystem = LocalFileSystem;
+    type BackupMetadata = JsonBackupMetadata;
     type Clock = SystemClock;
     type IdGenerator = UuidGenerator;
     type MountedVolumes = SystemMountedVolumes;
@@ -68,6 +72,10 @@ impl Ports for LocalPorts {
 
     fn file_system(&self) -> &LocalFileSystem {
         &self.file_system
+    }
+
+    fn backup_metadata(&self) -> &JsonBackupMetadata {
+        &self.backup_metadata
     }
 
     fn clock(&self) -> &SystemClock {

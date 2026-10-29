@@ -6,7 +6,7 @@ use std::path::Path;
 use application::ports::file_system::{FileSystemError, FileSystemErrorKind};
 
 /// Attaches the path an operating system error happened on.
-pub(super) trait IoErrorAt {
+pub(crate) trait IoErrorAt {
     fn at(self, path: &Path) -> FileSystemError;
 }
 

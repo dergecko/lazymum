@@ -39,7 +39,8 @@ pub(super) fn copy_file(
     std::fs::rename(&incomplete, destination).map_err(|error| error.at(destination))
 }
 
-fn incomplete_path(destination: &Path) -> PathBuf {
+/// Where a file is written until it is complete.
+pub(crate) fn incomplete_path(destination: &Path) -> PathBuf {
     let mut name = destination.file_name().unwrap_or_default().to_os_string();
     name.push(INCOMPLETE_SUFFIX);
     destination.with_file_name(name)
