@@ -118,6 +118,8 @@ struct Found {
     plan_folders: HashMap<(BackupPlanId, AbsolutePath), AbsolutePath>,
     /// Infos of finished snapshots, which never change.
     snapshot_infos: HashMap<AbsolutePath, SnapshotInfo>,
+    /// Whether the first snapshot holds other files than the second.
+    differing_contents: HashMap<(AbsolutePath, AbsolutePath), bool>,
 }
 
 impl<P: Ports> BackupRun<P> {

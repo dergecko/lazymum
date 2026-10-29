@@ -503,6 +503,11 @@ async fn should_sync_two_computers_through_one_place() {
         "from the desktop"
     );
     assert!(laptop.plans().await[0].waiting_sync.is_none());
+    desktop.run(plan_id).await;
+    assert!(
+        laptop.plans().await[0].waiting_sync.is_none(),
+        "a desktop backup without changes leaves nothing to sync"
+    );
 
     laptop.write_file("Documents/notes.txt", b"changed on the laptop", 200);
     std::fs::remove_file(laptop.path("Documents/old.txt")).unwrap();

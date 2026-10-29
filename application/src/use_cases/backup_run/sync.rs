@@ -64,6 +64,8 @@ struct SnapshotToSync {
     id: SnapshotId,
     folder: AbsolutePath,
     info: SnapshotInfo,
+    /// This computer's last backup or sync on that place, the state both computers started from.
+    base: Option<AbsolutePath>,
 }
 
 impl<P: Ports> BackupRun<P> {
@@ -86,11 +88,8 @@ impl<P: Ports> BackupRun<P> {
 
         let mut records = Vec::new();
         // Found before backing up, because the backup becomes this computer's newest snapshot.
-        let base = match self
-            .local_base(&plan, &to_sync, computer.id, last_synced)
-            .await
-        {
-            Some(base) => self.recorded_manifest_of(&base).await,
+        let base = match &to_sync.base {
+            Some(base) => self.recorded_manifest_of(base).await,
             // Without a base nothing was there.
             None => Manifest::default(),
         };
@@ -191,15 +190,28 @@ impl<P: Ports> BackupRun<P> {
     ) -> Option<SnapshotToSync> {
         let mut newest: Option<SnapshotToSync> = None;
         for destination in plan.destinations().list() {
-            let Some(found) = self.newest_readable_snapshot(plan.id(), destination).await else {
+            let Some(plan_folder) = self.plan_folder_on(plan.id(), destination).await else {
+                continue;
+            };
+            let Some(mut found) = self
+                .newest_readable_snapshot(&plan_folder, destination)
+                .await
+            else {
                 continue;
             };
             let known = KnownSnapshot {
                 id: found.id,
                 computer: Some(found.info.computer.id),
             };
-            if is_waiting(&known, computer, last_synced)
-                && newest.as_ref().is_none_or(|newest| found.id > newest.id)
+            if !is_waiting(&known, computer, last_synced)
+                || newest.as_ref().is_some_and(|newest| found.id <= newest.id)
+            {
+                continue;
+            }
+            found.base = self.local_base(&plan_folder, computer, last_synced).await;
+            if self
+                .holds_other_files(&found.folder, found.base.as_ref())
+                .await
             {
                 newest = Some(found);
             }
@@ -207,14 +219,33 @@ impl<P: Ports> BackupRun<P> {
         newest
     }
 
+    /// Whether a snapshot holds other files than `base`. Without a base it does.
+    async fn holds_other_files(
+        &self,
+        snapshot: &AbsolutePath,
+        base: Option<&AbsolutePath>,
+    ) -> bool {
+        let Some(base) = base else {
+            return true;
+        };
+        // Finished snapshots never change, so two of them are compared once.
+        let pair = (snapshot.clone(), base.clone());
+        if let Some(differs) = self.found().differing_contents.get(&pair) {
+            return *differs;
+        }
+        let snapshot_files = self.recorded_manifest_of(snapshot).await;
+        let differs = snapshot_files.differs_from(&self.recorded_manifest_of(base).await);
+        self.found().differing_contents.insert(pair, differs);
+        differs
+    }
+
     /// The newest snapshot on the destination whose info can be read.
     async fn newest_readable_snapshot(
         &self,
-        plan_id: BackupPlanId,
+        plan_folder: &AbsolutePath,
         destination: &Destination,
     ) -> Option<SnapshotToSync> {
-        let plan_folder = self.plan_folder_on(plan_id, destination).await?;
-        for snapshot in self.finished_snapshots_in(&plan_folder).await.iter().rev() {
+        for snapshot in self.finished_snapshots_in(plan_folder).await.iter().rev() {
             let folder = plan_folder.join(&snapshot.finished_name());
             if let Some(info) = self.info_of(&folder).await {
                 return Some(SnapshotToSync {
@@ -222,6 +253,7 @@ impl<P: Ports> BackupRun<P> {
                     id: snapshot.id(),
                     folder,
                     info,
+                    base: None,
                 });
             }
         }
@@ -231,13 +263,11 @@ impl<P: Ports> BackupRun<P> {
     /// This computer's last backup or sync on the snapshot's place, the state both computers started from.
     async fn local_base(
         &self,
-        plan: &BackupPlan,
-        to_sync: &SnapshotToSync,
+        plan_folder: &AbsolutePath,
         computer: ComputerId,
         last_synced: Option<SnapshotId>,
     ) -> Option<AbsolutePath> {
-        let plan_folder = self.plan_folder_on(plan.id(), &to_sync.destination).await?;
-        let finished = self.finished_snapshots_in(&plan_folder).await;
+        let finished = self.finished_snapshots_in(plan_folder).await;
         let mut known = Vec::new();
         for snapshot in &finished {
             let info = self

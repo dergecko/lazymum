@@ -329,6 +329,21 @@ async fn should_back_up_on_schedule_again_once_synced() {
 }
 
 #[tokio::test]
+async fn should_not_offer_a_sync_of_the_files_this_computer_already_has() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/notes.txt", b"notes", 10);
+    let plan = fixture.store_plan(&["/home/anna"], &["/mnt/nas"], 10).await;
+    let notes: &[(&str, &[u8], i64)] = &[("/home/anna/notes.txt", b"notes", 10)];
+    fixture.add_snapshot_by(this_computer(), plan, OWN_SNAPSHOT, notes);
+    fixture.add_snapshot_by(desktop(), plan, DESKTOP_SNAPSHOT, notes);
+
+    let waiting = fixture.backup_run.waiting_sync(plan).await.unwrap();
+
+    assert_eq!(waiting, None);
+    assert_eq!(fixture.sync(plan).await, SyncOutcome::UpToDate);
+}
+
+#[tokio::test]
 async fn should_only_check_the_plan_marker_when_looking_for_a_waiting_sync_again() {
     let fixture = Fixture::new();
     let plan = plan_with_newer_desktop_backup(&fixture).await;
