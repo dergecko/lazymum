@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2](https://github.com/dergecko/lazymum/compare/v0.1.1...v0.1.2) - 2026-10-29
+
+### Added
+
+- *(application)* offer a sync only when the files differ
+- *(application)* write no snapshot when nothing changed
+- store markers and snapshot infos as JSON
+
+### Other
+
+- read and write markers through the backup metadata port
+
 ## [0.1.1](https://github.com/dergecko/lazymum/compare/v0.1.0...v0.1.1) - 2026-10-28
 
 ### Added

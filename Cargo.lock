@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "api"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "serde",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "application"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "api",
  "domain",
@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "test-case",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "infrastructure"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "application",
  "auto-launch",
@@ -2335,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "lazymum"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "api",
  "application",
@@ -4540,7 +4540,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "api",
  "eframe",
