@@ -4,6 +4,7 @@
 //! If the compiler should enforce that boundary, these ports can move into their own `ports` crate.
 
 pub mod autostart;
+pub mod backup_metadata;
 pub mod clock;
 pub mod file_system;
 pub mod history_repository;

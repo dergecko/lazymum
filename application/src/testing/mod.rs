@@ -1,5 +1,6 @@
 //! In-memory fakes of the ports for tests.
 
+pub mod backup_metadata_contract;
 pub mod computer_id_repository_contract;
 pub mod file_system_contract;
 pub mod fixed_clock;

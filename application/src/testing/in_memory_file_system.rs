@@ -1,5 +1,7 @@
 //! A file system kept in memory, with hard links, free space and locked files.
 
+mod records;
+
 use std::collections::{BTreeMap, HashSet};
 use std::future::{Future, ready};
 use std::path::{Path, PathBuf};
@@ -62,6 +64,8 @@ enum Entry {
 struct StoredFile {
     contents: Vec<u8>,
     last_modified_at: Timestamp,
+    /// What lazymum wrote into the file, kept as a value instead of text.
+    record: Option<records::Record>,
 }
 
 impl Default for InMemoryFileSystem {
@@ -104,6 +108,7 @@ impl InMemoryFileSystem {
         let file = StoredFile {
             contents: contents.to_vec(),
             last_modified_at,
+            record: None,
         };
         state
             .entries
@@ -329,6 +334,7 @@ impl State {
         let copy = Arc::new(StoredFile {
             contents: source_file.contents.clone(),
             last_modified_at: source_file.last_modified_at,
+            record: source_file.record.clone(),
         });
         self.remove_entry(destination.as_path());
         self.free_space_in_bytes -= size_in_bytes;
@@ -458,6 +464,7 @@ impl State {
         let file = StoredFile {
             contents: contents.as_bytes().to_vec(),
             last_modified_at: Timestamp::UNIX_EPOCH,
+            record: None,
         };
         self.entries
             .insert(path.as_path().to_path_buf(), Entry::File(Arc::new(file)));
