@@ -52,14 +52,7 @@ pub fn plan_resumption(change_plan: &ChangePlan, partial_snapshot: &Manifest) ->
 }
 
 fn is_already_done(planned: &PlannedFile, existing_entry: &FileMetadata) -> bool {
-    match planned.action {
-        FileAction::Copy | FileAction::HardLinkFromPreviousSnapshot => {
-            existing_entry.is_unchanged_since(&planned.file)
-        }
-        // Creating a link gives it the current time, so only the target counts.
-        FileAction::CreateSymbolicLink => existing_entry.kind == planned.file.kind,
-        FileAction::CannotStore(_) => false,
-    }
+    !matches!(planned.action, FileAction::CannotStore(_)) && existing_entry.matches(&planned.file)
 }
 
 #[cfg(test)]

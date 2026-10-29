@@ -50,6 +50,16 @@ impl FileMetadata {
             && self.size_in_bytes == earlier_version.size_in_bytes
             && modification_time_difference <= LAST_MODIFIED_TOLERANCE
     }
+
+    /// Whether this entry holds what `other` holds.
+    ///
+    /// A link counts by its target only, because creating it gives it the current time.
+    pub fn matches(&self, other: &FileMetadata) -> bool {
+        match self.kind {
+            FileKind::RegularFile => self.is_unchanged_since(other),
+            FileKind::SymbolicLink { .. } => self.kind == other.kind,
+        }
+    }
 }
 
 /// Files of one snapshot, looked up by relative path, with the content hashes known for them.

@@ -2,7 +2,7 @@
 
 use crate::relative_path::RelativePath;
 use crate::snapshot::change_plan::ChangeCounts;
-use crate::snapshot::file_metadata::{FileKind, FileMetadata, Manifest};
+use crate::snapshot::file_metadata::{FileMetadata, Manifest};
 
 /// What restoring a snapshot onto a local folder does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub fn plan_restore(snapshot: &Manifest, local: &Manifest) -> RestorePlan {
                 plan.change_counts.files_added += 1;
                 plan.files_to_restore.push(wanted.clone());
             }
-            Some(existing) if is_restored(wanted, existing) => {
+            Some(existing) if existing.matches(wanted) => {
                 plan.change_counts.files_unchanged += 1;
             }
             Some(existing) => {
@@ -79,16 +79,8 @@ pub fn changed_on_both(base: &Manifest, local: &Manifest, other: &Manifest) -> V
 fn is_same(first: Option<&FileMetadata>, second: Option<&FileMetadata>) -> bool {
     match (first, second) {
         (None, None) => true,
-        (Some(first), Some(second)) => is_restored(first, second),
+        (Some(first), Some(second)) => first.matches(second),
         _ => false,
-    }
-}
-
-fn is_restored(wanted: &FileMetadata, existing: &FileMetadata) -> bool {
-    match wanted.kind {
-        FileKind::RegularFile => existing.is_unchanged_since(wanted),
-        // Creating a link gives it the current time, so only the target counts.
-        FileKind::SymbolicLink { .. } => existing.kind == wanted.kind,
     }
 }
 
