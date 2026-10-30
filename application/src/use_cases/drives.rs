@@ -128,7 +128,7 @@ impl<P: Ports> Drives<P> {
         let existing = self.marker_on(&volume.mount_path).await;
         let device_id = match existing {
             Some(marker) => marker.place_id,
-            None => BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
+            None => self.ports.id_generator().new_id(),
         };
         if is_name_taken(self.ports.backup_places(), &label, Some(device_id)).await? {
             return Err(DriveError::NameTaken(label));

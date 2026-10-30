@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use domain::computer::Computer;
-use domain::ids::ComputerId;
 
 use crate::ports::Ports;
 use crate::ports::id_generator::IdGenerator;
@@ -26,7 +25,7 @@ impl<P: Ports> ThisComputer<P> {
         let id = match self.ports.computer_ids().load().await? {
             Some(id) => id,
             None => {
-                let id = ComputerId::from_uuid(self.ports.id_generator().new_uuid());
+                let id = self.ports.id_generator().new_id();
                 self.ports.computer_ids().save(id).await?;
                 id
             }

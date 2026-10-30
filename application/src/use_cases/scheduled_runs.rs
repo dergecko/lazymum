@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::ids::BackupPlanId;
 use domain::run::execution_record::{ExecutionRecord, RunTrigger, SkipReason};
 use jiff::{Timestamp, Zoned};
 
@@ -70,7 +70,7 @@ impl<P: Ports> ScheduledRuns<P> {
         plan_id: BackupPlanId,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let skipped = ExecutionRecord::skipped(
-            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+            self.ports.id_generator().new_id(),
             plan_id,
             RunTrigger::Schedule,
             self.ports.clock().now().timestamp(),

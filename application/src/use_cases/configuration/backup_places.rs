@@ -22,7 +22,7 @@ impl<P: Ports> Configuration<P> {
         ensure_name_is_free(self.ports.backup_places(), &name, None).await?;
         self.ensure_folder_is_not_saved(&path, None).await?;
         let place = BackupPlace::new(
-            BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
+            self.ports.id_generator().new_id(),
             name,
             PlaceKind::Folder { path },
         );
