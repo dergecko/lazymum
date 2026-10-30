@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use application::ports::file_system::{FileSystemError, FileSystemErrorKind};
+use application::ports::file_system::FileSystemError;
 use domain::snapshot::change_plan::DestinationCapabilities;
 use sysinfo::{Disk, Disks};
 use uuid::Uuid;
@@ -49,14 +49,9 @@ fn maximum_file_size_in_bytes(path: &Path) -> Option<u64> {
         .then_some(FAT32_MAXIMUM_FILE_SIZE_IN_BYTES)
 }
 
+/// Asks the path itself, since the drive list misses network shares like mapped Windows drives.
 pub(super) fn free_space_in_bytes(path: &Path) -> Result<u64, FileSystemError> {
-    let disks = Disks::new_with_refreshed_list();
-    disk_holding(&disks, path)
-        .map(Disk::available_space)
-        .ok_or_else(|| FileSystemError {
-            path: path.to_path_buf(),
-            kind: FileSystemErrorKind::Other("no drive holds this path".to_string()),
-        })
+    fs4::available_space(path).map_err(|error| error.at(path))
 }
 
 /// The drive mounted closest to the path.

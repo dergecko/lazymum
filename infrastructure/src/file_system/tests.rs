@@ -180,6 +180,32 @@ async fn should_find_hard_links_supported_on_the_test_folder() {
 }
 
 #[tokio::test]
+async fn should_report_free_space_of_the_test_folder() {
+    let fixture = LocalFixture::new();
+
+    let free_space = fixture
+        .file_system
+        .free_space_in_bytes(&fixture.root())
+        .await
+        .unwrap();
+
+    assert!(free_space > 0);
+}
+
+#[tokio::test]
+async fn should_ask_the_folder_itself_for_free_space_instead_of_the_drive_list() {
+    let fixture = LocalFixture::new();
+
+    let error = fixture
+        .file_system
+        .free_space_in_bytes(&fixture.path("missing"))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.kind, FileSystemErrorKind::NotFound);
+}
+
+#[tokio::test]
 async fn should_report_a_missing_file_as_not_found() {
     let fixture = LocalFixture::new();
 
