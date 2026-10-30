@@ -12,7 +12,7 @@ use jiff::civil::{Time, Weekday};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{DestinationDocument, Document, SourceDocument};
+use super::{CorruptDocument, DestinationDocument, Document, SourceDocument};
 
 #[derive(Serialize, Deserialize)]
 enum WeekdayDocument {
@@ -65,8 +65,8 @@ impl TimeOfDayDocument {
         }
     }
 
-    fn into_time(self) -> Result<Time, String> {
-        Time::new(self.hour, self.minute, 0, 0).map_err(|error| error.to_string())
+    fn into_time(self) -> Result<Time, CorruptDocument> {
+        Ok(Time::new(self.hour, self.minute, 0, 0)?)
     }
 }
 
@@ -103,7 +103,7 @@ impl ScheduleDocument {
         }
     }
 
-    fn into_schedule(self) -> Result<Schedule, String> {
+    fn into_schedule(self) -> Result<Schedule, CorruptDocument> {
         Ok(match self {
             Self::Daily { time_of_day } => Schedule::Daily {
                 time_of_day: time_of_day.into_time()?,
@@ -112,8 +112,7 @@ impl ScheduleDocument {
                 weekdays,
                 time_of_day,
             } => Schedule::Weekly {
-                weekdays: Weekdays::new(weekdays.into_iter().map(WeekdayDocument::into_weekday))
-                    .map_err(|error| error.to_string())?,
+                weekdays: Weekdays::new(weekdays.into_iter().map(WeekdayDocument::into_weekday))?,
                 time_of_day: time_of_day.into_time()?,
             },
             Self::EveryNumberOfHours { hours } => Schedule::EveryNumberOfHours {
@@ -165,7 +164,7 @@ impl Document for PlanDocument {
         }
     }
 
-    fn into_aggregate(self) -> Result<BackupPlan, String> {
+    fn into_aggregate(self) -> Result<BackupPlan, CorruptDocument> {
         let versions_to_keep =
             NonZeroU8::new(self.versions_to_keep).ok_or("zero versions to keep")?;
         let settings = PlanSettings {
@@ -181,15 +180,14 @@ impl Document for PlanDocument {
         };
         let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.id),
-            Name::new(&self.name).map_err(|error| error.to_string())?,
+            Name::new(&self.name)?,
             SourceDocument::into_sources(self.sources)?,
             Destinations::new(
                 self.destinations
                     .into_iter()
                     .map(DestinationDocument::into_destination)
-                    .collect::<Result<Vec<_>, String>>()?,
-            )
-            .map_err(|error| error.to_string())?,
+                    .collect::<Result<Vec<_>, CorruptDocument>>()?,
+            )?,
             settings,
         );
         if !self.is_enabled {

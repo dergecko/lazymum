@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{DestinationDocument, Document};
+use super::{CorruptDocument, DestinationDocument, Document};
 
 /// The text a destination is stored and compared as in the history table.
 pub(in crate::sqlite) fn destination_key(
@@ -180,7 +180,7 @@ impl Document for ExecutionRecordDocument {
     }
 
     /// Rebuilds the record through its lifecycle, so stored data breaking its rules is rejected.
-    fn into_aggregate(self) -> Result<ExecutionRecord, String> {
+    fn into_aggregate(self) -> Result<ExecutionRecord, CorruptDocument> {
         let id = ExecutionRecordId::from_uuid(self.id);
         let plan_id = BackupPlanId::from_uuid(self.plan_id);
         let trigger = match self.trigger {
@@ -199,7 +199,7 @@ impl Document for ExecutionRecordDocument {
                     self.started_at,
                     reason.into_reason(),
                 )),
-                _ => Err("a record without destination must be a skipped run".to_string()),
+                _ => Err("a record without destination must be a skipped run".into()),
             };
         };
         let destination = destination.into_destination()?;
@@ -224,16 +224,14 @@ impl Document for ExecutionRecordDocument {
             let replaced_local_files = completion
                 .replaced_local_files
                 .iter()
-                .map(|path| RelativePath::new(path).map_err(|error| error.to_string()))
-                .collect::<Result<Vec<_>, String>>()?;
-            record
-                .finish_sync(
-                    completion.outcome.into_outcome()?,
-                    completion.statistics.into_statistics(),
-                    replaced_local_files,
-                    completion.finished_at,
-                )
-                .map_err(|error| error.to_string())?;
+                .map(|path| RelativePath::new(path))
+                .collect::<Result<Vec<_>, _>>()?;
+            record.finish_sync(
+                completion.outcome.into_outcome()?,
+                completion.statistics.into_statistics(),
+                replaced_local_files,
+                completion.finished_at,
+            )?;
             if completion.is_unfinished_snapshot_discarded {
                 record.discard_unfinished_snapshot();
             }
@@ -263,7 +261,7 @@ impl OutcomeDocument {
         }
     }
 
-    fn into_outcome(self) -> Result<RunOutcome, String> {
+    fn into_outcome(self) -> Result<RunOutcome, CorruptDocument> {
         Ok(match self {
             Self::Success => RunOutcome::Success,
             Self::PartialFailure { failed_files } => RunOutcome::PartialFailure {
@@ -271,12 +269,11 @@ impl OutcomeDocument {
                     .into_iter()
                     .map(|failed_file| {
                         Ok(FailedFile {
-                            relative_path: RelativePath::new(&failed_file.relative_path)
-                                .map_err(|error| error.to_string())?,
+                            relative_path: RelativePath::new(&failed_file.relative_path)?,
                             problem: failed_file.problem.into_problem(),
                         })
                     })
-                    .collect::<Result<Vec<_>, String>>()?,
+                    .collect::<Result<Vec<_>, CorruptDocument>>()?,
             },
             Self::Failed(reason) => RunOutcome::Failed(reason.into_reason()?),
             Self::NothingChanged => RunOutcome::NothingChanged,
@@ -345,7 +342,7 @@ impl FailureDocument {
         }
     }
 
-    fn into_reason(self) -> Result<FailureReason, String> {
+    fn into_reason(self) -> Result<FailureReason, CorruptDocument> {
         Ok(match self {
             Self::InsufficientSpace {
                 required_bytes,
@@ -360,9 +357,8 @@ impl FailureDocument {
                 destination,
                 source_folder,
             } => FailureReason::DestinationInsideSource(DestinationInsideSource {
-                destination: AbsolutePath::new(destination).map_err(|error| error.to_string())?,
-                source_folder: AbsolutePath::new(source_folder)
-                    .map_err(|error| error.to_string())?,
+                destination: AbsolutePath::new(destination)?,
+                source_folder: AbsolutePath::new(source_folder)?,
             }),
             Self::FileSystem { path, problem } => FailureReason::FileSystem {
                 path,

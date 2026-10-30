@@ -9,7 +9,7 @@ use domain::name::Name;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::Document;
+use super::{CorruptDocument, Document};
 
 #[derive(Serialize, Deserialize)]
 pub(in crate::sqlite) struct BackupPlaceDocument {
@@ -40,16 +40,16 @@ impl Document for BackupPlaceDocument {
         }
     }
 
-    fn into_aggregate(self) -> Result<BackupPlace, String> {
+    fn into_aggregate(self) -> Result<BackupPlace, CorruptDocument> {
         let kind = match self.kind {
             PlaceKindDocument::Folder { path } => PlaceKind::Folder {
-                path: AbsolutePath::new(path).map_err(|error| error.to_string())?,
+                path: AbsolutePath::new(path)?,
             },
             PlaceKindDocument::UsbDrive => PlaceKind::UsbDrive,
         };
         Ok(BackupPlace::new(
             BackupPlaceId::from_uuid(self.id),
-            Name::new(&self.name).map_err(|error| error.to_string())?,
+            Name::new(&self.name)?,
             kind,
         ))
     }

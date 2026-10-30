@@ -3,7 +3,7 @@
 use domain::configuration::user_preferences::{Language, UserPreferences};
 use serde::{Deserialize, Serialize};
 
-use super::Document;
+use super::{CorruptDocument, Document};
 
 #[derive(Serialize, Deserialize)]
 enum LanguageDocument {
@@ -28,7 +28,7 @@ impl Document for UserPreferencesDocument {
         }
     }
 
-    fn into_aggregate(self) -> Result<UserPreferences, String> {
+    fn into_aggregate(self) -> Result<UserPreferences, CorruptDocument> {
         let mut preferences = UserPreferences::default();
         preferences.choose_language(self.language.map(|language| match language {
             LanguageDocument::English => Language::English,

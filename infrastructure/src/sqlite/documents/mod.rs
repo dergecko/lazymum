@@ -23,14 +23,17 @@ pub(super) use execution_record::{ExecutionRecordDocument, destination_key};
 pub(super) use plan::PlanDocument;
 pub(super) use user_preferences::UserPreferencesDocument;
 
+/// Why stored data breaks a domain rule, i.e. is corrupt.
+pub(super) type CorruptDocument = Box<dyn std::error::Error + Send + Sync>;
+
 /// An aggregate's stored form.
 pub(super) trait Document: Serialize + DeserializeOwned {
     type Aggregate;
 
     fn from_aggregate(aggregate: &Self::Aggregate) -> Self;
 
-    /// Fails with a message when the stored data breaks a domain rule, i.e. is corrupt.
-    fn into_aggregate(self) -> Result<Self::Aggregate, String>;
+    /// Fails when the stored data breaks a domain rule.
+    fn into_aggregate(self) -> Result<Self::Aggregate, CorruptDocument>;
 }
 
 #[derive(Serialize, Deserialize)]
@@ -51,17 +54,17 @@ impl SourceDocument {
             .collect()
     }
 
-    pub(super) fn into_sources(documents: Vec<Self>) -> Result<Sources, String> {
+    pub(super) fn into_sources(documents: Vec<Self>) -> Result<Sources, CorruptDocument> {
         let sources = documents
             .into_iter()
             .map(|source| {
                 Ok(Source {
-                    name: SourceName::new(&source.name).map_err(|error| error.to_string())?,
-                    folder: AbsolutePath::new(source.folder).map_err(|error| error.to_string())?,
+                    name: SourceName::new(&source.name)?,
+                    folder: AbsolutePath::new(source.folder)?,
                 })
             })
-            .collect::<Result<Vec<_>, String>>()?;
-        Sources::with_names(sources).map_err(|error| error.to_string())
+            .collect::<Result<Vec<_>, CorruptDocument>>()?;
+        Ok(Sources::with_names(sources)?)
     }
 }
 
@@ -82,14 +85,13 @@ impl DestinationDocument {
         }
     }
 
-    pub(super) fn into_destination(self) -> Result<Destination, String> {
+    pub(super) fn into_destination(self) -> Result<Destination, CorruptDocument> {
         Ok(Destination {
             place_id: BackupPlaceId::from_uuid(self.place_id),
             subfolder: self
                 .subfolder
                 .map(|subfolder| RelativePath::new(&subfolder))
-                .transpose()
-                .map_err(|error| error.to_string())?,
+                .transpose()?,
         })
     }
 }
