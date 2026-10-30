@@ -9,9 +9,8 @@ use jiff::{Timestamp, Zoned};
 
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
-use crate::use_cases::newest_in_history;
+use crate::use_cases::{newest_in_history, record_skipped};
 
 /// A plan and when it is next due. A time that has passed means it is due now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,15 +68,13 @@ impl<P: Ports> ScheduledRuns<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<ExecutionRecord, RepositoryError> {
-        let skipped = ExecutionRecord::skipped(
-            self.ports.id_generator().new_id(),
+        record_skipped(
+            self.ports.as_ref(),
             plan_id,
             RunTrigger::Schedule,
-            self.ports.clock().now().timestamp(),
             SkipReason::AlreadyRunning,
-        );
-        self.ports.history().save(&skipped).await?;
-        Ok(skipped)
+        )
+        .await
     }
 
     fn first_seen(&self, plan_id: BackupPlanId, now: &Zoned) -> Zoned {

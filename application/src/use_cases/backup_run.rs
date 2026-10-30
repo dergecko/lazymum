@@ -29,7 +29,7 @@ use crate::ports::history_repository::HistoryRepository;
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
 use crate::use_cases::this_computer::ThisComputer;
-use crate::use_cases::{EntityKind, LookupError, find_existing};
+use crate::use_cases::{EntityKind, LookupError, find_existing, record_skipped};
 use destination::DestinationLayout;
 use execution::{Execution, ExecutionEnd};
 pub use sync::{SyncOutcome, WaitingSync};
@@ -142,14 +142,13 @@ impl<P: Ports> BackupRun<P> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         if trigger.is_automatic() && self.is_sync_waiting(&plan, computer.id).await? {
-            let skipped = ExecutionRecord::skipped(
-                self.ports.id_generator().new_id(),
+            let skipped = record_skipped(
+                self.ports.as_ref(),
                 plan_id,
                 trigger,
-                self.ports.clock().now().timestamp(),
                 SkipReason::NewerBackupFromAnotherComputer,
-            );
-            self.ports.history().save(&skipped).await?;
+            )
+            .await?;
             // A dropped receiver only means nobody watches the run.
             let _ = events.send(RunEvent::Skipped(skipped.clone()));
             return Ok(vec![skipped]);
