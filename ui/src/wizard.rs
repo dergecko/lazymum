@@ -69,11 +69,10 @@ impl ChosenPlace {
         )
     }
 
-    /// The folder inside the place, `/`-separated whatever the user typed, `None` for the place itself.
+    /// The folder inside the place as typed, `None` for the place itself. The engine tidies it up.
     pub fn subfolder(&self) -> Option<String> {
-        let subfolder = self.subfolder.trim().replace('\\', "/");
-        let subfolder = subfolder.trim_matches('/');
-        (!subfolder.is_empty()).then(|| subfolder.to_string())
+        let typed = self.subfolder.trim();
+        (!typed.is_empty()).then(|| typed.to_string())
     }
 }
 
