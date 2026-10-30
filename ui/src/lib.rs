@@ -21,6 +21,12 @@ const WINDOW_SIZE: [f32; 2] = [1200.0, 820.0];
 /// Smallest the window gets, so the sidebar and a card still fit.
 const MINIMUM_WINDOW_SIZE: [f32; 2] = [900.0, 600.0];
 
+/// The app's icon, for the window and the sidebar.
+fn application_icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .expect("the bundled icon is a valid png")
+}
+
 /// Opens the window and runs until the user closes it.
 ///
 /// `forced_language` comes from the command line or environment and wins over the stored choice.
@@ -34,7 +40,8 @@ pub fn run(
         eframe::NativeOptions {
             viewport: eframe::egui::ViewportBuilder::default()
                 .with_inner_size(WINDOW_SIZE)
-                .with_min_inner_size(MINIMUM_WINDOW_SIZE),
+                .with_min_inner_size(MINIMUM_WINDOW_SIZE)
+                .with_icon(application_icon()),
             ..Default::default()
         },
         Box::new(move |creation_context| {
