@@ -3,11 +3,9 @@
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
 use domain::configuration::backup_plan::{
-    BackupPlan, UsbTriggerMode, check_destinations_outside_sources,
+    BackupPlan, PlanSettings, check_destinations_outside_sources,
 };
 use domain::configuration::destinations::{Destination, Destinations};
-use domain::configuration::retention_policy::RetentionPolicy;
-use domain::configuration::schedule::Schedule;
 use domain::configuration::sources::{Source, Sources};
 use domain::ids::{BackupPlaceId, BackupPlanId};
 use domain::name::{EveryNumberTaken, MAXIMUM_NAME_LENGTH, Name};
@@ -27,12 +25,8 @@ pub struct PlanChoices {
     pub source_folders: Vec<AbsolutePath>,
     /// Where to back them up to.
     pub destinations: Vec<DestinationChoice>,
-    /// When it runs automatically. `None` for manual and USB runs only.
-    pub schedule: Option<Schedule>,
-    /// How many versions are kept.
-    pub retention_policy: RetentionPolicy,
-    /// What happens when one of its USB drives is plugged in.
-    pub usb_trigger_mode: UsbTriggerMode,
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub settings: PlanSettings,
 }
 
 /// Where the user wants a plan to back up to.
@@ -55,12 +49,8 @@ pub struct PlanAdoption {
     pub sources: Vec<Source>,
     /// Where to back up to, at least the place the plan was found on.
     pub destinations: Vec<DestinationChoice>,
-    /// When it runs automatically. `None` for manual and USB runs only.
-    pub schedule: Option<Schedule>,
-    /// How many versions are kept.
-    pub retention_policy: RetentionPolicy,
-    /// What happens when one of its USB drives is plugged in.
-    pub usb_trigger_mode: UsbTriggerMode,
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub settings: PlanSettings,
 }
 
 impl<P: Ports> Configuration<P> {
@@ -74,15 +64,13 @@ impl<P: Ports> Configuration<P> {
         let (destinations, new_places) = self
             .checked_destinations(&sources, new_plan.destinations)
             .await?;
-        let mut plan = BackupPlan::new(
+        let plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.ports.id_generator().new_uuid()),
             new_plan.name,
             sources,
             destinations,
-            new_plan.schedule,
-            new_plan.retention_policy,
+            new_plan.settings,
         );
-        plan.change_usb_trigger_mode(new_plan.usb_trigger_mode);
         self.save_with_places(&plan, &new_places).await?;
         Ok(plan.id())
     }
@@ -97,15 +85,13 @@ impl<P: Ports> Configuration<P> {
         let (destinations, new_places) = self
             .checked_destinations(&sources, adoption.destinations)
             .await?;
-        let mut plan = BackupPlan::new(
+        let plan = BackupPlan::new(
             adoption.plan_id,
             adoption.name,
             sources,
             destinations,
-            adoption.schedule,
-            adoption.retention_policy,
+            adoption.settings,
         );
-        plan.change_usb_trigger_mode(adoption.usb_trigger_mode);
         self.save_with_places(&plan, &new_places).await
     }
 
@@ -126,9 +112,7 @@ impl<P: Ports> Configuration<P> {
         plan.rename(edited.name);
         plan.change_sources(sources);
         plan.change_destinations(destinations);
-        plan.change_schedule(edited.schedule);
-        plan.change_retention_policy(edited.retention_policy);
-        plan.change_usb_trigger_mode(edited.usb_trigger_mode);
+        plan.change_settings(edited.settings);
         self.save_with_places(&plan, &new_places).await
     }
 
@@ -250,13 +234,27 @@ fn folder_place_name(path: &AbsolutePath, taken: &[Name]) -> Result<Name, Config
 mod tests {
     use std::num::NonZeroU8;
 
-    use domain::configuration::backup_plan::DestinationInsideSource;
+    use domain::configuration::backup_plan::{DestinationInsideSource, UsbTriggerMode};
+    use domain::configuration::retention_policy::RetentionPolicy;
+    use domain::configuration::schedule::Schedule;
     use domain::configuration::sources::{SourceName, SourcesError};
     use jiff::civil::time;
 
     use super::*;
     use crate::ports::repository::RepositoryError;
     use crate::use_cases::configuration::test_support::{Fixture, absolute_paths, name};
+
+    fn settings(
+        schedule: Option<Schedule>,
+        versions_to_keep: u8,
+        usb_trigger_mode: UsbTriggerMode,
+    ) -> PlanSettings {
+        PlanSettings {
+            schedule,
+            retention_policy: RetentionPolicy::new(NonZeroU8::new(versions_to_keep).unwrap()),
+            usb_trigger_mode,
+        }
+    }
 
     fn new_plan(plan_name: &str, sources: &[&str], destinations: &[&str]) -> PlanChoices {
         PlanChoices {
@@ -266,11 +264,13 @@ mod tests {
                 .into_iter()
                 .map(DestinationChoice::NewFolder)
                 .collect(),
-            schedule: Some(Schedule::Daily {
-                time_of_day: time(8, 0, 0, 0),
-            }),
-            retention_policy: RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
-            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+            settings: settings(
+                Some(Schedule::Daily {
+                    time_of_day: time(8, 0, 0, 0),
+                }),
+                3,
+                UsbTriggerMode::StartAtOnce,
+            ),
         }
     }
 
@@ -307,10 +307,8 @@ mod tests {
     #[tokio::test]
     async fn should_create_the_plan_with_its_folders_and_destinations() {
         let fixture = Fixture::new();
-        let new_plan = PlanChoices {
-            usb_trigger_mode: UsbTriggerMode::AskFirst,
-            ..new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"])
-        };
+        let mut new_plan = new_plan("Photos", &["/home/anna/photos"], &["/mnt/nas"]);
+        new_plan.settings.usb_trigger_mode = UsbTriggerMode::AskFirst;
 
         let plan_id = fixture.configuration.create_plan(new_plan).await.unwrap();
 
@@ -462,9 +460,7 @@ mod tests {
         let fixture = Fixture::new();
         let plan_id = created_plan(&fixture).await;
         let edited = PlanChoices {
-            schedule: None,
-            retention_policy: RetentionPolicy::new(NonZeroU8::new(7).unwrap()),
-            usb_trigger_mode: UsbTriggerMode::AskFirst,
+            settings: settings(None, 7, UsbTriggerMode::AskFirst),
             ..new_plan(
                 "Family photos",
                 &["/home/anna/photos", "/home/anna/videos"],
@@ -610,9 +606,7 @@ mod tests {
             destinations: vec![DestinationChoice::NewFolder(
                 absolute_paths(&[destination]).remove(0),
             )],
-            schedule: None,
-            retention_policy: RetentionPolicy::new(NonZeroU8::new(5).unwrap()),
-            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+            settings: settings(None, 5, UsbTriggerMode::StartAtOnce),
         }
     }
 

@@ -481,14 +481,13 @@ mod tests {
     #[tokio::test]
     async fn should_find_the_enabled_plans_backing_up_to_a_drive() {
         let (ports, drives) = fixture();
-        let mut asks_first = StoredPlan::default()
+        let asks_first = StoredPlan::default()
             .numbered(1)
             .to(&["/mnt/nas"])
             .also_to_drive(7, None)
+            .on_plugged_in_drive(UsbTriggerMode::AskFirst)
             .store(&ports)
             .await;
-        asks_first.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
-        ports.plans.save(&asks_first).await.unwrap();
 
         let plans = drives
             .plans_backing_up_to(BackupPlaceId::from_uuid(Uuid::from_u128(7)))

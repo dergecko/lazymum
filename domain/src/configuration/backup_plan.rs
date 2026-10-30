@@ -17,17 +17,25 @@ pub struct BackupPlan {
     name: Name,
     sources: Sources,
     destinations: Destinations,
-    schedule: Option<Schedule>,
-    retention_policy: RetentionPolicy,
+    settings: PlanSettings,
     is_enabled: bool,
-    usb_trigger_mode: UsbTriggerMode,
+}
+
+/// When a plan runs, how many versions it keeps, and what a plugged-in drive does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanSettings {
+    /// When it runs automatically. `None` for manual and USB runs only.
+    pub schedule: Option<Schedule>,
+    /// How many versions are kept.
+    pub retention_policy: RetentionPolicy,
+    /// What happens when one of its USB drives is plugged in.
+    pub usb_trigger_mode: UsbTriggerMode,
 }
 
 /// What a plan does when one of its USB drives is plugged in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsbTriggerMode {
     /// Back up to the drive at once.
-    #[default]
     StartAtOnce,
     /// Show the plan as ready and wait for "Backup Now".
     AskFirst,
@@ -50,18 +58,15 @@ impl BackupPlan {
         name: Name,
         sources: Sources,
         destinations: Destinations,
-        schedule: Option<Schedule>,
-        retention_policy: RetentionPolicy,
+        settings: PlanSettings,
     ) -> Self {
         Self {
             id,
             name,
             sources,
             destinations,
-            schedule,
-            retention_policy,
+            settings,
             is_enabled: true,
-            usb_trigger_mode: UsbTriggerMode::default(),
         }
     }
 
@@ -85,14 +90,19 @@ impl BackupPlan {
         &self.destinations
     }
 
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub fn settings(&self) -> &PlanSettings {
+        &self.settings
+    }
+
     /// When the plan runs automatically, if at all.
     pub fn schedule(&self) -> Option<&Schedule> {
-        self.schedule.as_ref()
+        self.settings.schedule.as_ref()
     }
 
     /// How many versions are kept.
     pub fn retention_policy(&self) -> RetentionPolicy {
-        self.retention_policy
+        self.settings.retention_policy
     }
 
     /// Whether schedules and USB triggers start the plan.
@@ -115,14 +125,9 @@ impl BackupPlan {
         self.destinations = destinations;
     }
 
-    /// Sets or removes the schedule.
-    pub fn change_schedule(&mut self, schedule: Option<Schedule>) {
-        self.schedule = schedule;
-    }
-
-    /// Changes how many versions are kept.
-    pub fn change_retention_policy(&mut self, retention_policy: RetentionPolicy) {
-        self.retention_policy = retention_policy;
+    /// Changes when it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub fn change_settings(&mut self, settings: PlanSettings) {
+        self.settings = settings;
     }
 
     /// Lets schedules and USB triggers start the plan again.
@@ -137,12 +142,7 @@ impl BackupPlan {
 
     /// What the plan does when one of its USB drives is plugged in.
     pub fn usb_trigger_mode(&self) -> UsbTriggerMode {
-        self.usb_trigger_mode
-    }
-
-    /// Changes what the plan does when one of its USB drives is plugged in.
-    pub fn change_usb_trigger_mode(&mut self, usb_trigger_mode: UsbTriggerMode) {
-        self.usb_trigger_mode = usb_trigger_mode;
+        self.settings.usb_trigger_mode
     }
 
     /// Next scheduled run after `reference`. `None` when disabled or without a schedule.
@@ -150,7 +150,7 @@ impl BackupPlan {
         if !self.is_enabled {
             return None;
         }
-        self.schedule.as_ref()?.next_occurrence_after(reference)
+        self.schedule()?.next_occurrence_after(reference)
     }
 }
 
@@ -190,8 +190,11 @@ mod tests {
             Name::new("Daily photos").unwrap(),
             sources(&["/home/anna/photos"]),
             Destinations::new(vec![destination(1, None)]).unwrap(),
-            schedule,
-            RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
+            PlanSettings {
+                schedule,
+                retention_policy: RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
+                usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+            },
         )
     }
 
@@ -219,12 +222,19 @@ mod tests {
     }
 
     #[test]
-    fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
+    fn should_use_the_changed_settings() {
         let mut plan = plan(None);
-        assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::StartAtOnce);
+        let settings = PlanSettings {
+            schedule: Some(daily_at_eight()),
+            retention_policy: RetentionPolicy::new(NonZeroU8::new(7).unwrap()),
+            usb_trigger_mode: UsbTriggerMode::AskFirst,
+        };
 
-        plan.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+        plan.change_settings(settings.clone());
 
+        assert_eq!(plan.settings(), &settings);
+        assert_eq!(plan.schedule(), Some(&daily_at_eight()));
+        assert_eq!(plan.retention_policy().versions_to_keep().get(), 7);
         assert_eq!(plan.usb_trigger_mode(), UsbTriggerMode::AskFirst);
     }
 

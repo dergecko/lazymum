@@ -120,7 +120,7 @@ mod tests {
     use std::num::NonZeroU8;
 
     use domain::configuration::backup_place::PlaceKind;
-    use domain::configuration::backup_plan::UsbTriggerMode;
+    use domain::configuration::backup_plan::{PlanSettings, UsbTriggerMode};
     use domain::configuration::destinations::{Destination, Destinations};
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::{Schedule, Weekdays};
@@ -151,8 +151,11 @@ mod tests {
             Name::new(name).unwrap(),
             Sources::new(vec![absolute_path("/home/anna")]).unwrap(),
             Destinations::new(vec![folder_destination("/mnt/nas")]).unwrap(),
-            schedule,
-            RetentionPolicy::new(NonZeroU8::new(4).unwrap()),
+            PlanSettings {
+                schedule,
+                retention_policy: RetentionPolicy::new(NonZeroU8::new(4).unwrap()),
+                usb_trigger_mode: UsbTriggerMode::StartAtOnce,
+            },
         );
         if !is_enabled {
             plan.disable();
@@ -195,7 +198,10 @@ mod tests {
         )
         .await;
         let mut asks_first = plan(1, "Stick", None, true);
-        asks_first.change_usb_trigger_mode(UsbTriggerMode::AskFirst);
+        asks_first.change_settings(PlanSettings {
+            usb_trigger_mode: UsbTriggerMode::AskFirst,
+            ..asks_first.settings().clone()
+        });
         asks_first.change_sources(
             Sources::new(vec![
                 absolute_path("/home/anna/photos"),

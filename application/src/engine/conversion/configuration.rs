@@ -7,12 +7,12 @@ use api::messages::RejectionReason;
 use api::views::{
     BackupOnPlaceView, BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView,
     DestinationCapabilitiesView, DestinationChoiceView, DestinationView, PlaceKindView,
-    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanSettingsView, PlanView, SourceView,
-    UsbTriggerModeView, WaitingSyncView,
+    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanSettingsView, PlanView, ScheduleView,
+    SourceView, UsbTriggerModeView, WaitingSyncView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
-use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
+use domain::configuration::backup_plan::{BackupPlan, PlanSettings, UsbTriggerMode};
 use domain::configuration::destinations::Destination;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::sources::{Source, SourceName};
@@ -184,18 +184,11 @@ impl TryIntoDomain for PlanChoicesView {
     type Domain = PlanChoices;
 
     fn try_into_domain(self) -> Result<PlanChoices, RejectionReason> {
-        let versions_to_keep =
-            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
         Ok(PlanChoices {
+            settings: plan_settings(self.schedule, self.versions_to_keep, self.usb_trigger_mode)?,
             name: self.name.try_into_domain()?,
             source_folders: self.source_folders.try_into_domain()?,
             destinations: self.destinations.try_into_domain()?,
-            schedule: self
-                .schedule
-                .map(TryIntoDomain::try_into_domain)
-                .transpose()?,
-            retention_policy: RetentionPolicy::new(versions_to_keep),
-            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
     }
 }
@@ -216,25 +209,28 @@ impl TryIntoDomain for PlanAdoptionView {
     type Domain = PlanAdoption;
 
     fn try_into_domain(self) -> Result<PlanAdoption, RejectionReason> {
-        let versions_to_keep =
-            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
         Ok(PlanAdoption {
+            settings: plan_settings(self.schedule, self.versions_to_keep, self.usb_trigger_mode)?,
             plan_id: self.plan_id.into_domain(),
             name: self.name.try_into_domain()?,
-            sources: self
-                .sources
-                .into_iter()
-                .map(TryIntoDomain::try_into_domain)
-                .collect::<Result<_, _>>()?,
+            sources: self.sources.try_into_domain()?,
             destinations: self.destinations.try_into_domain()?,
-            schedule: self
-                .schedule
-                .map(TryIntoDomain::try_into_domain)
-                .transpose()?,
-            retention_policy: RetentionPolicy::new(versions_to_keep),
-            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
     }
+}
+
+fn plan_settings(
+    schedule: Option<ScheduleView>,
+    versions_to_keep: u8,
+    usb_trigger_mode: UsbTriggerModeView,
+) -> Result<PlanSettings, RejectionReason> {
+    let versions_to_keep =
+        NonZeroU8::new(versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+    Ok(PlanSettings {
+        schedule: schedule.map(TryIntoDomain::try_into_domain).transpose()?,
+        retention_policy: RetentionPolicy::new(versions_to_keep),
+        usb_trigger_mode: usb_trigger_mode.into_domain(),
+    })
 }
 
 impl ToView for PlanOnPlace {
@@ -412,13 +408,16 @@ mod tests {
             vec![DestinationChoice::NewFolder(absolute_path("/mnt/nas"))]
         );
         assert_eq!(
-            converted.schedule,
+            converted.settings.schedule,
             Some(Schedule::Weekly {
                 weekdays: Weekdays::new([Weekday::Monday, Weekday::Friday]).unwrap(),
                 time_of_day: time(8, 30, 0, 0),
             })
         );
-        assert_eq!(converted.retention_policy.versions_to_keep().get(), 5);
+        assert_eq!(
+            converted.settings.retention_policy.versions_to_keep().get(),
+            5
+        );
     }
 
     #[test_case(PlanChoicesView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]

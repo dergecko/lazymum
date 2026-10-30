@@ -152,23 +152,19 @@ impl ConfigurationError {
 
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::num::NonZeroU8;
     use std::sync::Arc;
 
     use domain::absolute_path::AbsolutePath;
-    use domain::configuration::backup_plan::BackupPlan;
     use domain::configuration::destinations::Destinations;
-    use domain::configuration::retention_policy::RetentionPolicy;
-    use domain::configuration::sources::Sources;
     use domain::ids::BackupPlanId;
     use domain::name::Name;
-    use uuid::Uuid;
 
     use super::Configuration;
     use crate::ports::repository::Repository;
     use crate::testing::in_memory_ports::InMemoryPorts;
     use crate::testing::paths::absolute_path;
-    use crate::testing::places::{folder_destination, folder_place};
+    use crate::testing::places::folder_place;
+    use crate::testing::stored_plan::StoredPlan;
 
     /// Configuration use cases on fakes, with access to the fakes.
     pub(crate) struct Fixture {
@@ -227,21 +223,14 @@ pub(crate) mod test_support {
             source_folders: &[&str],
             destination_folders: &[&str],
         ) -> BackupPlanId {
-            self.store_folder_places(destination_folders).await;
-            let destinations = destination_folders
-                .iter()
-                .map(|folder| folder_destination(folder))
-                .collect();
-            let plan = BackupPlan::new(
-                BackupPlanId::from_uuid(Uuid::from_u128(id)),
-                self::name(name),
-                Sources::new(absolute_paths(source_folders)).unwrap(),
-                Destinations::new(destinations).unwrap(),
-                None,
-                RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
-            );
-            self.ports.plans.save(&plan).await.unwrap();
-            plan.id()
+            StoredPlan::default()
+                .numbered(id)
+                .named(name)
+                .backing_up(source_folders)
+                .to(destination_folders)
+                .store(&self.ports)
+                .await
+                .id()
         }
     }
 

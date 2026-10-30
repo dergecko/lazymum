@@ -3,7 +3,7 @@
 use std::num::NonZeroU8;
 
 use domain::configuration::backup_place::BackupPlace;
-use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::backup_plan::{BackupPlan, PlanSettings, UsbTriggerMode};
 use domain::configuration::destinations::{Destination, Destinations};
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::Schedule;
@@ -29,6 +29,7 @@ pub struct StoredPlan {
     places: Vec<BackupPlace>,
     schedule: Option<Schedule>,
     versions_to_keep: u8,
+    usb_trigger_mode: UsbTriggerMode,
 }
 
 impl Default for StoredPlan {
@@ -41,6 +42,7 @@ impl Default for StoredPlan {
             places: vec![folder_place("/mnt/nas")],
             schedule: None,
             versions_to_keep: 3,
+            usb_trigger_mode: UsbTriggerMode::StartAtOnce,
         }
     }
 }
@@ -50,6 +52,12 @@ impl StoredPlan {
     pub fn numbered(mut self, id: u128) -> Self {
         self.id = id;
         self.name = format!("Plan {id}");
+        self
+    }
+
+    /// Uses this name.
+    pub fn named(mut self, name: &str) -> Self {
+        self.name = name.to_string();
         self
     }
 
@@ -96,6 +104,12 @@ impl StoredPlan {
         self
     }
 
+    /// Does this when one of its drives is plugged in.
+    pub fn on_plugged_in_drive(mut self, usb_trigger_mode: UsbTriggerMode) -> Self {
+        self.usb_trigger_mode = usb_trigger_mode;
+        self
+    }
+
     /// Keeps this many snapshots.
     pub fn keeping(mut self, versions_to_keep: u8) -> Self {
         self.versions_to_keep = versions_to_keep;
@@ -128,8 +142,13 @@ impl StoredPlan {
             Name::new(&self.name).unwrap(),
             sources,
             Destinations::new(self.destinations).unwrap(),
-            self.schedule,
-            RetentionPolicy::new(NonZeroU8::new(self.versions_to_keep).unwrap()),
+            PlanSettings {
+                schedule: self.schedule,
+                retention_policy: RetentionPolicy::new(
+                    NonZeroU8::new(self.versions_to_keep).unwrap(),
+                ),
+                usb_trigger_mode: self.usb_trigger_mode,
+            },
         );
         ports.plans.save(&plan).await.unwrap();
         plan

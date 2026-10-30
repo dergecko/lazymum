@@ -41,13 +41,12 @@ async fn ports_with_registered_stick() -> Arc<InMemoryPorts> {
 }
 
 async fn store_plan(ports: &InMemoryPorts, usb_trigger_mode: UsbTriggerMode) -> BackupPlanId {
-    let mut plan = StoredPlan::default()
+    let plan = StoredPlan::default()
         .to(&["/mnt/nas"])
         .also_to_drive(7, None)
+        .on_plugged_in_drive(usb_trigger_mode)
         .store(ports)
         .await;
-    plan.change_usb_trigger_mode(usb_trigger_mode);
-    ports.plans.save(&plan).await.unwrap();
     BackupPlanId(plan.id().as_uuid())
 }
 

@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU8;
 
-use domain::configuration::backup_plan::{BackupPlan, UsbTriggerMode};
+use domain::configuration::backup_plan::{BackupPlan, PlanSettings, UsbTriggerMode};
 use domain::configuration::destinations::Destinations;
 use domain::configuration::retention_policy::RetentionPolicy;
 use domain::configuration::schedule::{Schedule, Weekdays};
@@ -168,6 +168,17 @@ impl Document for PlanDocument {
     fn into_aggregate(self) -> Result<BackupPlan, String> {
         let versions_to_keep =
             NonZeroU8::new(self.versions_to_keep).ok_or("zero versions to keep")?;
+        let settings = PlanSettings {
+            schedule: self
+                .schedule
+                .map(ScheduleDocument::into_schedule)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: match self.usb_trigger_mode {
+                UsbTriggerModeDocument::StartAtOnce => UsbTriggerMode::StartAtOnce,
+                UsbTriggerModeDocument::AskFirst => UsbTriggerMode::AskFirst,
+            },
+        };
         let mut plan = BackupPlan::new(
             BackupPlanId::from_uuid(self.id),
             Name::new(&self.name).map_err(|error| error.to_string())?,
@@ -179,18 +190,11 @@ impl Document for PlanDocument {
                     .collect::<Result<Vec<_>, String>>()?,
             )
             .map_err(|error| error.to_string())?,
-            self.schedule
-                .map(ScheduleDocument::into_schedule)
-                .transpose()?,
-            RetentionPolicy::new(versions_to_keep),
+            settings,
         );
         if !self.is_enabled {
             plan.disable();
         }
-        plan.change_usb_trigger_mode(match self.usb_trigger_mode {
-            UsbTriggerModeDocument::StartAtOnce => UsbTriggerMode::StartAtOnce,
-            UsbTriggerModeDocument::AskFirst => UsbTriggerMode::AskFirst,
-        });
         Ok(plan)
     }
 }
