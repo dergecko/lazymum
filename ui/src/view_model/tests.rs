@@ -3,7 +3,7 @@ use std::path::Path;
 
 use api::views::{
     BackupOnPlaceView, BackupPlaceOverviewView, ConnectedDriveView, DestinationView, LanguageView,
-    OutcomeView, PlaceKindView, PlanOnPlaceView, PlanOptionsView, PlanSettingsView,
+    OutcomeView, PlaceKindView, PlanHealthView, PlanOnPlaceView, PlanOptionsView, PlanSettingsView,
     PreferencesView, TriggerView, UsbTriggerModeView, WaitingSyncView,
 };
 use test_case::test_case;
@@ -48,6 +48,7 @@ fn entry(
     outcome: OutcomeView,
     leaves_resumable_snapshot: bool,
 ) -> HistoryEntryView {
+    let is_backed_up = matches!(outcome, OutcomeView::Success | OutcomeView::NothingChanged);
     HistoryEntryView {
         id: ExecutionRecordId(Uuid::from_u128(500)),
         plan_id: plan_id(plan_number),
@@ -57,6 +58,7 @@ fn entry(
         finished_at: Some("2026-05-12T08:01:00Z".parse().unwrap()),
         resumed_from: None,
         outcome: Some(outcome),
+        is_backed_up,
         statistics: None,
         leaves_resumable_snapshot,
         is_unfinished_snapshot_discarded: false,
@@ -106,15 +108,31 @@ fn request_for(outgoing: &[Outgoing], wanted: &Query) -> RequestId {
 }
 
 fn showing(plans: Vec<(PlanView, Option<HistoryEntryView>)>) -> ViewModel {
+    showing_plans(
+        plans
+            .into_iter()
+            .map(|(plan, latest_entry)| {
+                (
+                    plan,
+                    latest_entry.into_iter().collect(),
+                    PlanHealthView::default(),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// A view model showing the given plans, each with its latest entries and the health the engine judged.
+fn showing_plans(plans: Vec<(PlanView, Vec<HistoryEntryView>, PlanHealthView)>) -> ViewModel {
     let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
     let follow_ups = view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &Query::ListPlans),
-        result: QueryResult::Plans(plans.iter().map(|(plan, _)| plan.clone()).collect()),
+        result: QueryResult::Plans(plans.iter().map(|(plan, ..)| plan.clone()).collect()),
     });
-    for (message, (_, latest_entry)) in follow_ups.iter().zip(&plans) {
+    for (message, (_, entries, health)) in follow_ups.iter().zip(plans) {
         view_model.receive(Incoming::QueryAnswered {
             request_id: single_request(std::slice::from_ref(message)),
-            result: QueryResult::History(latest_entry.iter().cloned().collect()),
+            result: QueryResult::LatestEntries { entries, health },
         });
     }
     view_model
@@ -332,6 +350,10 @@ fn should_offer_resume_after_the_run_was_stopped() {
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: entry(1, OutcomeView::Stopped, true),
+            health: PlanHealthView::NeedsAttention {
+                backed_up_destinations: 0,
+                destinations: 1,
+            },
         },
     );
 
@@ -394,7 +416,10 @@ fn should_offer_backup_now_after_starting_over() {
     };
     view_model.receive(Incoming::QueryAnswered {
         request_id: single_request(&follow_ups),
-        result: QueryResult::History(vec![started_over.clone()]),
+        result: QueryResult::LatestEntries {
+            entries: vec![started_over.clone()],
+            health: PlanHealthView::default(),
+        },
     });
 
     assert_eq!(button(&view_model, 1), PlanButton::BackupNow);
@@ -640,6 +665,7 @@ fn should_put_a_run_that_just_finished_at_the_top_of_the_history() {
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: run(9, 1),
+            health: PlanHealthView::BackedUp,
         },
     );
 
@@ -662,6 +688,7 @@ fn should_replace_a_running_entry_once_it_finished() {
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: run(10, 1),
+            health: PlanHealthView::BackedUp,
         },
     );
 
@@ -683,6 +710,7 @@ fn should_ignore_runs_of_other_plans() {
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: run(11, 1),
+            health: PlanHealthView::BackedUp,
         },
     );
 
@@ -1354,36 +1382,32 @@ fn entry_on(place: u128, outcome: OutcomeView) -> HistoryEntryView {
 
 /// A view model showing the plan "Photos" with the given latest entry on each of its destinations.
 fn showing_entries(entries: Vec<HistoryEntryView>) -> ViewModel {
-    let (mut view_model, outgoing) = ViewModel::start(None, LanguageView::English);
-    let follow_ups = view_model.receive(Incoming::QueryAnswered {
-        request_id: request_for(&outgoing, &Query::ListPlans),
-        result: QueryResult::Plans(vec![plan(1, "Photos")]),
-    });
-    view_model.receive(Incoming::QueryAnswered {
-        request_id: single_request(&follow_ups),
-        result: QueryResult::History(entries),
-    });
-    view_model
+    showing_plans(vec![(
+        plan(1, "Photos"),
+        entries,
+        PlanHealthView::default(),
+    )])
 }
 
-#[test_case(Vec::new(), RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
-#[test_case(vec![OutcomeView::Success], RunState::Running, PlanStatus::Running ; "running whatever came before")]
-#[test_case(vec![OutcomeView::Success, OutcomeView::Success], RunState::Idle, PlanStatus::BackedUp ; "backed up everywhere")]
-#[test_case(vec![OutcomeView::Success, OutcomeView::NothingChanged], RunState::Idle, PlanStatus::BackedUp ; "nothing changed on one place")]
-#[test_case(vec![OutcomeView::Stopped], RunState::Idle, PlanStatus::NeedsAttention ; "stopped")]
-#[test_case(vec![OutcomeView::Success, failed()], RunState::Idle, PlanStatus::NeedsAttention ; "backed up to one place but not the other")]
-#[test_case(vec![failed(), failed()], RunState::Idle, PlanStatus::Failed ; "failed everywhere")]
-fn should_tell_how_a_plan_is_doing(
-    outcomes: Vec<OutcomeView>,
+fn needs_attention() -> PlanHealthView {
+    PlanHealthView::NeedsAttention {
+        backed_up_destinations: 1,
+        destinations: 2,
+    }
+}
+
+#[test_case(PlanHealthView::NotBackedUpYet, RunState::Idle, PlanStatus::NotBackedUpYet ; "never backed up")]
+#[test_case(PlanHealthView::BackedUp, RunState::Running, PlanStatus::Running ; "running whatever came before")]
+#[test_case(PlanHealthView::Running, RunState::Idle, PlanStatus::Running ; "still running on a destination")]
+#[test_case(PlanHealthView::BackedUp, RunState::Idle, PlanStatus::BackedUp ; "backed up")]
+#[test_case(needs_attention(), RunState::Idle, PlanStatus::NeedsAttention ; "needs attention")]
+#[test_case(PlanHealthView::Failed, RunState::Idle, PlanStatus::Failed ; "failed")]
+fn should_show_how_the_engine_judged_a_plan_unless_it_runs(
+    health: PlanHealthView,
     run_state: RunState,
     expected: PlanStatus,
 ) {
-    let entries = outcomes
-        .into_iter()
-        .enumerate()
-        .map(|(index, outcome)| entry_on(index as u128 + 1, outcome))
-        .collect();
-    let mut view_model = showing_entries(entries);
+    let mut view_model = showing_plans(vec![(plan(1, "Photos"), Vec::new(), health)]);
     if run_state == RunState::Running {
         event(
             &mut view_model,
@@ -1440,25 +1464,22 @@ fn should_count_the_wizard_and_the_history_as_part_of_the_plans() {
 }
 
 #[test_case(Vec::new(), None ; "no plans")]
-#[test_case(vec![Some(OutcomeView::Success), Some(OutcomeView::Success)], Some(PlanStatus::BackedUp) ; "all backed up")]
-#[test_case(vec![Some(OutcomeView::Success), None], Some(PlanStatus::NotBackedUpYet) ; "one not backed up yet")]
-#[test_case(vec![Some(OutcomeView::Success), Some(OutcomeView::Stopped), Some(OutcomeView::Failed { reason: api::views::FailureView::DeviceRemoved })], Some(PlanStatus::Failed) ; "the worst of all")]
+#[test_case(vec![PlanHealthView::BackedUp, PlanHealthView::BackedUp], Some(PlanStatus::BackedUp) ; "all backed up")]
+#[test_case(vec![PlanHealthView::BackedUp, PlanHealthView::NotBackedUpYet], Some(PlanStatus::NotBackedUpYet) ; "one not backed up yet")]
+#[test_case(vec![PlanHealthView::BackedUp, needs_attention(), PlanHealthView::Failed], Some(PlanStatus::Failed) ; "the worst of all")]
 fn should_sum_up_how_all_plans_are_doing(
-    outcomes: Vec<Option<OutcomeView>>,
+    healths: Vec<PlanHealthView>,
     expected: Option<PlanStatus>,
 ) {
-    let plans = outcomes
+    let plans = healths
         .into_iter()
         .enumerate()
-        .map(|(index, outcome)| {
+        .map(|(index, health)| {
             let number = index as u128 + 1;
-            (
-                plan(number, &format!("Plan {number}")),
-                outcome.map(|outcome| entry(number, outcome, false)),
-            )
+            (plan(number, &format!("Plan {number}")), Vec::new(), health)
         })
         .collect();
-    let view_model = showing(plans);
+    let view_model = showing_plans(plans);
 
     assert_eq!(view_model.overall_status(), expected);
 }
@@ -1680,6 +1701,7 @@ fn should_replace_only_the_entry_of_the_destination_that_finished() {
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: entry_on(2, OutcomeView::Success),
+            health: PlanHealthView::BackedUp,
         },
     );
 
@@ -1790,6 +1812,7 @@ fn sync_replacing_notes() -> Event {
             replaced_local_files: vec!["anna/notes.txt".to_string()],
             ..entry(1, OutcomeView::Success, false)
         },
+        health: PlanHealthView::BackedUp,
     }
 }
 
@@ -1804,6 +1827,7 @@ fn should_keep_telling_which_files_a_sync_replaced_after_the_backup_that_follows
         Event::DestinationFinished {
             plan_id: plan_id(1),
             entry: entry(1, OutcomeView::Success, false),
+            health: PlanHealthView::BackedUp,
         },
     );
 

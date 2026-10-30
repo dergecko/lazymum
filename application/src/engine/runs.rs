@@ -5,6 +5,7 @@ use std::sync::Arc;
 use api::messages::{CommandAccepted, Event, RejectionReason};
 use domain::ids::BackupPlanId;
 use domain::run::execution_record::RunTrigger;
+use domain::run::plan_health::PlanHealth;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc::{self, UnboundedReceiver};
@@ -195,10 +196,19 @@ impl<P: Ports> BackgroundRun<P> {
                         progress: update.progress.to_view(),
                     }
                 }
-                RunEvent::DestinationFinished(record) => Event::DestinationFinished {
-                    plan_id: plan_id.to_view(),
-                    entry: record.to_view(),
-                },
+                RunEvent::DestinationFinished(record) => {
+                    // A history that can't be read now still shows this destination's result.
+                    let latest = self
+                        .backup_run
+                        .latest_records(plan_id)
+                        .await
+                        .unwrap_or_else(|_| vec![record.clone()]);
+                    Event::DestinationFinished {
+                        plan_id: plan_id.to_view(),
+                        entry: record.to_view(),
+                        health: PlanHealth::of(&latest).to_view(),
+                    }
+                }
                 RunEvent::Skipped(record) => Event::RunSkipped {
                     plan_id: plan_id.to_view(),
                     entry: record.to_view(),

@@ -8,7 +8,7 @@ use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{
-    BackupPlaceView, HistoryEntryView, LanguageView, NewestSnapshotView, OutcomeView, PlanView,
+    BackupPlaceView, HistoryEntryView, LanguageView, NewestSnapshotView, PlanHealthView, PlanView,
     PreferencesView, ProgressView, TriggerView,
 };
 
@@ -66,6 +66,8 @@ pub struct PlanCard {
     pub progress: Option<ProgressView>,
     /// The newest history entry on each destination, in the plan's order, for "last backup" and "Resume".
     pub latest_entries: Vec<HistoryEntryView>,
+    /// How the plan is doing, as the engine judged it from the latest entries.
+    pub health: PlanHealthView,
     /// A drive the plan asks first about, plugged in and waiting for "Backup Now".
     pub ready_drive: Option<ReadyDrive>,
     /// The backup folders to choose from, while the list is open.
@@ -74,11 +76,6 @@ pub struct PlanCard {
     pub is_asking_to_sync_first: bool,
     /// Files the last sync replaced that had changed on both computers, until the user dismisses them.
     pub replaced_by_sync: Vec<String>,
-}
-
-/// Whether the destination holds the current files after a run with this outcome.
-pub fn is_backed_up(outcome: &OutcomeView) -> bool {
-    matches!(outcome, OutcomeView::Success | OutcomeView::NothingChanged)
 }
 
 /// How a plan is doing, shown as the colour of its tile.
@@ -121,34 +118,17 @@ pub enum Section {
 }
 
 impl PlanCard {
-    /// How the plan is doing, from the newest entry on each destination.
-    ///
-    /// It failed only when it failed everywhere. Backed up to some places but not others needs attention.
+    /// How the plan is doing, running while the window knows it runs.
     pub fn status(&self) -> PlanStatus {
         if self.run_state != RunState::Idle {
             return PlanStatus::Running;
         }
-        let outcomes: Vec<Option<&OutcomeView>> = self
-            .latest_entries
-            .iter()
-            .map(|entry| entry.outcome.as_ref())
-            .collect();
-        if outcomes.is_empty() {
-            PlanStatus::NotBackedUpYet
-        } else if outcomes.contains(&None) {
-            PlanStatus::Running
-        } else if outcomes
-            .iter()
-            .all(|outcome| outcome.is_some_and(is_backed_up))
-        {
-            PlanStatus::BackedUp
-        } else if outcomes
-            .iter()
-            .all(|outcome| matches!(outcome, Some(OutcomeView::Failed { .. })))
-        {
-            PlanStatus::Failed
-        } else {
-            PlanStatus::NeedsAttention
+        match self.health {
+            PlanHealthView::NotBackedUpYet => PlanStatus::NotBackedUpYet,
+            PlanHealthView::Running => PlanStatus::Running,
+            PlanHealthView::BackedUp => PlanStatus::BackedUp,
+            PlanHealthView::NeedsAttention { .. } => PlanStatus::NeedsAttention,
+            PlanHealthView::Failed => PlanStatus::Failed,
         }
     }
 
@@ -176,6 +156,7 @@ impl PlanCard {
             run_state: RunState::Idle,
             progress: None,
             latest_entries: Vec::new(),
+            health: PlanHealthView::NotBackedUpYet,
             ready_drive: None,
             newest_snapshots: None,
             is_asking_to_sync_first: false,
@@ -802,9 +783,13 @@ impl ViewModel {
     fn answer_query(&mut self, pending: Option<Pending>, result: QueryResult) -> Vec<Outgoing> {
         match (pending, result) {
             (Some(Pending::ListPlans), QueryResult::Plans(plans)) => self.show_plans(plans),
-            (Some(Pending::LatestEntries(plan_id)), QueryResult::History(entries)) => {
+            (
+                Some(Pending::LatestEntries(plan_id)),
+                QueryResult::LatestEntries { entries, health },
+            ) => {
                 if let Some(card) = self.card_mut(plan_id) {
                     card.latest_entries = entries;
+                    card.health = health;
                 }
                 Vec::new()
             }
@@ -1025,11 +1010,16 @@ impl ViewModel {
                     card.progress = Some(progress);
                 }
             }
-            Event::DestinationFinished { plan_id, entry } => {
+            Event::DestinationFinished {
+                plan_id,
+                entry,
+                health,
+            } => {
                 if let Some(history) = self.history_mut(plan_id) {
                     history.add_finished_run(entry.clone());
                 }
                 if let Some(card) = self.card_mut(plan_id) {
+                    card.health = health;
                     if entry.trigger == TriggerView::Sync && !entry.replaced_local_files.is_empty()
                     {
                         card.replaced_by_sync = entry.replaced_local_files.clone();
