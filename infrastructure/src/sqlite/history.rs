@@ -11,7 +11,7 @@ use jiff::Timestamp;
 
 use super::documents::{Document, ExecutionRecordDocument, destination_key};
 use super::repositories::read_document;
-use super::{IntoRepositoryError, SqliteDatabase};
+use super::{OrRepositoryError, SqliteDatabase};
 
 /// The columns a record is queried by, next to its document.
 struct RecordRow {
@@ -32,11 +32,11 @@ impl RecordRow {
                 .destination()
                 .map(destination_key)
                 .transpose()
-                .map_err(IntoRepositoryError::into_repository_error)?,
+                .or_repository_error()?,
             started_at: nanoseconds(record.started_at())?,
             finished_at: record.finished_at().map(nanoseconds).transpose()?,
             document: serde_json::to_string(&ExecutionRecordDocument::from_aggregate(record))
-                .map_err(IntoRepositoryError::into_repository_error)?,
+                .or_repository_error()?,
         })
     }
 }
@@ -80,7 +80,7 @@ impl Repository<ExecutionRecord> for SqliteDatabase {
             )
             .execute(&self.pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
             Ok(())
         }
     }
@@ -95,7 +95,7 @@ impl Repository<ExecutionRecord> for SqliteDatabase {
                 sqlx::query_scalar!("SELECT document FROM execution_records WHERE id = ?", id)
                     .fetch_optional(&self.pool)
                     .await
-                    .map_err(IntoRepositoryError::into_repository_error)?;
+                    .or_repository_error()?;
             document
                 .map(|document| read_document::<ExecutionRecordDocument>(&document))
                 .transpose()
@@ -106,7 +106,7 @@ impl Repository<ExecutionRecord> for SqliteDatabase {
         let documents = sqlx::query_scalar!("SELECT document FROM execution_records")
             .fetch_all(&self.pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
         read_records(&documents)
     }
 
@@ -119,7 +119,7 @@ impl Repository<ExecutionRecord> for SqliteDatabase {
             sqlx::query!("DELETE FROM execution_records WHERE id = ?", id)
                 .execute(&self.pool)
                 .await
-                .map_err(IntoRepositoryError::into_repository_error)?;
+                .or_repository_error()?;
             Ok(())
         }
     }
@@ -146,7 +146,7 @@ impl HistoryRepository for SqliteDatabase {
             )
             .fetch_all(&self.pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
             read_records(&documents)
         }
     }
@@ -156,7 +156,7 @@ impl HistoryRepository for SqliteDatabase {
             sqlx::query_scalar!("SELECT document FROM execution_records WHERE finished_at IS NULL")
                 .fetch_all(&self.pool)
                 .await
-                .map_err(IntoRepositoryError::into_repository_error)?;
+                .or_repository_error()?;
         read_records(&documents)
     }
 
@@ -168,7 +168,7 @@ impl HistoryRepository for SqliteDatabase {
         let plan_id = plan_id.to_string();
         let destination = destination_key(destination);
         async move {
-            let destination = destination.map_err(IntoRepositoryError::into_repository_error)?;
+            let destination = destination.or_repository_error()?;
             let document = sqlx::query_scalar!(
                 "SELECT document FROM execution_records
                  WHERE plan_id = ? AND destination = ?
@@ -179,7 +179,7 @@ impl HistoryRepository for SqliteDatabase {
             )
             .fetch_optional(&self.pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
             document
                 .map(|document| read_document::<ExecutionRecordDocument>(&document))
                 .transpose()

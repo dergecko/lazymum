@@ -7,7 +7,7 @@ use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
 
 use super::documents::{BackupPlaceDocument, Document, PlanDocument};
-use super::{IntoRepositoryError, SqliteDatabase};
+use super::{OrRepositoryError, SqliteDatabase};
 
 /// Implements [`Repository`] for an aggregate stored as a document, given the table's statements.
 ///
@@ -29,11 +29,11 @@ macro_rules! document_repository {
                 let id = Aggregate::id(aggregate).to_string();
                 let document = serde_json::to_string(&<$document>::from_aggregate(aggregate));
                 async move {
-                    let document = document.map_err(IntoRepositoryError::into_repository_error)?;
+                    let document = document.or_repository_error()?;
                     sqlx::query!($save, id, document)
                         .execute(&self.pool)
                         .await
-                        .map_err(IntoRepositoryError::into_repository_error)?;
+                        .or_repository_error()?;
                     Ok(())
                 }
             }
@@ -47,7 +47,7 @@ macro_rules! document_repository {
                     let document = sqlx::query_scalar!($find, id)
                         .fetch_optional(&self.pool)
                         .await
-                        .map_err(IntoRepositoryError::into_repository_error)?;
+                        .or_repository_error()?;
                     document
                         .map(|document| read_document::<$document>(&document))
                         .transpose()
@@ -61,7 +61,7 @@ macro_rules! document_repository {
                     let documents = sqlx::query_scalar!($list)
                         .fetch_all(&self.pool)
                         .await
-                        .map_err(IntoRepositoryError::into_repository_error)?;
+                        .or_repository_error()?;
                     documents
                         .iter()
                         .map(|document| read_document::<$document>(document))
@@ -78,7 +78,7 @@ macro_rules! document_repository {
                     sqlx::query!($delete, id)
                         .execute(&self.pool)
                         .await
-                        .map_err(IntoRepositoryError::into_repository_error)?;
+                        .or_repository_error()?;
                     Ok(())
                 }
             }
@@ -88,8 +88,7 @@ macro_rules! document_repository {
 
 /// Parses a stored document and rebuilds the aggregate through the domain's rules.
 pub(super) fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, RepositoryError> {
-    let document: D =
-        serde_json::from_str(text).map_err(IntoRepositoryError::into_repository_error)?;
+    let document: D = serde_json::from_str(text).or_repository_error()?;
     document
         .into_aggregate()
         .map_err(|error| RepositoryError::Corrupt(error.to_string()))

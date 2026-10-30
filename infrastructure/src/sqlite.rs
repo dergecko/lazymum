@@ -31,14 +31,14 @@ impl SqliteDatabase {
         let pool = SqlitePoolOptions::new()
             .connect_with(options)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
         Self::migrated(pool).await
     }
 
     /// A database that only lives in memory, for tests.
     pub async fn in_memory() -> Result<Self, RepositoryError> {
         let options = SqliteConnectOptions::from_str("sqlite::memory:")
-            .map_err(IntoRepositoryError::into_repository_error)?
+            .or_repository_error()?
             .foreign_keys(true);
         // Every connection would see its own empty database, so exactly one stays open for good.
         let pool = SqlitePoolOptions::new()
@@ -48,7 +48,7 @@ impl SqliteDatabase {
             .max_lifetime(None)
             .connect_with(options)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
         Self::migrated(pool).await
     }
 
@@ -56,7 +56,7 @@ impl SqliteDatabase {
         sqlx::migrate!("./migrations")
             .run(&pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
         Ok(Self { pool })
     }
 }
@@ -86,5 +86,16 @@ impl IntoRepositoryError for MigrateError {
 impl IntoRepositoryError for serde_json::Error {
     fn into_repository_error(self) -> RepositoryError {
         RepositoryError::Corrupt(self.to_string())
+    }
+}
+
+/// Turns a database library result into one with the port's error.
+trait OrRepositoryError<T> {
+    fn or_repository_error(self) -> Result<T, RepositoryError>;
+}
+
+impl<T, E: IntoRepositoryError> OrRepositoryError<T> for Result<T, E> {
+    fn or_repository_error(self) -> Result<T, RepositoryError> {
+        self.map_err(IntoRepositoryError::into_repository_error)
     }
 }
