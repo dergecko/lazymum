@@ -20,7 +20,7 @@ use domain::snapshot::sync_decision::{KnownSnapshot, is_waiting, sync_base};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_util::sync::CancellationToken;
 
-use super::{BackupRun, BackupRunError, RunEvent, RunScope};
+use super::{BackupRun, RunEvent, RunScope};
 use crate::ports::Ports;
 use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
@@ -28,6 +28,7 @@ use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind
 use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::LookupError;
 use crate::use_cases::this_computer::ThisComputer;
 
 /// History records looked at per page while searching for the last sync.
@@ -77,7 +78,7 @@ impl<P: Ports> BackupRun<P> {
         plan_id: BackupPlanId,
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
-    ) -> Result<SyncOutcome, BackupRunError> {
+    ) -> Result<SyncOutcome, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         let last_synced = self.last_synced_snapshot(plan_id).await?;
@@ -110,7 +111,7 @@ impl<P: Ports> BackupRun<P> {
     pub async fn waiting_sync(
         &self,
         plan_id: BackupPlanId,
-    ) -> Result<Option<WaitingSync>, BackupRunError> {
+    ) -> Result<Option<WaitingSync>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         let last_synced = self.last_synced_snapshot(plan_id).await?;
@@ -141,7 +142,7 @@ impl<P: Ports> BackupRun<P> {
         plan_id: BackupPlanId,
         events: &UnboundedSender<RunEvent>,
         stop: &CancellationToken,
-    ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
+    ) -> Result<Vec<ExecutionRecord>, LookupError> {
         self.run(
             plan_id,
             RunTrigger::Manual,

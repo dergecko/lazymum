@@ -109,7 +109,7 @@ async fn should_refuse_to_start_over_an_unknown_plan() {
         .discard_unfinished_snapshots(BackupPlanId::from_uuid(Uuid::from_u128(999)))
         .await;
 
-    assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
+    assert_eq!(result, Err(LookupError::NotFound(EntityKind::Plan)));
 }
 
 #[tokio::test]

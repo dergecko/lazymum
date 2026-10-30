@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{BackupRun, BackupRunError, NewestSnapshot, RunEvent, RunProgress, RunScope};
+use super::{BackupRun, NewestSnapshot, RunEvent, RunProgress, RunScope};
 use crate::ports::file_system::FileSystem;
 use crate::ports::mounted_volumes::MountedVolume;
 use crate::ports::repository::Repository;
@@ -27,6 +27,7 @@ use crate::testing::paths::{absolute_path, at_second};
 use crate::testing::places::folder_destination;
 use crate::testing::stored_plan::StoredPlan;
 use crate::use_cases::EntityKind;
+use crate::use_cases::LookupError;
 
 /// Name of the first snapshot, taken at the fixture's start time.
 const FIRST_SNAPSHOT: &str = "2026-05-12T10-00-00+0200";

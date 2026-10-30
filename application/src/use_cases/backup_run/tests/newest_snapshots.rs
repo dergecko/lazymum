@@ -78,7 +78,7 @@ async fn should_refuse_to_look_for_the_folders_of_an_unknown_plan() {
         .newest_snapshots(BackupPlanId::from_uuid(Uuid::from_u128(999)))
         .await;
 
-    assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
+    assert_eq!(result, Err(LookupError::NotFound(EntityKind::Plan)));
 }
 
 #[tokio::test]

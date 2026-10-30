@@ -10,7 +10,6 @@ use domain::configuration::sources::SourcesError;
 use domain::name::{MAXIMUM_NAME_LENGTH, NameError};
 
 use crate::ports::repository::RepositoryError;
-use crate::use_cases::backup_run::BackupRunError;
 use crate::use_cases::configuration::ConfigurationError;
 use crate::use_cases::drives::DriveError;
 use crate::use_cases::{EntityKind, LookupError};
@@ -169,17 +168,6 @@ impl IntoRejection for LookupError {
                 kind: kind.to_view(),
             },
             LookupError::Repository(error) => error.into_rejection(),
-        }
-    }
-}
-
-impl IntoRejection for BackupRunError {
-    fn into_rejection(self) -> RejectionReason {
-        match self {
-            BackupRunError::NotFound(kind) => RejectionReason::NotFound {
-                kind: kind.to_view(),
-            },
-            BackupRunError::Repository(error) => error.into_rejection(),
         }
     }
 }

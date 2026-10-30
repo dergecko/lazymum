@@ -95,26 +95,6 @@ pub struct NewestSnapshot {
     pub snapshot_folder: Option<AbsolutePath>,
 }
 
-/// Reasons a run could not even start.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum BackupRunError {
-    /// The plan doesn't exist.
-    #[error("{0:?} not found")]
-    NotFound(EntityKind),
-    /// The storage failed.
-    #[error(transparent)]
-    Repository(#[from] RepositoryError),
-}
-
-impl From<LookupError> for BackupRunError {
-    fn from(error: LookupError) -> Self {
-        match error {
-            LookupError::NotFound(kind) => Self::NotFound(kind),
-            LookupError::Repository(error) => Self::Repository(error),
-        }
-    }
-}
-
 /// Runs backup plans on top of the ports.
 pub struct BackupRun<P: Ports> {
     ports: Arc<P>,
@@ -158,7 +138,7 @@ impl<P: Ports> BackupRun<P> {
         scope: RunScope,
         events: UnboundedSender<RunEvent>,
         stop: CancellationToken,
-    ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
+    ) -> Result<Vec<ExecutionRecord>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         if trigger.is_automatic() && self.is_sync_waiting(&plan, computer.id).await? {
@@ -205,7 +185,7 @@ impl<P: Ports> BackupRun<P> {
     pub async fn discard_unfinished_snapshots(
         &self,
         plan_id: BackupPlanId,
-    ) -> Result<(), BackupRunError> {
+    ) -> Result<(), LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         for destination in plan.destinations().list() {
@@ -234,7 +214,7 @@ impl<P: Ports> BackupRun<P> {
     pub async fn newest_snapshots(
         &self,
         plan_id: BackupPlanId,
-    ) -> Result<Vec<NewestSnapshot>, BackupRunError> {
+    ) -> Result<Vec<NewestSnapshot>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let mut folders = Vec::new();
         for destination in plan.destinations().list() {
@@ -247,7 +227,7 @@ impl<P: Ports> BackupRun<P> {
     pub async fn latest_records(
         &self,
         plan_id: BackupPlanId,
-    ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
+    ) -> Result<Vec<ExecutionRecord>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let mut records = Vec::new();
         for destination in plan.destinations().list() {
@@ -280,8 +260,8 @@ impl<P: Ports> BackupRun<P> {
         outcome
     }
 
-    async fn load_plan(&self, plan_id: BackupPlanId) -> Result<BackupPlan, BackupRunError> {
-        Ok(find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?)
+    async fn load_plan(&self, plan_id: BackupPlanId) -> Result<BackupPlan, LookupError> {
+        find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await
     }
 
     async fn run_on_destination(
