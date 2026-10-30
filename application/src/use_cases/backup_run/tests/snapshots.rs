@@ -367,7 +367,7 @@ async fn should_refuse_to_run_an_unknown_plan() {
         )
         .await;
 
-    assert_eq!(result, Err(BackupRunError::NotFound(EntityKind::Plan)));
+    assert_eq!(result, Err(LookupError::NotFound(EntityKind::Plan)));
 }
 
 /// A short label per event, ignoring progress, to check the order of milestones.
