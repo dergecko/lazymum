@@ -4,14 +4,14 @@ use application::ports::repository::RepositoryError;
 use application::ports::this_computer::ComputerIdRepository;
 use domain::ids::ComputerId;
 
-use super::{IntoRepositoryError, SqliteDatabase};
+use super::{OrRepositoryError, SqliteDatabase};
 
 impl ComputerIdRepository for SqliteDatabase {
     async fn load(&self) -> Result<Option<ComputerId>, RepositoryError> {
         let stored = sqlx::query_scalar!("SELECT computer_id FROM this_computer WHERE id = 1")
             .fetch_optional(&self.pool)
             .await
-            .map_err(IntoRepositoryError::into_repository_error)?;
+            .or_repository_error()?;
         stored
             .map(|text| {
                 text.parse().map_err(|error: domain::ids::InvalidId| {
@@ -30,7 +30,7 @@ impl ComputerIdRepository for SqliteDatabase {
         )
         .execute(&self.pool)
         .await
-        .map_err(IntoRepositoryError::into_repository_error)?;
+        .or_repository_error()?;
         Ok(())
     }
 }
