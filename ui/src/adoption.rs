@@ -5,12 +5,9 @@ use std::path::PathBuf;
 use api::ids::BackupPlaceId;
 use api::messages::RejectionReason;
 use api::views::{
-    ConnectedDriveView, DestinationChoiceView, DestinationView, PlanAdoptionView, PlanOnPlaceView,
-    PlanOptionsView, SourceView, UsbTriggerModeView,
+    ConnectedDriveView, DEFAULT_VERSIONS_TO_KEEP, DestinationChoiceView, DestinationView,
+    PlanAdoptionView, PlanOnPlaceView, PlanOptionsView, SourceView, UsbTriggerModeView,
 };
-
-/// Versions kept when the backup doesn't tell.
-const DEFAULT_VERSIONS_TO_KEEP: u8 = 3;
 
 /// Where the backups are looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]

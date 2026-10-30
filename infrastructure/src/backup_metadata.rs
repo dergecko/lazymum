@@ -3,7 +3,6 @@
 mod manifest;
 
 use std::future::Future;
-use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
 
 use application::ports::backup_metadata::{BackupMetadata, BackupMetadataError, RecordedManifest};
@@ -107,8 +106,7 @@ fn plan_marker_from(object: &Object) -> Result<PlanMarker, BackupMetadataError> 
             .get("versions_to_keep")
             .and_then(Value::as_u64)
             .and_then(|count| u8::try_from(count).ok())
-            .and_then(NonZeroU8::new)
-            .map(RetentionPolicy::new),
+            .and_then(|count| RetentionPolicy::new(count).ok()),
     })
 }
 

@@ -201,8 +201,11 @@ pub enum RejectionReason {
     },
     /// An interval schedule has zero hours.
     ZeroHourInterval,
-    /// A plan keeps zero versions.
-    ZeroVersionsToKeep,
+    /// A plan keeps no version or more than the maximum.
+    VersionsToKeepOutOfRange {
+        /// The most versions a plan may keep.
+        maximum: u8,
+    },
     /// The item doesn't exist.
     NotFound {
         /// What was looked for.

@@ -1,7 +1,5 @@
 //! Storing a plan with its backup places, for tests.
 
-use std::num::NonZeroU8;
-
 use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::{BackupPlan, PlanSettings, UsbTriggerMode};
 use domain::configuration::destinations::{Destination, Destinations};
@@ -144,9 +142,7 @@ impl StoredPlan {
             Destinations::new(self.destinations).unwrap(),
             PlanSettings {
                 schedule: self.schedule,
-                retention_policy: RetentionPolicy::new(
-                    NonZeroU8::new(self.versions_to_keep).unwrap(),
-                ),
+                retention_policy: RetentionPolicy::new(self.versions_to_keep).unwrap(),
                 usb_trigger_mode: self.usb_trigger_mode,
             },
         );

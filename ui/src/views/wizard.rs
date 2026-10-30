@@ -2,16 +2,14 @@
 
 use std::path::PathBuf;
 
-use api::views::{PlaceKindView, UsbTriggerModeView};
+use api::views::{MAXIMUM_VERSIONS_TO_KEEP, PlaceKindView, UsbTriggerModeView};
 use eframe::egui::{self, Color32, CornerRadius, DragValue, Margin, RichText, Stroke};
 
 use super::{FolderKind, UserAction, tiles};
 use crate::localization::Localization;
 use crate::text::{Describe, WEEKDAYS, describe_schedule};
 use crate::theme;
-use crate::wizard::{
-    ChosenPlace, MAXIMUM_VERSIONS_TO_KEEP, PlaceChoice, ScheduleChoice, Wizard, WizardStep,
-};
+use crate::wizard::{ChosenPlace, PlaceChoice, ScheduleChoice, Wizard, WizardStep};
 
 /// How many steps the wizard has.
 const STEP_COUNT: usize = 5;

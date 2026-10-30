@@ -108,6 +108,12 @@ pub struct PlanSettingsView {
     pub options: PlanOptionsView,
 }
 
+/// Versions a new plan keeps unless the user chooses otherwise.
+pub const DEFAULT_VERSIONS_TO_KEEP: u8 = 3;
+
+/// Most versions a plan may keep. The engine refuses more.
+pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
+
 /// When a plan runs, how many versions it keeps, and what a plugged-in drive does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanOptionsView {

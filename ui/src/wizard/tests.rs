@@ -177,7 +177,7 @@ fn should_build_the_chosen_schedule(choice: ScheduleChoice, expected: Option<Sch
 #[test_case(RejectionReason::PathNotAbsolute { path: "/mnt/nas".into() }, WizardStep::Destinations ; "invalid destination folder")]
 #[test_case(RejectionReason::DestinationInsideSource { destination: "/mnt/nas".into(), source_folder: "/mnt".into() }, WizardStep::Destinations ; "destination inside source")]
 #[test_case(RejectionReason::NoWeekdaysSelected, WizardStep::Schedule ; "no weekdays")]
-#[test_case(RejectionReason::ZeroVersionsToKeep, WizardStep::VersionsToKeep ; "zero versions")]
+#[test_case(RejectionReason::VersionsToKeepOutOfRange { maximum: 50 }, WizardStep::VersionsToKeep ; "versions out of range")]
 #[test_case(RejectionReason::NameTaken { name: "Documents".to_string() }, WizardStep::Summary ; "name taken")]
 fn should_show_a_rejection_on_the_step_it_concerns(reason: RejectionReason, expected: WizardStep) {
     let mut wizard = Wizard {

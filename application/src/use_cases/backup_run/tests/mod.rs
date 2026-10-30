@@ -1,4 +1,3 @@
-use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use domain::absolute_path::AbsolutePath;
@@ -50,7 +49,7 @@ fn daily_marker(plan_id: BackupPlanId) -> PlanMarker {
     PlanMarker {
         plan_id,
         plan_name: Some(Name::new("Daily").unwrap()),
-        retention_policy: Some(RetentionPolicy::new(NonZeroU8::new(3).unwrap())),
+        retention_policy: Some(RetentionPolicy::new(3).unwrap()),
     }
 }
 

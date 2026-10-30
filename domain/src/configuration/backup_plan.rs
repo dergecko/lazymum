@@ -181,7 +181,6 @@ mod tests {
     use super::*;
     use crate::test_support::{absolute_path, destination};
     use jiff::civil::time;
-    use std::num::NonZeroU8;
     use uuid::Uuid;
 
     fn plan(schedule: Option<Schedule>) -> BackupPlan {
@@ -192,7 +191,7 @@ mod tests {
             Destinations::new(vec![destination(1, None)]).unwrap(),
             PlanSettings {
                 schedule,
-                retention_policy: RetentionPolicy::new(NonZeroU8::new(3).unwrap()),
+                retention_policy: RetentionPolicy::new(3).unwrap(),
                 usb_trigger_mode: UsbTriggerMode::StartAtOnce,
             },
         )
@@ -226,7 +225,7 @@ mod tests {
         let mut plan = plan(None);
         let settings = PlanSettings {
             schedule: Some(daily_at_eight()),
-            retention_policy: RetentionPolicy::new(NonZeroU8::new(7).unwrap()),
+            retention_policy: RetentionPolicy::new(7).unwrap(),
             usb_trigger_mode: UsbTriggerMode::AskFirst,
         };
 

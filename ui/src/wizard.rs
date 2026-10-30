@@ -4,15 +4,12 @@ use std::path::PathBuf;
 
 use api::messages::RejectionReason;
 use api::views::{
-    BackupPlaceView, DestinationChoiceView, DestinationView, PlaceKindView, PlanChoicesView,
-    PlanOptionsView, PlanSettingsView, ScheduleView, TimeOfDayView, UsbTriggerModeView,
-    WeekdayView,
+    BackupPlaceView, DEFAULT_VERSIONS_TO_KEEP, DestinationChoiceView, DestinationView,
+    MAXIMUM_VERSIONS_TO_KEEP, PlaceKindView, PlanChoicesView, PlanOptionsView, PlanSettingsView,
+    ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
 };
 
 use crate::localization::Localization;
-
-/// Most versions the wizard lets the user keep.
-pub const MAXIMUM_VERSIONS_TO_KEEP: u8 = 50;
 
 /// The wizard's steps in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +126,7 @@ impl Default for Wizard {
                 WeekdayView::Friday,
             ],
             hours: 6,
-            versions_to_keep: 3,
+            versions_to_keep: DEFAULT_VERSIONS_TO_KEEP,
             rejection: None,
             is_creating: false,
             typed_name: None,
@@ -407,7 +404,7 @@ impl Wizard {
             RejectionReason::NoWeekdaysSelected
             | RejectionReason::InvalidTimeOfDay { .. }
             | RejectionReason::ZeroHourInterval => WizardStep::Schedule,
-            RejectionReason::ZeroVersionsToKeep => WizardStep::VersionsToKeep,
+            RejectionReason::VersionsToKeepOutOfRange { .. } => WizardStep::VersionsToKeep,
             RejectionReason::EmptyName
             | RejectionReason::NameTooLong { .. }
             | RejectionReason::NameTaken { .. } => WizardStep::Summary,

@@ -214,8 +214,6 @@ impl<P: Ports> Configuration<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU8;
-
     use domain::configuration::backup_plan::{DestinationInsideSource, UsbTriggerMode};
     use domain::configuration::retention_policy::RetentionPolicy;
     use domain::configuration::schedule::Schedule;
@@ -233,7 +231,7 @@ mod tests {
     ) -> PlanSettings {
         PlanSettings {
             schedule,
-            retention_policy: RetentionPolicy::new(NonZeroU8::new(versions_to_keep).unwrap()),
+            retention_policy: RetentionPolicy::new(versions_to_keep).unwrap(),
             usb_trigger_mode,
         }
     }

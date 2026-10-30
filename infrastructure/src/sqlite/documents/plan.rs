@@ -165,14 +165,12 @@ impl Document for PlanDocument {
     }
 
     fn into_aggregate(self) -> Result<BackupPlan, CorruptDocument> {
-        let versions_to_keep =
-            NonZeroU8::new(self.versions_to_keep).ok_or("zero versions to keep")?;
         let settings = PlanSettings {
             schedule: self
                 .schedule
                 .map(ScheduleDocument::into_schedule)
                 .transpose()?,
-            retention_policy: RetentionPolicy::new(versions_to_keep),
+            retention_policy: RetentionPolicy::new(self.versions_to_keep)?,
             usb_trigger_mode: match self.usb_trigger_mode {
                 UsbTriggerModeDocument::StartAtOnce => UsbTriggerMode::StartAtOnce,
                 UsbTriggerModeDocument::AskFirst => UsbTriggerMode::AskFirst,

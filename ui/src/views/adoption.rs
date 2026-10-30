@@ -9,7 +9,7 @@ use crate::adoption::Adoption;
 use crate::localization::Localization;
 use crate::text::{Describe, day_and_time};
 use crate::theme;
-use crate::wizard::MAXIMUM_VERSIONS_TO_KEEP;
+use api::views::MAXIMUM_VERSIONS_TO_KEEP;
 
 /// Draws the screen. Form fields change it directly, the rest is returned as actions.
 pub(crate) fn show(
