@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/dergecko/lazymum/compare/v0.1.2...v0.1.3) - 2026-10-30
+
+### Added
+
+- *(domain)* tell automatic triggers and the origin of an unfinished snapshot
+
+### Fixed
+
+- *(infrastructure)* ask the folder for free space so network shares work
+
+### Other
+
+- *(application)* retry an unreadable drive marker after fixed delays
+- *(domain)* add up change counts
+- *(domain)* find the manifest and snapshot info inside a snapshot folder
+- *(domain)* find snapshot folders inside a plan folder
+- *(domain)* name a folder place in the domain
+- *(domain)* group schedule, retention and usb trigger mode as plan settings
+- *(domain)* let a destination find its folder below its place
+- *(domain)* clamp a run's finish time to its start
+- *(application)* inline the single use of plans_matching
+- *(application)* let the run scope and the record decide in a backup run
+
 ## [0.1.2](https://github.com/dergecko/lazymum/compare/v0.1.1...v0.1.2) - 2026-10-29
 
 ### Added
