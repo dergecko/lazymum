@@ -90,7 +90,9 @@ macro_rules! document_repository {
 pub(super) fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, RepositoryError> {
     let document: D =
         serde_json::from_str(text).map_err(IntoRepositoryError::into_repository_error)?;
-    document.into_aggregate().map_err(RepositoryError::Corrupt)
+    document
+        .into_aggregate()
+        .map_err(|error| RepositoryError::Corrupt(error.to_string()))
 }
 
 document_repository!(
