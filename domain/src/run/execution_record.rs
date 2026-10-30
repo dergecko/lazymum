@@ -119,6 +119,11 @@ impl RunOutcome {
         }
     }
 
+    /// Whether the destination holds every current file afterwards, so nothing needs the user.
+    pub fn backs_up_everything(&self) -> bool {
+        matches!(self, Self::Success | Self::NothingChanged)
+    }
+
     /// Whether the destination holds a complete snapshot of the sources afterwards, new or not.
     pub fn completes_snapshot(&self) -> bool {
         matches!(
@@ -512,6 +517,14 @@ mod tests {
     #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
     fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
         assert_eq!(outcome.leaves_resumable_snapshot(), expected);
+    }
+
+    #[test_case(RunOutcome::Success, true ; "success")]
+    #[test_case(RunOutcome::NothingChanged, true ; "nothing changed")]
+    #[test_case(RunOutcome::PartialFailure { failed_files: vec![failed_file("mail.pst")] }, false ; "partial failure")]
+    #[test_case(RunOutcome::Stopped, false ; "stopped")]
+    fn should_tell_whether_an_outcome_backs_up_everything(outcome: RunOutcome, expected: bool) {
+        assert_eq!(outcome.backs_up_everything(), expected);
     }
 
     #[test_case(RunTrigger::Schedule, true ; "schedule")]
