@@ -43,9 +43,9 @@ impl<P: Ports> BackupRun<P> {
     pub(super) async fn prepare_snapshot(
         &self,
         target: &Target<'_>,
-        sources_to_back_up: &Sources,
         layout: &DestinationLayout,
     ) -> Result<PreparedSnapshot, (RunOutcome, RunStatistics)> {
+        let sources_to_back_up = target.plan.sources();
         let previous_snapshot_folder = layout
             .finished_snapshots
             .last()

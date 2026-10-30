@@ -13,7 +13,6 @@ use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destinations::Destination;
-use domain::configuration::sources::Sources;
 use domain::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
 use domain::run::execution_record::{
     ExecutionRecord, FailureReason, RunOutcome, RunStatistics, RunTrigger, SkipReason,
@@ -169,10 +168,7 @@ impl<P: Ports> BackupRun<P> {
                 events: &events,
                 stop: &stop,
             };
-            records.push(
-                self.run_on_destination(&target, plan.sources(), trigger)
-                    .await?,
-            );
+            records.push(self.run_on_destination(&target, trigger).await?);
         }
         Ok(records)
     }
@@ -266,16 +262,14 @@ impl<P: Ports> BackupRun<P> {
     async fn run_on_destination(
         &self,
         target: &Target<'_>,
-        sources: &Sources,
         trigger: RunTrigger,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let layout = self.inspect_destination(target).await;
         let is_resumed = matches!(&layout, Ok(layout) if layout.resumable_snapshot.is_some());
-        let resumed_from = match &layout {
-            Ok(layout) if layout.resumable_snapshot.is_some() => {
-                self.first_attempt_of_unfinished_snapshot(target).await?
-            }
-            _ => None,
+        let resumed_from = if is_resumed {
+            self.first_attempt_of_unfinished_snapshot(target).await?
+        } else {
+            None
         };
         let mut record = ExecutionRecord::start(
             self.ports.id_generator().new_id(),
@@ -294,7 +288,7 @@ impl<P: Ports> BackupRun<P> {
 
         let (outcome, statistics) = match layout {
             Ok(layout) => {
-                let (outcome, statistics) = self.write_snapshot(target, sources, layout).await;
+                let (outcome, statistics) = self.write_snapshot(target, layout).await;
                 let outcome = self
                     .unless_drive_was_removed(target.destination, outcome)
                     .await;
@@ -328,10 +322,9 @@ impl<P: Ports> BackupRun<P> {
     async fn write_snapshot(
         &self,
         target: &Target<'_>,
-        sources: &Sources,
         layout: DestinationLayout,
     ) -> (RunOutcome, RunStatistics) {
-        let prepared = match self.prepare_snapshot(target, sources, &layout).await {
+        let prepared = match self.prepare_snapshot(target, &layout).await {
             Ok(prepared) => prepared,
             Err(early_end) => return early_end,
         };
