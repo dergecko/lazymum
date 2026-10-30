@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::OnceLock;
 
 use application::ports::file_system::{FileSystem, FileSystemErrorKind};
@@ -10,7 +9,7 @@ use jiff::Timestamp;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
-use super::LocalFileSystem;
+use super::{LocalFileSystem, create_parent, create_symbolic_link};
 
 /// A temporary folder, deleted when the fixture is dropped.
 struct LocalFixture {
@@ -31,12 +30,6 @@ impl LocalFixture {
     }
 }
 
-fn create_parent(path: &Path) {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-}
-
 /// Whether this machine lets the current user create symbolic links, e.g. not on Windows without permission.
 fn symbolic_links_are_allowed() -> bool {
     static ALLOWED: OnceLock<bool> = OnceLock::new();
@@ -44,17 +37,6 @@ fn symbolic_links_are_allowed() -> bool {
         let folder = tempfile::tempdir().unwrap();
         create_symbolic_link("target", &folder.path().join("link")).is_ok()
     })
-}
-
-fn create_symbolic_link(target_path: &str, link: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(target_path, link)
-    }
-    #[cfg(windows)]
-    {
-        std::os::windows::fs::symlink_file(target_path, link)
-    }
 }
 
 impl FileSystemFixture for LocalFixture {
@@ -69,14 +51,14 @@ impl FileSystemFixture for LocalFixture {
     }
 
     fn add_file(&self, path: &AbsolutePath, contents: &[u8], last_modified_at: Timestamp) {
-        create_parent(path.as_path());
+        create_parent(path.as_path()).unwrap();
         std::fs::write(path.as_path(), contents).unwrap();
         let modified = FileTime::from_unix_time(last_modified_at.as_second(), 0);
         filetime::set_file_mtime(path.as_path(), modified).unwrap();
     }
 
     fn add_symbolic_link(&self, path: &AbsolutePath, target_path: &str) {
-        create_parent(path.as_path());
+        create_parent(path.as_path()).unwrap();
         create_symbolic_link(target_path, path.as_path()).unwrap();
     }
 

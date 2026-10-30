@@ -38,6 +38,15 @@ pub(crate) async fn blocking<T: Send + 'static, E: From<FileSystemError> + Send 
         })
 }
 
+/// Runs a blocking file system call on `path`, reporting its error at `path`.
+async fn blocking_at(
+    path: &AbsolutePath,
+    operation: fn(&Path) -> io::Result<()>,
+) -> Result<(), FileSystemError> {
+    let path = path.as_path().to_path_buf();
+    blocking(move || operation(&path).map_err(|error| error.at(&path))).await
+}
+
 pub(crate) fn create_parent(path: &Path) -> Result<(), FileSystemError> {
     match path.parent() {
         Some(parent) => std::fs::create_dir_all(parent).map_err(|error| error.at(parent)),
@@ -135,24 +144,21 @@ impl FileSystem for LocalFileSystem {
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        let path = path.as_path().to_path_buf();
-        blocking(move || std::fs::remove_file(&path).map_err(|error| error.at(&path)))
+        blocking_at(path, |path| std::fs::remove_file(path))
     }
 
     fn remove_directory_recursively(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        let path = path.as_path().to_path_buf();
-        blocking(move || std::fs::remove_dir_all(&path).map_err(|error| error.at(&path)))
+        blocking_at(path, |path| std::fs::remove_dir_all(path))
     }
 
     fn create_directory_all(
         &self,
         path: &AbsolutePath,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
-        let path = path.as_path().to_path_buf();
-        blocking(move || std::fs::create_dir_all(&path).map_err(|error| error.at(&path)))
+        blocking_at(path, |path| std::fs::create_dir_all(path))
     }
 
     fn list_directory_names(
