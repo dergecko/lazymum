@@ -15,9 +15,12 @@ use domain::configuration::backup_place::BackupPlace;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::ids::BackupPlanId;
 use domain::name::Name;
-use domain::run::execution_record::ExecutionRecord;
+use domain::run::execution_record::{ExecutionRecord, RunTrigger, SkipReason};
 
+use crate::ports::Ports;
+use crate::ports::clock::Clock;
 use crate::ports::history_repository::{HistoryRepository, Page};
+use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
 
 /// Records read at once when looking back through a plan's history.
@@ -74,6 +77,24 @@ pub(crate) async fn is_name_taken<T: Aggregate + Named>(
         .await?
         .iter()
         .any(|aggregate| Some(aggregate.id()) != except && aggregate.name().is_same_as(name)))
+}
+
+/// Stores that a run of the whole plan was skipped, timed now.
+pub(crate) async fn record_skipped(
+    ports: &impl Ports,
+    plan_id: BackupPlanId,
+    trigger: RunTrigger,
+    reason: SkipReason,
+) -> Result<ExecutionRecord, RepositoryError> {
+    let skipped = ExecutionRecord::skipped(
+        ports.id_generator().new_id(),
+        plan_id,
+        trigger,
+        ports.clock().now().timestamp(),
+        reason,
+    );
+    ports.history().save(&skipped).await?;
+    Ok(skipped)
 }
 
 /// What `pick` finds in the newest record of the plan it finds anything in, page by page.
