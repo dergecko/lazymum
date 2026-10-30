@@ -74,6 +74,16 @@ pub enum RunScope {
     OnlyDrive(BackupPlaceId),
 }
 
+impl RunScope {
+    /// Whether the run backs up to this destination.
+    pub fn includes(self, destination: &Destination) -> bool {
+        match self {
+            Self::AllDestinations => true,
+            Self::OnlyDrive(device_id) => destination.is_at(device_id),
+        }
+    }
+}
+
 /// A plan's newest finished snapshot on one destination, for opening it in a file manager.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewestSnapshot {
@@ -151,9 +161,7 @@ impl<P: Ports> BackupRun<P> {
     ) -> Result<Vec<ExecutionRecord>, BackupRunError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
-        if matches!(trigger, RunTrigger::Schedule | RunTrigger::UsbDrive)
-            && self.is_sync_waiting(&plan, computer.id).await?
-        {
+        if trigger.is_automatic() && self.is_sync_waiting(&plan, computer.id).await? {
             let skipped = ExecutionRecord::skipped(
                 ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
                 plan_id,
@@ -172,9 +180,7 @@ impl<P: Ports> BackupRun<P> {
             if stop.is_cancelled() {
                 break;
             }
-            if let RunScope::OnlyDrive(device_id) = scope
-                && !destination.is_at(device_id)
-            {
+            if !scope.includes(destination) {
                 continue;
             }
             let target = Target {
@@ -336,9 +342,7 @@ impl<P: Ports> BackupRun<P> {
             .history()
             .latest_for_destination(target.plan.id(), target.destination)
             .await?;
-        Ok(latest
-            .filter(|record| record.outcome().is_none() || record.leaves_resumable_snapshot())
-            .map(|record| record.resumed_from().unwrap_or(record.id())))
+        Ok(latest.and_then(|record| record.unfinished_snapshot_origin()))
     }
 
     /// Writes or continues one snapshot. File system problems become the outcome instead of an error.
