@@ -9,9 +9,6 @@ use api::views::{
     PlanOptionsView, SourceView, UsbTriggerModeView,
 };
 
-/// Name of the folder holding the backups on a place, which users may pick instead of the place itself.
-const BACKUP_FOLDER_NAME: &str = "lazymum";
-
 /// Versions kept when the backup doesn't tell.
 const DEFAULT_VERSIONS_TO_KEEP: u8 = 3;
 
@@ -80,13 +77,17 @@ pub struct Adoption {
 }
 
 impl Adoption {
-    /// Looks in `folder`, or in the folder above it when the user picked the `lazymum` folder itself.
+    /// Looks in the folder the user picked.
     pub fn look_in_folder(&mut self, folder: PathBuf) {
-        let folder = match (folder.file_name(), folder.parent()) {
-            (Some(name), Some(parent)) if name == BACKUP_FOLDER_NAME => parent.to_path_buf(),
-            _ => folder,
-        };
         self.look_in(AdoptionPlace::Folder(folder));
+    }
+
+    /// Shows the plans the engine found, and backs up to the folder it found them in.
+    pub fn show_found(&mut self, folder: PathBuf, plans: Vec<PlanOnPlaceView>) {
+        if let Some(AdoptionPlace::Folder(picked)) = self.place.as_mut() {
+            *picked = folder;
+        }
+        self.found = Some(plans);
     }
 
     /// Looks on a drive this computer knows.
@@ -205,10 +206,11 @@ mod tests {
     }
 
     #[test]
-    fn should_look_above_the_backup_folder_when_it_was_picked() {
+    fn should_back_up_to_the_folder_the_engine_found_the_plans_in() {
         let mut adoption = Adoption::default();
-
         adoption.look_in_folder(PathBuf::from("/mnt/nas/lazymum"));
+
+        adoption.show_found(PathBuf::from("/mnt/nas"), Vec::new());
 
         assert_eq!(
             adoption.place,

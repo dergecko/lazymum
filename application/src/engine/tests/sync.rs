@@ -39,13 +39,18 @@ async fn should_list_the_plans_on_a_place_with_their_newest_backup() {
 
     let answer = fixture
         .query(Query::ListPlansOnPlace {
-            folder: path("/mnt/nas"),
+            folder: path("/mnt/nas/lazymum"),
         })
         .await;
 
-    let QueryResult::PlansOnPlace(plans) = answer else {
+    let QueryResult::PlansOnPlace { folder, plans } = answer else {
         panic!("unexpected answer {answer:?}");
     };
+    assert_eq!(
+        folder,
+        path("/mnt/nas"),
+        "the place above the picked lazymum folder"
+    );
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].plan_id, desktop_plan_id());
     assert_eq!(plans[0].plan_name.as_deref(), Some("Photos"));

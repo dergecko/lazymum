@@ -846,9 +846,9 @@ impl ViewModel {
                 }
                 Vec::new()
             }
-            (Some(Pending::PlansOnPlace), QueryResult::PlansOnPlace(plans)) => {
+            (Some(Pending::PlansOnPlace), QueryResult::PlansOnPlace { folder, plans }) => {
                 if let Some(adoption) = self.adoption.as_mut() {
-                    adoption.found = Some(plans);
+                    adoption.show_found(folder, plans);
                 }
                 Vec::new()
             }

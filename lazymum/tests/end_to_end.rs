@@ -486,7 +486,7 @@ async fn should_sync_two_computers_through_one_place() {
     desktop.run(plan_id).await;
     let laptop = start_laptop_sharing(&desktop).await;
 
-    let QueryResult::PlansOnPlace(found) = laptop
+    let QueryResult::PlansOnPlace { plans: found, .. } = laptop
         .engine
         .query(Query::ListPlansOnPlace {
             folder: laptop.nas.clone(),
