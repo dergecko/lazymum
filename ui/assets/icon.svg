@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD39A"/>
+      <stop offset="1" stop-color="#FF8A6E"/>
+    </linearGradient>
+    <linearGradient id="cup" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#FFF1E6"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#background)"/>
+
+  <!-- Sleepy z z -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" opacity="0.9">
+    <path d="M362 112 h34 l-34 38 h34"/>
+    <path d="M412 66 h24 l-24 27 h24"/>
+  </g>
+
+  <!-- Steam curling into a backup arrow -->
+  <g fill="#FFFFFF">
+    <path d="M202 219 A68 68 0 1 1 295 194" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+    <path d="M281 222 L322 200 L274 174 Z" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Saucer -->
+  <ellipse cx="240" cy="404" rx="150" ry="26" fill="#FFFFFF" opacity="0.95"/>
+
+  <!-- Handle -->
+  <circle cx="346" cy="306" r="38" fill="none" stroke="#FFFFFF" stroke-width="22"/>
+
+  <!-- Cup -->
+  <path d="M120 256 H360 V292 C360 352 318 396 262 396 H218 C162 396 120 352 120 292 Z" fill="url(#cup)"/>
+  <rect x="120" y="252" width="240" height="14" rx="7" fill="#FFFFFF"/>
+
+  <!-- Heart for mum -->
+  <path d="M240 352 C206 330 196 314 196 300 C196 287 206 278 218 278 C228 278 236 284 240 292 C244 284 252 278 262 278 C274 278 284 287 284 300 C284 314 274 330 240 352 Z" fill="#FF7A6B"/>
+</svg>

@@ -4556,6 +4556,7 @@ dependencies = [
  "api",
  "eframe",
  "fluent-bundle",
+ "image",
  "jiff",
  "open",
  "rfd",

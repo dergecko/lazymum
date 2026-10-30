@@ -7,6 +7,8 @@ use crate::localization::Localization;
 use crate::theme;
 use crate::view_model::{PlanStatus, Section, ViewModel};
 
+/// Width and height of the logo next to the app's name.
+const LOGO_SIZE: f32 = 44.0;
 /// Height of a section's button.
 const ITEM_HEIGHT: f32 = 44.0;
 
@@ -23,7 +25,7 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction>
     let localization = &view_model.localization;
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        theme::icon_badge(ui, "♥", theme::SUCCESS, theme::SUCCESS_TINT, 44.0, false);
+        logo(ui);
         ui.label(RichText::new("lazymum").size(24.0).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if language::flag_button(ui, localization) {
@@ -43,6 +45,55 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction>
         status_card(ui, view_model.overall_status(), localization);
     });
     actions
+}
+
+/// The app's icon next to its name, scaled once to the screen's pixel size and kept in egui's memory.
+fn logo(ui: &mut egui::Ui) {
+    // Pixels per point is part of the id, so moving to a screen with another scale scales again.
+    let pixel_size = (LOGO_SIZE * ui.ctx().pixels_per_point()).round() as u32;
+    let id = egui::Id::new(("logo", pixel_size));
+    // Loading the texture inside `data` would lock the context twice.
+    let stored: Option<egui::TextureHandle> = ui.ctx().data(|data| data.get_temp(id));
+    let texture = stored.unwrap_or_else(|| {
+        let texture = ui.ctx().load_texture(
+            "logo",
+            scaled_icon(pixel_size),
+            egui::TextureOptions::LINEAR,
+        );
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(id, texture.clone()));
+        texture
+    });
+    ui.add(egui::Image::new(&texture).fit_to_exact_size(egui::vec2(LOGO_SIZE, LOGO_SIZE)));
+}
+
+/// The app's icon resized to `pixel_size` on the CPU, since the GPU's plain linear shrinking looks jagged.
+fn scaled_icon(pixel_size: u32) -> egui::ColorImage {
+    let icon = crate::application_icon();
+    let mut full_size = image::RgbaImage::from_raw(icon.width, icon.height, icon.rgba)
+        .expect("the icon's pixels match its size");
+    // Transparent pixels are black, so without premultiplying they darken the rounded edge.
+    for pixel in full_size.pixels_mut() {
+        let [red, green, blue, alpha] = pixel.0;
+        let premultiply = |channel: u8| (u16::from(channel) * u16::from(alpha) / 255) as u8;
+        pixel.0 = [
+            premultiply(red),
+            premultiply(green),
+            premultiply(blue),
+            alpha,
+        ];
+    }
+    // Triangle has no negative lobes, so unlike Lanczos it draws no dark halo.
+    let scaled = image::imageops::resize(
+        &full_size,
+        pixel_size,
+        pixel_size,
+        image::imageops::FilterType::Triangle,
+    );
+    egui::ColorImage::from_rgba_premultiplied(
+        [pixel_size as usize, pixel_size as usize],
+        scaled.as_raw(),
+    )
 }
 
 /// A full width button with an icon, filled while its section is shown. Returns whether it was clicked.
