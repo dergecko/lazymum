@@ -56,23 +56,13 @@ pub(super) fn walk(root: &Path) -> Result<WalkedTree, FileSystemError> {
             }
         }
     }
-    walked
-        .files
-        .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
-    walked
-        .unreadable_entries
-        .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+    walked.sort();
     Ok(walked)
 }
 
-/// The entry's path below the root, `/`-separated. Names that aren't valid Unicode are lossily converted.
+/// The entry's path below the root.
 fn relative_path(root: &Path, path: &Path) -> Option<RelativePath> {
-    let relative = path.strip_prefix(root).ok()?;
-    let components: Vec<String> = relative
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    RelativePath::new(&components.join("/")).ok()
+    RelativePath::from_path(path.strip_prefix(root).ok()?).ok()
 }
 
 fn read_entry(

@@ -279,7 +279,7 @@ impl State {
             let Ok(relative) = path.strip_prefix(root.as_path()) else {
                 continue;
             };
-            let Some(relative_path) = to_relative_path(relative) else {
+            let Ok(relative_path) = RelativePath::from_path(relative) else {
                 continue;
             };
             if self.unreadable_paths.contains(path) {
@@ -311,12 +311,7 @@ impl State {
                 }),
             }
         }
-        walked
-            .files
-            .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
-        walked
-            .unreadable_entries
-            .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+        walked.sort();
         Ok(walked)
     }
 
@@ -487,15 +482,6 @@ fn error(path: &Path, kind: FileSystemErrorKind) -> FileSystemError {
         path: path.to_path_buf(),
         kind,
     }
-}
-
-/// Joins the components with `/`. `None` for the root itself.
-fn to_relative_path(relative: &Path) -> Option<RelativePath> {
-    let components: Vec<String> = relative
-        .components()
-        .map(|component| component.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    RelativePath::new(&components.join("/")).ok()
 }
 
 impl FileSystem for InMemoryFileSystem {

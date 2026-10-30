@@ -59,6 +59,16 @@ pub struct WalkedTree {
     pub unreadable_entries: Vec<UnreadableEntry>,
 }
 
+impl WalkedTree {
+    /// Sorts the files and the unreadable entries by relative path, as the port promises.
+    pub fn sort(&mut self) {
+        self.files
+            .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+        self.unreadable_entries
+            .sort_by(|first, second| first.relative_path.cmp(&second.relative_path));
+    }
+}
+
 impl From<FileSystemErrorKind> for FileProblem {
     fn from(kind: FileSystemErrorKind) -> Self {
         match kind {
