@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::Engine;
 use super::Request;
-use super::conversion::{IntoRejection, ToView};
+use super::conversion::ToView;
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
 use crate::use_cases::backup_run::{BackupRun, RunEvent, RunScope, SyncOutcome};
@@ -54,9 +54,7 @@ impl<P: Ports> Engine<P> {
             });
             return Err(RejectionReason::AlreadyRunning);
         }
-        find_existing(self.ports.plans(), plan_id, EntityKind::Plan)
-            .await
-            .map_err(IntoRejection::into_rejection)?;
+        find_existing(self.ports.plans(), plan_id, EntityKind::Plan).await?;
 
         let stop = CancellationToken::new();
         self.running_plans.insert(plan_id, stop.clone());
@@ -110,8 +108,7 @@ impl<P: Ports> Engine<P> {
         }
         self.backup_run
             .discard_unfinished_snapshots(plan_id)
-            .await
-            .map_err(IntoRejection::into_rejection)?;
+            .await?;
         Ok(CommandAccepted::Done)
     }
 }

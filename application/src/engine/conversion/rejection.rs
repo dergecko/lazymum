@@ -99,20 +99,18 @@ impl ToView for EntityKind {
     }
 }
 
-impl IntoRejection for RepositoryError {
-    fn into_rejection(self) -> RejectionReason {
-        match self {
-            RepositoryError::Unavailable(message) => {
-                RejectionReason::StorageUnavailable { message }
-            }
-            RepositoryError::Corrupt(message) => RejectionReason::StorageCorrupt { message },
+impl From<RepositoryError> for RejectionReason {
+    fn from(error: RepositoryError) -> Self {
+        match error {
+            RepositoryError::Unavailable(message) => Self::StorageUnavailable { message },
+            RepositoryError::Corrupt(message) => Self::StorageCorrupt { message },
         }
     }
 }
 
-impl IntoRejection for ConfigurationError {
-    fn into_rejection(self) -> RejectionReason {
-        match self {
+impl From<ConfigurationError> for RejectionReason {
+    fn from(error: ConfigurationError) -> Self {
+        match error {
             ConfigurationError::NotFound(kind) => RejectionReason::NotFound {
                 kind: kind.to_view(),
             },
@@ -135,14 +133,14 @@ impl IntoRejection for ConfigurationError {
             ConfigurationError::InvalidBackupPlace(BackupPlaceError::NotAFolder) => {
                 RejectionReason::NotAFolder
             }
-            ConfigurationError::Repository(error) => error.into_rejection(),
+            ConfigurationError::Repository(error) => error.into(),
         }
     }
 }
 
-impl IntoRejection for DriveError {
-    fn into_rejection(self) -> RejectionReason {
-        match self {
+impl From<DriveError> for RejectionReason {
+    fn from(error: DriveError) -> Self {
+        match error {
             DriveError::NotMounted(mount_path) => RejectionReason::DriveNotMounted {
                 mount_path: mount_path.to_view(),
             },
@@ -156,18 +154,18 @@ impl IntoRejection for DriveError {
                 mount_path: mount_path.to_view(),
                 problem: problem.to_view(),
             },
-            DriveError::Repository(error) => error.into_rejection(),
+            DriveError::Repository(error) => error.into(),
         }
     }
 }
 
-impl IntoRejection for LookupError {
-    fn into_rejection(self) -> RejectionReason {
-        match self {
+impl From<LookupError> for RejectionReason {
+    fn from(error: LookupError) -> Self {
+        match error {
             LookupError::NotFound(kind) => RejectionReason::NotFound {
                 kind: kind.to_view(),
             },
-            LookupError::Repository(error) => error.into_rejection(),
+            LookupError::Repository(error) => error.into(),
         }
     }
 }
@@ -204,13 +202,13 @@ mod tests {
         error: ConfigurationError,
         expected: RejectionReason,
     ) {
-        assert_eq!(error.into_rejection(), expected);
+        assert_eq!(RejectionReason::from(error), expected);
     }
 
     #[test_case(DriveError::NotMounted(absolute_path("/media/stick")), RejectionReason::DriveNotMounted { mount_path: path("/media/stick") } ; "not mounted")]
     #[test_case(DriveError::NameTaken(Name::new("Blue stick").unwrap()), RejectionReason::NameTaken { name: "Blue stick".to_string() } ; "name taken")]
     #[test_case(DriveError::CannotWriteMarker { mount_path: absolute_path("/media/stick"), problem: FileProblem::PermissionDenied }, RejectionReason::DriveCannotBeMarked { mount_path: path("/media/stick"), problem: FileProblemView::PermissionDenied } ; "read only drive")]
     fn should_turn_drive_errors_into_rejections(error: DriveError, expected: RejectionReason) {
-        assert_eq!(error.into_rejection(), expected);
+        assert_eq!(RejectionReason::from(error), expected);
     }
 }
