@@ -10,6 +10,7 @@ use jiff::Timestamp;
 
 use super::UserAction;
 use super::tiles::{self, CARD_SPACING};
+use crate::illustrations::{self, Illustration};
 use crate::localization::Localization;
 use crate::text::{
     self, Describe, day_and_time, describe_destination, describe_schedule, moment, remaining,
@@ -21,7 +22,7 @@ use crate::views::history::FAILED_FILES_SHOWN;
 /// Files listed in the message about what a sync replaced, the rest are counted.
 const REPLACED_FILES_SHOWN: usize = 5;
 
-/// The colour of one place's result: green backed up, red failed, amber in between, blue running.
+/// The colour of one place's result: caramel backed up, red failed, gold in between, coral running.
 fn entry_color(entry: &HistoryEntryView) -> Color32 {
     match &entry.outcome {
         None => theme::ACCENT,
@@ -55,16 +56,10 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
             );
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add(theme::primary_button(localization.text("home-new-plan")))
-                .clicked()
-            {
+            if theme::add_primary_button(ui, localization.text("home-new-plan")).clicked() {
                 actions.push(UserAction::OpenWizard);
             }
-            if ui
-                .add(theme::quiet_button(
-                    localization.text("home-set-up-from-backup"),
-                ))
+            if theme::add_secondary_button(ui, localization.text("home-set-up-from-backup"))
                 .clicked()
             {
                 actions.push(UserAction::OpenAdoption);
@@ -91,10 +86,8 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
         }
         ui.add_space(CARD_SPACING);
     }
-    if view_model.plans().is_empty() {
-        tiles::full_width_card(ui, |ui| {
-            ui.label(RichText::new(localization.text("home-no-plans")).color(theme::MUTED_TEXT));
-        });
+    if view_model.plans().is_empty() && no_plans_yet(ui, localization) {
+        actions.push(UserAction::OpenWizard);
     }
     for card in view_model.plans() {
         tiles::full_width_card(ui, |ui| {
@@ -110,6 +103,39 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel, now: Timestamp) ->
         ui.add_space(CARD_SPACING - ui.spacing().item_spacing.y);
     }
     actions
+}
+
+/// Width and height of the bear shown while there are no plans.
+const RESTING_BEAR_SIZE: f32 = 220.0;
+/// Width of the text next to the bear.
+const NO_PLANS_TEXT_WIDTH: f32 = 260.0;
+
+/// The bear resting next to a button for the first plan, in the middle of the page. Returns whether it was clicked.
+fn no_plans_yet(ui: &mut egui::Ui, localization: &Localization) -> bool {
+    let width = RESTING_BEAR_SIZE + NO_PLANS_TEXT_WIDTH + 2.0 * ui.spacing().item_spacing.x;
+    // About a third of the space is left above, which looks centred with the heading above it.
+    ui.add_space(((ui.available_height() - RESTING_BEAR_SIZE) / 3.0).max(0.0));
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+        illustrations::show(ui, Illustration::RestingBear, RESTING_BEAR_SIZE);
+        ui.add_space(ui.spacing().item_spacing.x);
+        ui.vertical(|ui| {
+            ui.set_max_width(NO_PLANS_TEXT_WIDTH);
+            ui.add_space(RESTING_BEAR_SIZE / 4.0);
+            ui.label(
+                RichText::new(localization.text("home-no-plans"))
+                    .font(egui::FontId::new(theme::TITLE_SIZE + 2.0, theme::bold())),
+            );
+            ui.label(
+                RichText::new(localization.text("home-no-plans-explanation"))
+                    .color(theme::MUTED_TEXT),
+            );
+            ui.add_space(6.0);
+            theme::add_primary_button(ui, localization.text("home-create-first-plan")).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 /// A red block with the problem and a button to dismiss it. Returns whether it was dismissed.

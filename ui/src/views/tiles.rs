@@ -62,10 +62,10 @@ pub(crate) fn card<R>(
         .corner_radius(CornerRadius::same(theme::CARD_CORNER_RADIUS))
         .inner_margin(Margin::same(CARD_MARGIN))
         .shadow(Shadow {
-            offset: [0, 1],
-            blur: 4,
+            offset: [0, 2],
+            blur: 8,
             spread: 0,
-            color: Color32::from_black_alpha(10),
+            color: Color32::from_rgba_unmultiplied(150, 110, 80, 14),
         });
     frame
         .show(ui, |ui| {

@@ -28,12 +28,7 @@ pub(crate) fn show(
             );
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add(theme::primary_button(
-                    localization.text("places-add-folder"),
-                ))
-                .clicked()
-            {
+            if theme::add_primary_button(ui, localization.text("places-add-folder")).clicked() {
                 actions.push(UserAction::PickFolder(FolderKind::NewPlace));
             }
         });
@@ -225,7 +220,7 @@ fn show_place(
     });
 }
 
-/// Grey while it isn't available, amber with warnings, green for a folder or drive ready to use.
+/// Grey while it isn't available, gold with warnings, caramel for a folder or drive ready to use.
 fn place_color(overview: &BackupPlaceOverviewView) -> egui::Color32 {
     match (&overview.location, overview.capabilities) {
         (None, _) => theme::IDLE,
@@ -310,7 +305,7 @@ fn show_drive(
     });
 }
 
-/// Green for drives used for backups, amber with warnings, red when lazymum can't write there.
+/// Caramel for drives used for backups, gold with warnings, red when lazymum can't write there.
 fn status_color(drive: &ConnectedDriveView) -> egui::Color32 {
     match drive.capabilities {
         None => theme::FAILURE,

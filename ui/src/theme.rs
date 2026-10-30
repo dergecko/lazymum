@@ -1,67 +1,75 @@
-//! The window's look: a calm light theme with warm greys, green for safe and blue for actions.
+//! The window's look: warm cream and apricot, soft coral for actions and mocha text.
 
 use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Margin, Response, RichText, Sense,
-    Stroke, TextStyle, Theme, Visuals, vec2,
+    Shadow, Stroke, TextStyle, Theme, Visuals, vec2,
 };
 
 /// Behind the cards and the faint blocks inside them.
-pub(crate) const BACKGROUND: Color32 = Color32::from_rgb(250, 250, 249);
-/// Cards and the sidebar.
+pub(crate) const BACKGROUND: Color32 = Color32::from_rgb(254, 250, 246);
+/// Behind the sidebar.
+pub(crate) const SIDEBAR: Color32 = Color32::from_rgb(255, 237, 223);
+/// The sidebar's button of the section shown.
+pub(crate) const SIDEBAR_SELECTED: Color32 = Color32::from_rgb(255, 216, 194);
+/// Cards.
 pub(crate) const SURFACE: Color32 = Color32::WHITE;
 /// Chips and quiet fills.
-pub(crate) const SUBTLE: Color32 = Color32::from_rgb(245, 245, 244);
+pub(crate) const SUBTLE: Color32 = Color32::from_rgb(252, 242, 234);
 /// Lines around cards and fields.
-pub(crate) const BORDER: Color32 = Color32::from_rgb(231, 229, 228);
+pub(crate) const BORDER: Color32 = Color32::from_rgb(240, 228, 218);
+/// Lines around buttons and fields, dark enough to show they can be used.
+const CONTROL_BORDER: Color32 = Color32::from_rgb(224, 207, 193);
 /// Lines around blocks inside cards.
-pub(crate) const FAINT_BORDER: Color32 = Color32::from_rgb(241, 240, 239);
+pub(crate) const FAINT_BORDER: Color32 = Color32::from_rgb(246, 238, 230);
 /// Behind a message inside a faint block, a step darker than the block.
-pub(crate) const MESSAGE_BACKGROUND: Color32 = Color32::from_rgb(237, 235, 233);
+pub(crate) const MESSAGE_BACKGROUND: Color32 = Color32::from_rgb(248, 236, 226);
 /// Lines around a message inside a faint block.
-pub(crate) const MESSAGE_BORDER: Color32 = Color32::from_rgb(214, 211, 209);
-/// Normal text.
-pub(crate) const TEXT: Color32 = Color32::from_rgb(41, 37, 36);
+pub(crate) const MESSAGE_BORDER: Color32 = Color32::from_rgb(232, 218, 206);
+/// Normal text, a dark mocha that is softer than black.
+pub(crate) const TEXT: Color32 = Color32::from_rgb(74, 63, 53);
 /// Explanations below headings.
-pub(crate) const MUTED_TEXT: Color32 = Color32::from_rgb(120, 113, 108);
+pub(crate) const MUTED_TEXT: Color32 = Color32::from_rgb(150, 134, 119);
 /// Labels and icons that stay in the background.
-pub(crate) const FAINT_TEXT: Color32 = Color32::from_rgb(168, 162, 158);
+pub(crate) const FAINT_TEXT: Color32 = Color32::from_rgb(190, 176, 163);
 
 /// The main action of a screen, like creating a plan.
-pub(crate) const PRIMARY: Color32 = Color32::from_rgb(16, 185, 129);
+pub(crate) const PRIMARY: Color32 = Color32::from_rgb(255, 140, 115);
 /// The main action while pointed at.
-const PRIMARY_HOVERED: Color32 = Color32::from_rgb(5, 150, 105);
+const PRIMARY_HOVERED: Color32 = Color32::from_rgb(242, 118, 92);
 /// Starting backups, the chosen section and running backups.
-pub(crate) const ACCENT: Color32 = Color32::from_rgb(2, 132, 199);
+pub(crate) const ACCENT: Color32 = PRIMARY;
 /// Dark accent for text on the accent tint.
-pub(crate) const ACCENT_TEXT: Color32 = Color32::from_rgb(3, 105, 161);
+pub(crate) const ACCENT_TEXT: Color32 = Color32::from_rgb(196, 88, 62);
 /// Light background of accent elements.
-pub(crate) const ACCENT_TINT: Color32 = Color32::from_rgb(240, 249, 255);
+pub(crate) const ACCENT_TINT: Color32 = Color32::from_rgb(255, 240, 234);
 /// Border of accent elements.
-pub(crate) const ACCENT_BORDER: Color32 = Color32::from_rgb(224, 242, 254);
+pub(crate) const ACCENT_BORDER: Color32 = Color32::from_rgb(255, 222, 208);
 
-/// Backed up without problems.
-pub(crate) const SUCCESS: Color32 = Color32::from_rgb(5, 150, 105);
-/// Dark green for text on the success tint.
-pub(crate) const SUCCESS_TEXT: Color32 = Color32::from_rgb(4, 120, 87);
+/// Backed up without problems, in the bear's warm caramel.
+pub(crate) const SUCCESS: Color32 = Color32::from_rgb(176, 122, 78);
+/// Dark caramel for text on the success tint.
+pub(crate) const SUCCESS_TEXT: Color32 = Color32::from_rgb(138, 92, 56);
 /// Light background of success elements.
-pub(crate) const SUCCESS_TINT: Color32 = Color32::from_rgb(236, 253, 245);
-/// Partly backed up, stopped or skipped.
-pub(crate) const WARNING: Color32 = Color32::from_rgb(217, 119, 6);
+pub(crate) const SUCCESS_TINT: Color32 = Color32::from_rgb(248, 234, 218);
+/// Partly backed up, stopped or skipped, golden so it stays apart from the caramel.
+pub(crate) const WARNING: Color32 = Color32::from_rgb(206, 152, 28);
 /// Light background of warnings.
-pub(crate) const WARNING_TINT: Color32 = Color32::from_rgb(255, 251, 235);
+pub(crate) const WARNING_TINT: Color32 = Color32::from_rgb(255, 247, 222);
 /// Failed.
-pub(crate) const FAILURE: Color32 = Color32::from_rgb(220, 38, 38);
+pub(crate) const FAILURE: Color32 = Color32::from_rgb(212, 78, 66);
 /// Light background of failures.
-pub(crate) const FAILURE_TINT: Color32 = Color32::from_rgb(254, 242, 242);
+pub(crate) const FAILURE_TINT: Color32 = Color32::from_rgb(253, 238, 235);
 /// Not backed up yet.
-pub(crate) const IDLE: Color32 = Color32::from_rgb(168, 162, 158);
+pub(crate) const IDLE: Color32 = FAINT_TEXT;
 
 /// Rounding of cards.
 pub(crate) const CARD_CORNER_RADIUS: u8 = 16;
 /// Rounding of buttons, fields and blocks inside cards.
 pub(crate) const WIDGET_CORNER_RADIUS: u8 = 12;
+/// Rounding that makes the main buttons pills.
+const PILL_CORNER_RADIUS: u8 = u8::MAX;
 /// Size of page headings.
 const PAGE_HEADING_SIZE: f32 = 30.0;
 /// Size of card titles and form questions.
@@ -160,22 +168,57 @@ fn visuals() -> Visuals {
     widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
     widgets.inactive.weak_bg_fill = SURFACE;
     widgets.inactive.bg_fill = SURFACE;
-    widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
-    widgets.hovered.weak_bg_fill = BACKGROUND;
-    widgets.hovered.bg_fill = BACKGROUND;
-    widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(214, 211, 209));
-    widgets.active.weak_bg_fill = SUBTLE;
-    widgets.active.bg_fill = SUBTLE;
-    widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(214, 211, 209));
+    widgets.inactive.bg_stroke = Stroke::new(1.0, CONTROL_BORDER);
+    widgets.hovered.weak_bg_fill = SUBTLE;
+    widgets.hovered.bg_fill = SUBTLE;
+    widgets.hovered.bg_stroke = Stroke::new(1.0, FAINT_TEXT);
+    widgets.active.weak_bg_fill = MESSAGE_BACKGROUND;
+    widgets.active.bg_fill = MESSAGE_BACKGROUND;
+    widgets.active.bg_stroke = Stroke::new(1.0, FAINT_TEXT);
     widgets.open.weak_bg_fill = SUBTLE;
     visuals
 }
 
-/// The main action of a screen, white on green.
+/// The main action of a screen, a white on coral pill.
 pub(crate) fn primary_button(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).color(Color32::WHITE).strong())
         .fill(PRIMARY)
         .stroke(Stroke::new(1.0, PRIMARY_HOVERED))
+        .corner_radius(CornerRadius::same(PILL_CORNER_RADIUS))
+}
+
+/// Adds the main action of a screen with a soft coral glow below it.
+pub(crate) fn add_primary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
+    add_raised(ui, primary_button(text), PRIMARY.gamma_multiply(0.35))
+}
+
+/// Adds an action next to the main one as a white pill with a soft shadow, like setting up from a backup.
+pub(crate) fn add_secondary_button(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
+    let button = quiet_button(text)
+        .fill(SURFACE)
+        .corner_radius(CornerRadius::same(PILL_CORNER_RADIUS));
+    add_raised(
+        ui,
+        button,
+        Color32::from_rgba_unmultiplied(150, 110, 80, 40),
+    )
+}
+
+/// Adds a pill `button` with a shadow of `color` below it, a little stronger while pointed at.
+fn add_raised(ui: &mut egui::Ui, button: egui::Button<'_>, color: Color32) -> Response {
+    // The shadow's place is taken first, so it is drawn behind the button.
+    let shadow = ui.painter().add(egui::Shape::Noop);
+    let response = ui.add(button);
+    let strength = if response.hovered() { 1.5 } else { 1.0 };
+    let shape = Shadow {
+        offset: [0, 4],
+        blur: 14,
+        spread: 0,
+        color: color.gamma_multiply(strength),
+    }
+    .as_shape(response.rect, CornerRadius::same(PILL_CORNER_RADIUS));
+    ui.painter().set(shadow, shape);
+    response
 }
 
 /// An action that destroys something, white on red.
@@ -185,16 +228,17 @@ pub(crate) fn danger_button(text: impl Into<String>) -> egui::Button<'static> {
         .stroke(Stroke::new(1.0, FAILURE))
 }
 
-/// A friendly secondary action in light blue, like starting a backup.
+/// A friendly secondary action in light coral, like starting a backup.
 pub(crate) fn accent_button(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text).color(ACCENT_TEXT).strong())
         .fill(ACCENT_TINT)
         .stroke(Stroke::new(1.0, ACCENT_BORDER))
+        .corner_radius(CornerRadius::same(PILL_CORNER_RADIUS))
 }
 
-/// An action that only shows its frame while pointed at, like Cancel.
+/// A secondary action in muted text, like Cancel.
 pub(crate) fn quiet_button(text: impl Into<String>) -> egui::Button<'static> {
-    egui::Button::new(RichText::new(text).color(MUTED_TEXT)).frame_when_inactive(false)
+    egui::Button::new(RichText::new(text).color(MUTED_TEXT))
 }
 
 /// The page's heading with a line explaining it.

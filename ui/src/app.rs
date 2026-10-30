@@ -199,7 +199,7 @@ impl eframe::App for LazymumApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let sidebar = egui::Frame::new()
-            .fill(theme::SURFACE)
+            .fill(theme::SIDEBAR)
             .inner_margin(egui::Margin::symmetric(16, 20));
         let mut actions = egui::Panel::left("sidebar")
             .frame(sidebar)
