@@ -2,6 +2,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use domain::configuration::backup_plan::DestinationInsideSource;
+
 use super::*;
 
 const STICK: &str = "/media/stick";
@@ -31,6 +33,36 @@ async fn should_back_up_to_a_registered_drive_wherever_it_is_mounted() {
                 "/home/anna/a.txt"
             )),
         Some(b"a".to_vec())
+    );
+}
+
+#[tokio::test]
+async fn should_not_back_up_to_a_drive_mounted_inside_a_source_folder() {
+    let fixture = Fixture::new();
+    fixture.add_source_file("/home/anna/a.txt", b"a", 10);
+    fixture.plug_in_drive(7, "/home/anna/stick");
+    let plan = StoredPlan::default()
+        .to_drive(7, Some("Backups"))
+        .store(&fixture.ports)
+        .await
+        .id();
+
+    let (records, _) = fixture.run(plan).await;
+
+    assert_eq!(
+        records[0].outcome(),
+        Some(&RunOutcome::Failed(FailureReason::DestinationInsideSource(
+            DestinationInsideSource {
+                destination: absolute_path("/home/anna/stick/Backups"),
+                source_folder: absolute_path("/home/anna"),
+            }
+        )))
+    );
+    assert_eq!(
+        fixture
+            .snapshot_names("/home/anna/stick/Backups", plan)
+            .await,
+        Vec::<String>::new()
     );
 }
 
