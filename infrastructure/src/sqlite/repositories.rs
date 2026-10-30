@@ -12,6 +12,7 @@ use super::{OrRepositoryError, SqliteDatabase};
 /// Implements [`Repository`] for an aggregate stored as a document, given the table's statements.
 ///
 /// The statements are literals so sqlx checks them against the schema at compile time.
+/// A table with more columns than the document passes `save_with`, a function writing them all.
 macro_rules! document_repository {
     (
         $aggregate:ty,
@@ -21,21 +22,41 @@ macro_rules! document_repository {
         save: $save:literal,
         delete: $delete:literal $(,)?
     ) => {
-        impl Repository<$aggregate> for SqliteDatabase {
-            fn save(
-                &self,
-                aggregate: &$aggregate,
-            ) -> impl Future<Output = Result<(), RepositoryError>> + Send {
+        $crate::sqlite::repositories::document_repository!(
+            $aggregate,
+            $document,
+            find: $find,
+            list: $list,
+            save_with: |database, aggregate| {
                 let id = Aggregate::id(aggregate).to_string();
                 let document = serde_json::to_string(&<$document>::from_aggregate(aggregate));
                 async move {
                     let document = document.or_repository_error()?;
                     sqlx::query!($save, id, document)
-                        .execute(&self.pool)
+                        .execute(&database.pool)
                         .await
                         .or_repository_error()?;
                     Ok(())
                 }
+            },
+            delete: $delete,
+        );
+    };
+    (
+        $aggregate:ty,
+        $document:ty,
+        find: $find:literal,
+        list: $list:literal,
+        save_with: |$database:ident, $saved:ident| $save:expr,
+        delete: $delete:literal $(,)?
+    ) => {
+        impl Repository<$aggregate> for SqliteDatabase {
+            fn save(
+                &self,
+                $saved: &$aggregate,
+            ) -> impl Future<Output = Result<(), RepositoryError>> + Send {
+                let $database = self;
+                $save
             }
 
             fn find(
@@ -48,9 +69,7 @@ macro_rules! document_repository {
                         .fetch_optional(&self.pool)
                         .await
                         .or_repository_error()?;
-                    document
-                        .map(|document| read_document::<$document>(&document))
-                        .transpose()
+                    read_optional_document::<$document>(document)
                 }
             }
 
@@ -62,10 +81,7 @@ macro_rules! document_repository {
                         .fetch_all(&self.pool)
                         .await
                         .or_repository_error()?;
-                    documents
-                        .iter()
-                        .map(|document| read_document::<$document>(document))
-                        .collect()
+                    read_documents::<$document>(&documents)
                 }
             }
 
@@ -86,12 +102,28 @@ macro_rules! document_repository {
     };
 }
 
+pub(super) use document_repository;
+
 /// Parses a stored document and rebuilds the aggregate through the domain's rules.
 pub(super) fn read_document<D: Document>(text: &str) -> Result<D::Aggregate, RepositoryError> {
     let document: D = serde_json::from_str(text).or_repository_error()?;
     document
         .into_aggregate()
         .map_err(|error| RepositoryError::Corrupt(error.to_string()))
+}
+
+/// Rebuilds every aggregate of the stored documents.
+pub(super) fn read_documents<D: Document>(
+    texts: &[String],
+) -> Result<Vec<D::Aggregate>, RepositoryError> {
+    texts.iter().map(|text| read_document::<D>(text)).collect()
+}
+
+/// Rebuilds the aggregate of a document that may not be stored.
+pub(super) fn read_optional_document<D: Document>(
+    text: Option<String>,
+) -> Result<Option<D::Aggregate>, RepositoryError> {
+    text.map(|text| read_document::<D>(&text)).transpose()
 }
 
 document_repository!(

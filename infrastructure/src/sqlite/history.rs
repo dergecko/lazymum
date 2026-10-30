@@ -3,14 +3,14 @@
 use std::future::Future;
 
 use application::ports::history_repository::{HistoryRepository, Page};
-use application::ports::repository::{Repository, RepositoryError};
+use application::ports::repository::{Aggregate, Repository, RepositoryError};
 use domain::configuration::destinations::Destination;
-use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::ids::BackupPlanId;
 use domain::run::execution_record::ExecutionRecord;
 use jiff::Timestamp;
 
 use super::documents::{Document, ExecutionRecordDocument, destination_key};
-use super::repositories::read_document;
+use super::repositories::{document_repository, read_documents, read_optional_document};
 use super::{OrRepositoryError, SqliteDatabase};
 
 /// The columns a record is queried by, next to its document.
@@ -47,18 +47,12 @@ fn nanoseconds(timestamp: Timestamp) -> Result<i64, RepositoryError> {
         .map_err(|_| RepositoryError::Corrupt(format!("{timestamp} can't be stored")))
 }
 
-fn read_records(documents: &[String]) -> Result<Vec<ExecutionRecord>, RepositoryError> {
-    documents
-        .iter()
-        .map(|document| read_document::<ExecutionRecordDocument>(document))
-        .collect()
-}
-
-impl Repository<ExecutionRecord> for SqliteDatabase {
-    fn save(
-        &self,
-        record: &ExecutionRecord,
-    ) -> impl Future<Output = Result<(), RepositoryError>> + Send {
+document_repository!(
+    ExecutionRecord,
+    ExecutionRecordDocument,
+    find: "SELECT document FROM execution_records WHERE id = ?",
+    list: "SELECT document FROM execution_records",
+    save_with: |database, record| {
         let row = RecordRow::from_record(record);
         async move {
             let row = row?;
@@ -78,52 +72,14 @@ impl Repository<ExecutionRecord> for SqliteDatabase {
                 row.finished_at,
                 row.document,
             )
-            .execute(&self.pool)
+            .execute(&database.pool)
             .await
             .or_repository_error()?;
             Ok(())
         }
-    }
-
-    fn find(
-        &self,
-        id: ExecutionRecordId,
-    ) -> impl Future<Output = Result<Option<ExecutionRecord>, RepositoryError>> + Send {
-        let id = id.to_string();
-        async move {
-            let document =
-                sqlx::query_scalar!("SELECT document FROM execution_records WHERE id = ?", id)
-                    .fetch_optional(&self.pool)
-                    .await
-                    .or_repository_error()?;
-            document
-                .map(|document| read_document::<ExecutionRecordDocument>(&document))
-                .transpose()
-        }
-    }
-
-    async fn list(&self) -> Result<Vec<ExecutionRecord>, RepositoryError> {
-        let documents = sqlx::query_scalar!("SELECT document FROM execution_records")
-            .fetch_all(&self.pool)
-            .await
-            .or_repository_error()?;
-        read_records(&documents)
-    }
-
-    fn delete(
-        &self,
-        id: ExecutionRecordId,
-    ) -> impl Future<Output = Result<(), RepositoryError>> + Send {
-        let id = id.to_string();
-        async move {
-            sqlx::query!("DELETE FROM execution_records WHERE id = ?", id)
-                .execute(&self.pool)
-                .await
-                .or_repository_error()?;
-            Ok(())
-        }
-    }
-}
+    },
+    delete: "DELETE FROM execution_records WHERE id = ?",
+);
 
 impl HistoryRepository for SqliteDatabase {
     fn list_for_plan(
@@ -147,7 +103,7 @@ impl HistoryRepository for SqliteDatabase {
             .fetch_all(&self.pool)
             .await
             .or_repository_error()?;
-            read_records(&documents)
+            read_documents::<ExecutionRecordDocument>(&documents)
         }
     }
 
@@ -157,7 +113,7 @@ impl HistoryRepository for SqliteDatabase {
                 .fetch_all(&self.pool)
                 .await
                 .or_repository_error()?;
-        read_records(&documents)
+        read_documents::<ExecutionRecordDocument>(&documents)
     }
 
     fn latest_for_destination(
@@ -180,9 +136,7 @@ impl HistoryRepository for SqliteDatabase {
             .fetch_optional(&self.pool)
             .await
             .or_repository_error()?;
-            document
-                .map(|document| read_document::<ExecutionRecordDocument>(&document))
-                .transpose()
+            read_optional_document::<ExecutionRecordDocument>(document)
         }
     }
 }
@@ -192,6 +146,7 @@ mod tests {
     use application::testing::history_repository_contract::check_history_repository_contract;
     use application::testing::paths::{absolute_path, at_second};
     use application::testing::repository_contract::check_repository_contract;
+    use domain::ids::ExecutionRecordId;
     use domain::relative_path::RelativePath;
     use domain::run::execution_record::{
         FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger, SkipReason,
