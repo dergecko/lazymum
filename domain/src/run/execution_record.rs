@@ -25,6 +25,13 @@ pub enum RunTrigger {
     Sync,
 }
 
+impl RunTrigger {
+    /// Whether the run started without the user asking for it.
+    pub fn is_automatic(self) -> bool {
+        matches!(self, Self::Schedule | Self::UsbDrive)
+    }
+}
+
 /// What went wrong with a single file. The user interface turns it into text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileProblem {
@@ -281,6 +288,14 @@ impl ExecutionRecord {
         })
     }
 
+    /// The attempt that started the unfinished snapshot this run is part of, `None` when it left none.
+    ///
+    /// A record without an outcome counts too, because the app closed while it ran.
+    pub fn unfinished_snapshot_origin(&self) -> Option<ExecutionRecordId> {
+        (self.completion.is_none() || self.leaves_resumable_snapshot())
+            .then(|| self.resumed_from.unwrap_or(self.id))
+    }
+
     /// Whether the user threw away the unfinished snapshot this run left.
     pub fn is_unfinished_snapshot_discarded(&self) -> bool {
         self.completion
@@ -497,6 +512,49 @@ mod tests {
     #[test_case(RunOutcome::Skipped(SkipReason::AlreadyRunning), false ; "skipped")]
     fn should_tell_whether_outcome_leaves_resumable_snapshot(outcome: RunOutcome, expected: bool) {
         assert_eq!(outcome.leaves_resumable_snapshot(), expected);
+    }
+
+    #[test_case(RunTrigger::Schedule, true ; "schedule")]
+    #[test_case(RunTrigger::UsbDrive, true ; "usb drive")]
+    #[test_case(RunTrigger::Manual, false ; "manual")]
+    #[test_case(RunTrigger::Sync, false ; "sync")]
+    fn should_tell_whether_a_trigger_is_automatic(trigger: RunTrigger, expected: bool) {
+        assert_eq!(trigger.is_automatic(), expected);
+    }
+
+    #[test]
+    fn should_start_the_unfinished_snapshot_itself_without_an_earlier_attempt() {
+        let stopped = finished_record(RunTrigger::Manual, RunOutcome::Stopped);
+
+        assert_eq!(stopped.unfinished_snapshot_origin(), Some(stopped.id()));
+    }
+
+    #[test]
+    fn should_trace_the_unfinished_snapshot_back_to_the_attempt_that_started_it() {
+        let first_attempt = ExecutionRecordId::from_uuid(Uuid::from_u128(1));
+        let running = ExecutionRecord {
+            resumed_from: Some(first_attempt),
+            ..running_record()
+        };
+
+        assert_eq!(running.unfinished_snapshot_origin(), Some(first_attempt));
+    }
+
+    #[test_case(RunOutcome::Success ; "success")]
+    #[test_case(RunOutcome::Failed(FailureReason::DestinationUnreachable) ; "unreachable")]
+    fn should_have_no_unfinished_snapshot_origin_after_a_run_that_left_none(outcome: RunOutcome) {
+        let record = finished_record(RunTrigger::Manual, outcome);
+
+        assert_eq!(record.unfinished_snapshot_origin(), None);
+    }
+
+    #[test]
+    fn should_have_no_unfinished_snapshot_origin_once_it_is_discarded() {
+        let mut stopped = finished_record(RunTrigger::Manual, RunOutcome::Stopped);
+
+        stopped.discard_unfinished_snapshot();
+
+        assert_eq!(stopped.unfinished_snapshot_origin(), None);
     }
 
     #[test]
