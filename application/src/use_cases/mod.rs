@@ -11,7 +11,10 @@ pub mod this_computer;
 
 use std::num::NonZeroU32;
 
+use domain::configuration::backup_place::BackupPlace;
+use domain::configuration::backup_plan::BackupPlan;
 use domain::ids::BackupPlanId;
+use domain::name::Name;
 use domain::run::execution_record::ExecutionRecord;
 
 use crate::ports::history_repository::{HistoryRepository, Page};
@@ -41,6 +44,36 @@ pub(crate) async fn find_existing<T: Aggregate>(
         .find(id)
         .await?
         .ok_or(LookupError::NotFound(kind))
+}
+
+/// Aggregates the user names. Names are unique per kind.
+pub(crate) trait Named {
+    fn name(&self) -> &Name;
+}
+
+impl Named for BackupPlace {
+    fn name(&self) -> &Name {
+        BackupPlace::name(self)
+    }
+}
+
+impl Named for BackupPlan {
+    fn name(&self) -> &Name {
+        BackupPlan::name(self)
+    }
+}
+
+/// Whether an aggregate of the same kind other than `except` has the name, ignoring case.
+pub(crate) async fn is_name_taken<T: Aggregate + Named>(
+    repository: &impl Repository<T>,
+    name: &Name,
+    except: Option<T::Id>,
+) -> Result<bool, RepositoryError> {
+    Ok(repository
+        .list()
+        .await?
+        .iter()
+        .any(|aggregate| Some(aggregate.id()) != except && aggregate.name().is_same_as(name)))
 }
 
 /// What `pick` finds in the newest record of the plan it finds anything in, page by page.
