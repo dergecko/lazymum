@@ -2,7 +2,7 @@
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::BackupPlace;
-use domain::configuration::backup_plan::BackupPlan;
+use domain::configuration::backup_plan::{BackupPlan, check_destinations_outside_sources};
 use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ComputerId};
 use domain::relative_path::RelativePath;
@@ -54,6 +54,9 @@ impl<P: Ports> BackupRun<P> {
             .reachable_root(target.destination)
             .await
             .ok_or(FailureReason::DestinationUnreachable)?;
+        // A drive is only known to lie inside a source once it is mounted.
+        check_destinations_outside_sources(target.plan.sources(), std::slice::from_ref(&root))
+            .map_err(FailureReason::DestinationInsideSource)?;
         // The folder on a drive may not exist yet, and probing writes into it.
         self.ports
             .file_system()
