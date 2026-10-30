@@ -195,21 +195,24 @@ impl Document for ExecutionRecordDocument {
             };
         };
         let destination = destination.into_destination()?;
-        let mut record = match self.synced_snapshot {
-            Some(synced_snapshot) => ExecutionRecord::start_sync(
+        let mut record = match (trigger, self.synced_snapshot, self.resumed_from) {
+            (RunTrigger::Sync, Some(synced_snapshot), None) => ExecutionRecord::start_sync(
                 id,
                 plan_id,
                 destination,
                 self.started_at,
                 SnapshotId::new(synced_snapshot),
             ),
-            None => ExecutionRecord::start(
+            (RunTrigger::Sync, _, _) | (_, Some(_), _) => {
+                return Err("only a sync brings a snapshot, and it continues no backup".into());
+            }
+            (trigger, None, resumed_from) => ExecutionRecord::start(
                 id,
                 plan_id,
                 destination,
                 trigger,
                 self.started_at,
-                self.resumed_from.map(ExecutionRecordId::from_uuid),
+                resumed_from.map(ExecutionRecordId::from_uuid),
             ),
         };
         if let Some(completion) = self.completion {
@@ -381,5 +384,31 @@ impl StatisticsDocument {
             },
             bytes_copied: self.bytes_copied,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use application::testing::paths::at_second;
+    use application::testing::places::folder_destination;
+    use test_case::test_case;
+
+    use super::*;
+
+    fn sync_document() -> ExecutionRecordDocument {
+        ExecutionRecordDocument::from_aggregate(&ExecutionRecord::start_sync(
+            ExecutionRecordId::from_uuid(Uuid::from_u128(1)),
+            BackupPlanId::from_uuid(Uuid::from_u128(300)),
+            folder_destination("/mnt/nas"),
+            at_second(10),
+            SnapshotId::new(at_second(5)),
+        ))
+    }
+
+    #[test_case(ExecutionRecordDocument { trigger: TriggerDocument::Manual, ..sync_document() } ; "a sync started by hand")]
+    #[test_case(ExecutionRecordDocument { resumed_from: Some(Uuid::from_u128(9)), ..sync_document() } ; "a sync continuing a backup")]
+    #[test_case(ExecutionRecordDocument { synced_snapshot: None, ..sync_document() } ; "a sync without the snapshot it brings")]
+    fn should_reject_a_sync_record_that_contradicts_itself(document: ExecutionRecordDocument) {
+        assert!(document.into_aggregate().is_err());
     }
 }
