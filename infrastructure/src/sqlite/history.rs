@@ -9,7 +9,7 @@ use domain::ids::BackupPlanId;
 use domain::run::execution_record::ExecutionRecord;
 use jiff::Timestamp;
 
-use super::documents::{Document, ExecutionRecordDocument, destination_key};
+use super::documents::{Document, ExecutionRecordDocument};
 use super::repositories::{document_repository, read_documents, read_optional_document};
 use super::{OrRepositoryError, SqliteDatabase};
 
@@ -17,7 +17,8 @@ use super::{OrRepositoryError, SqliteDatabase};
 struct RecordRow {
     id: String,
     plan_id: String,
-    destination: Option<String>,
+    destination_place_id: Option<String>,
+    destination_subfolder: Option<String>,
     started_at: i64,
     finished_at: Option<i64>,
     document: String,
@@ -28,17 +29,23 @@ impl RecordRow {
         Ok(Self {
             id: record.id().to_string(),
             plan_id: record.plan_id().to_string(),
-            destination: record
+            destination_place_id: record
                 .destination()
-                .map(destination_key)
-                .transpose()
-                .or_repository_error()?,
+                .map(|destination| destination.place_id.to_string()),
+            destination_subfolder: record.destination().and_then(subfolder_column),
             started_at: nanoseconds(record.started_at())?,
             finished_at: record.finished_at().map(nanoseconds).transpose()?,
             document: serde_json::to_string(&ExecutionRecordDocument::from_aggregate(record))
                 .or_repository_error()?,
         })
     }
+}
+
+fn subfolder_column(destination: &Destination) -> Option<String> {
+    destination
+        .subfolder
+        .as_ref()
+        .map(|subfolder| subfolder.as_str().to_string())
 }
 
 /// Nanoseconds since the Unix epoch, which fit the column until the year 2262.
@@ -57,17 +64,20 @@ document_repository!(
         async move {
             let row = row?;
             sqlx::query!(
-                "INSERT INTO execution_records (id, plan_id, destination, started_at, finished_at, document)
-                 VALUES (?, ?, ?, ?, ?, ?)
+                "INSERT INTO execution_records
+                     (id, plan_id, destination_place_id, destination_subfolder, started_at, finished_at, document)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (id) DO UPDATE SET
                      plan_id = excluded.plan_id,
-                     destination = excluded.destination,
+                     destination_place_id = excluded.destination_place_id,
+                     destination_subfolder = excluded.destination_subfolder,
                      started_at = excluded.started_at,
                      finished_at = excluded.finished_at,
                      document = excluded.document",
                 row.id,
                 row.plan_id,
-                row.destination,
+                row.destination_place_id,
+                row.destination_subfolder,
                 row.started_at,
                 row.finished_at,
                 row.document,
@@ -122,16 +132,17 @@ impl HistoryRepository for SqliteDatabase {
         destination: &Destination,
     ) -> impl Future<Output = Result<Option<ExecutionRecord>, RepositoryError>> + Send {
         let plan_id = plan_id.to_string();
-        let destination = destination_key(destination);
+        let place_id = destination.place_id.to_string();
+        let subfolder = subfolder_column(destination);
         async move {
-            let destination = destination.or_repository_error()?;
             let document = sqlx::query_scalar!(
                 "SELECT document FROM execution_records
-                 WHERE plan_id = ? AND destination = ?
+                 WHERE plan_id = ? AND destination_place_id = ? AND destination_subfolder IS ?
                  ORDER BY started_at DESC, id DESC
                  LIMIT 1",
                 plan_id,
-                destination,
+                place_id,
+                subfolder,
             )
             .fetch_optional(&self.pool)
             .await

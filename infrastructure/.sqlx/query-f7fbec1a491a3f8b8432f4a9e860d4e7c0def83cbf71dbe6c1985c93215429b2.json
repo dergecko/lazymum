@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO execution_records\n                     (id, plan_id, destination_place_id, destination_subfolder, started_at, finished_at, document)\n                 VALUES (?, ?, ?, ?, ?, ?, ?)\n                 ON CONFLICT (id) DO UPDATE SET\n                     plan_id = excluded.plan_id,\n                     destination_place_id = excluded.destination_place_id,\n                     destination_subfolder = excluded.destination_subfolder,\n                     started_at = excluded.started_at,\n                     finished_at = excluded.finished_at,\n                     document = excluded.document",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "f7fbec1a491a3f8b8432f4a9e860d4e7c0def83cbf71dbe6c1985c93215429b2"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT document FROM execution_records\n                 WHERE plan_id = ? AND destination = ?\n                 ORDER BY started_at DESC, id DESC\n                 LIMIT 1",
+  "query": "SELECT document FROM execution_records\n                 WHERE plan_id = ? AND destination_place_id = ? AND destination_subfolder IS ?\n                 ORDER BY started_at DESC, id DESC\n                 LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false
     ]
   },
-  "hash": "007551cbe457bb5cf17f9d5e8f49c7a30f77b5d1b31f156406e12edab85bc2e4"
+  "hash": "437799ad814293c3896e5d38ac3dfd804e05279209e0961c187f42944de39296"
 }
