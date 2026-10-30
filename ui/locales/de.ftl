@@ -351,3 +351,9 @@ adoption-versions = Aufzubewahrende Versionen
 adoption-set-up = Plan einrichten
 adoption-setting-up = Wird eingerichtet…
 adoption-after = Danach beim Plan auf Abgleichen drücken, um die Dateien hierher zu holen.
+
+## Titelleiste
+window-minimize = Minimieren
+window-maximize = Maximieren
+window-restore = Wiederherstellen
+window-close = Schließen

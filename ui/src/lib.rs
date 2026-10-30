@@ -12,6 +12,7 @@ pub mod text;
 mod theme;
 pub mod view_model;
 mod views;
+mod window_frame;
 pub mod wizard;
 
 use api::views::LanguageView;
@@ -42,6 +43,7 @@ pub fn run(
             viewport: eframe::egui::ViewportBuilder::default()
                 .with_inner_size(WINDOW_SIZE)
                 .with_min_inner_size(MINIMUM_WINDOW_SIZE)
+                .with_decorations(false)
                 .with_icon(application_icon()),
             ..Default::default()
         },
