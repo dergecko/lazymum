@@ -107,7 +107,7 @@ fn name_card(
         ui.label(localization.text("places-name"));
         ui.add(egui::TextEdit::singleline(editing.name_mut()).desired_width(f32::INFINITY));
         if let Some(rejection) = &rejection {
-            ui.colored_label(theme::FAILURE, rejection.describe(localization));
+            ui.colored_label(theme::FAILURE_TEXT, rejection.describe(localization));
         }
         ui.horizontal(|ui| {
             let label = if is_saving {
@@ -146,7 +146,7 @@ fn show_place(
     ui.horizontal(|ui| {
         let color = place_color(overview);
         let icon = if is_folder { "🗀" } else { "🖴" };
-        theme::icon_badge(ui, icon, color, tint(color), 48.0, false);
+        theme::icon_badge(ui, icon, color, theme::tint(color), 48.0, false);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(&place.name).size(18.0).strong());
@@ -184,7 +184,7 @@ fn show_place(
             ui.label(
                 RichText::new(format!("⚠ {warning}"))
                     .size(14.0)
-                    .color(theme::WARNING),
+                    .color(theme::WARNING_TEXT),
             );
         }
     }
@@ -220,7 +220,7 @@ fn show_place(
     });
 }
 
-/// Grey while it isn't available, gold with warnings, caramel for a folder or drive ready to use.
+/// Grey while it isn't available, honey with warnings, caramel for a folder or drive ready to use.
 fn place_color(overview: &BackupPlaceOverviewView) -> egui::Color32 {
     match (&overview.location, overview.capabilities) {
         (None, _) => theme::IDLE,
@@ -244,7 +244,7 @@ fn show_drive(
 ) {
     ui.horizontal(|ui| {
         let color = status_color(drive);
-        theme::icon_badge(ui, "🖴", color, tint(color), 48.0, false);
+        theme::icon_badge(ui, "🖴", color, theme::tint(color), 48.0, false);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(&drive.volume_label).size(18.0).strong());
@@ -259,7 +259,7 @@ fn show_drive(
         ui.label(
             RichText::new(format!("⚠ {warning}"))
                 .size(14.0)
-                .color(theme::WARNING),
+                .color(theme::WARNING_TEXT),
         );
     }
     let is_naming_this = screen
@@ -282,7 +282,7 @@ fn show_drive(
         ui.add(egui::TextEdit::singleline(&mut naming.label).desired_width(f32::INFINITY));
     }
     if let Some(rejection) = &screen.rejection {
-        ui.colored_label(theme::FAILURE, rejection.describe(localization));
+        ui.colored_label(theme::FAILURE_TEXT, rejection.describe(localization));
     }
     ui.horizontal(|ui| {
         let label = if screen.is_registering {
@@ -305,23 +305,13 @@ fn show_drive(
     });
 }
 
-/// Caramel for drives used for backups, gold with warnings, red when lazymum can't write there.
+/// Caramel for drives used for backups, honey with warnings, terracotta when lazymum can't write there.
 fn status_color(drive: &ConnectedDriveView) -> egui::Color32 {
     match drive.capabilities {
         None => theme::FAILURE,
         Some(capabilities) if has_limits(capabilities) => theme::WARNING,
         Some(_) if drive.registered.is_some() => theme::SUCCESS,
         Some(_) => theme::ACCENT,
-    }
-}
-
-/// The light background that goes with a status colour.
-fn tint(color: egui::Color32) -> egui::Color32 {
-    match color {
-        theme::FAILURE => theme::FAILURE_TINT,
-        theme::WARNING => theme::WARNING_TINT,
-        theme::SUCCESS => theme::SUCCESS_TINT,
-        _ => theme::ACCENT_TINT,
     }
 }
 
