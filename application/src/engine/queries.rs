@@ -7,7 +7,7 @@ use api::views::PreferencesView;
 use domain::name::Name;
 
 use super::Engine;
-use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
+use super::conversion::{IntoDomain, ToView, TryIntoDomain};
 use crate::ports::Ports;
 use crate::ports::autostart::Autostart;
 use crate::ports::history_repository::{HistoryRepository, Page};
@@ -25,18 +25,9 @@ impl<P: Ports> Engine<P> {
         let by_name = Name::case_insensitive_key;
         Ok(match query {
             Query::ListPlans => {
-                let mut plans = self
-                    .ports
-                    .plans()
-                    .list()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let mut plans = self.ports.plans().list().await?;
                 plans.sort_by_key(|plan| by_name(plan.name()));
-                let due_plans = self
-                    .scheduled_runs
-                    .due_plans()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let due_plans = self.scheduled_runs.due_plans().await?;
                 let mut views = plans.to_view();
                 for (view, plan) in views.iter_mut().zip(&plans) {
                     view.next_scheduled_run_at = due_plans
@@ -46,18 +37,13 @@ impl<P: Ports> Engine<P> {
                     view.waiting_sync = self
                         .backup_run
                         .waiting_sync(plan.id())
-                        .await
-                        .map_err(IntoRejection::into_rejection)?
+                        .await?
                         .map(|waiting| waiting.to_view());
                 }
                 QueryResult::Plans(views)
             }
             Query::ListPlansOnPlace { folder } => {
-                let plans = self
-                    .plans_on_place
-                    .find(&folder.try_into_domain()?)
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let plans = self.plans_on_place.find(&folder.try_into_domain()?).await?;
                 QueryResult::PlansOnPlace(plans.to_view())
             }
             Query::GetHistory {
@@ -73,41 +59,29 @@ impl<P: Ports> Engine<P> {
                     .ports
                     .history()
                     .list_for_plan(plan_id.into_domain(), page)
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                    .await?;
                 QueryResult::History(records.to_view())
             }
             Query::GetLatestEntries { plan_id } => {
                 let records = self
                     .backup_run
                     .latest_records(plan_id.into_domain())
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                    .await?;
                 QueryResult::History(records.to_view())
             }
             Query::ListNewestSnapshots { plan_id } => {
                 let folders = self
                     .backup_run
                     .newest_snapshots(plan_id.into_domain())
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                    .await?;
                 QueryResult::NewestSnapshots(folders.to_view())
             }
             Query::ListConnectedDrives => {
-                let drives = self
-                    .drives
-                    .connected_drives()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let drives = self.drives.connected_drives().await?;
                 QueryResult::ConnectedDrives(drives.to_view())
             }
             Query::GetPreferences => {
-                let preferences = self
-                    .ports
-                    .preferences()
-                    .load()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let preferences = self.ports.preferences().load().await?;
                 // A system that can't tell is treated as not starting lazymum, the language still loads.
                 let starts_with_computer = self.ports.autostart().is_enabled().unwrap_or(false);
                 QueryResult::Preferences(PreferencesView {
@@ -116,20 +90,11 @@ impl<P: Ports> Engine<P> {
                 })
             }
             Query::GetBackupPlacesOverview => {
-                let places = self
-                    .backup_places
-                    .overview()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let places = self.backup_places.overview().await?;
                 QueryResult::BackupPlacesOverview(places.to_view())
             }
             Query::ListBackupPlaces => {
-                let mut places = self
-                    .ports
-                    .backup_places()
-                    .list()
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                let mut places = self.ports.backup_places().list().await?;
                 places.sort_by_key(|place| by_name(place.name()));
                 QueryResult::BackupPlaces(places.to_view())
             }

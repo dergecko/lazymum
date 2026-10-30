@@ -4,7 +4,7 @@ use api::messages::{Command, CommandAccepted, Event, RejectionReason};
 use domain::run::execution_record::RunTrigger;
 
 use super::Engine;
-use super::conversion::{IntoDomain, IntoRejection, ToView, TryIntoDomain};
+use super::conversion::{IntoDomain, ToView, TryIntoDomain};
 use crate::ports::Ports;
 use crate::ports::autostart::Autostart;
 use crate::ports::preferences_repository::PreferencesRepository;
@@ -55,11 +55,7 @@ impl<P: Ports> Engine<P> {
                 let plan_id = plan_id.into_domain();
                 // Looked at now, because the sync watcher may not have seen the newest backup yet.
                 if !even_if_sync_waits && !self.running_plans.contains_key(&plan_id) {
-                    let waiting = self
-                        .backup_run
-                        .waiting_sync(plan_id)
-                        .await
-                        .map_err(IntoRejection::into_rejection)?;
+                    let waiting = self.backup_run.waiting_sync(plan_id).await?;
                     if let Some(waiting) = waiting {
                         return Err(RejectionReason::SyncWaiting {
                             waiting_sync: waiting.to_view(),
@@ -85,8 +81,7 @@ impl<P: Ports> Engine<P> {
                 self.ports
                     .preferences()
                     .save(&preferences.clone().into_domain())
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
+                    .await?;
                 self.publish(Event::PreferencesChanged { preferences });
                 Ok(CommandAccepted::Done)
             }
@@ -113,24 +108,27 @@ impl<P: Ports> Engine<P> {
                 self.accept_done(result)
             }
             Command::RegisterUsbDrive { mount_path, label } => {
-                let device_id = self
+                let result = self
                     .drives
                     .register_drive(&mount_path.try_into_domain()?, label.try_into_domain()?)
-                    .await
-                    .map_err(IntoRejection::into_rejection)?;
-                self.publish(Event::ConfigurationChanged);
-                Ok(CommandAccepted::UsbDriveRegistered(device_id.to_view()))
+                    .await;
+                self.accept_change(result, |id| {
+                    CommandAccepted::UsbDriveRegistered(id.to_view())
+                })
             }
         }
     }
 
     /// Announces a successful configuration change, or turns its error into a rejection.
-    fn accept_change<T>(
+    fn accept_change<T, E>(
         &self,
-        result: Result<T, ConfigurationError>,
+        result: Result<T, E>,
         accepted: impl FnOnce(T) -> CommandAccepted,
-    ) -> Result<CommandAccepted, RejectionReason> {
-        let value = result.map_err(IntoRejection::into_rejection)?;
+    ) -> Result<CommandAccepted, RejectionReason>
+    where
+        RejectionReason: From<E>,
+    {
+        let value = result?;
         self.publish(Event::ConfigurationChanged);
         Ok(accepted(value))
     }
