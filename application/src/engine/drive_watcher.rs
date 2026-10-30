@@ -1,17 +1,14 @@
 //! Noticing drives being plugged in and out, and starting the backups of a plugged-in drive.
 
 use std::collections::{HashMap, VecDeque};
-use std::num::NonZeroU32;
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::time::Duration;
 
 use api::messages::Event;
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::UsbTriggerMode;
 use domain::ids::BackupPlaceId;
 use domain::run::execution_record::RunTrigger;
-use domain::usb::retry_policy::RetryPolicy;
 use jiff::{SignedDuration, Timestamp};
 use tokio::sync::mpsc;
 
@@ -27,16 +24,13 @@ use crate::use_cases::drives::{Drives, Recognition};
 /// How often the mounted volumes are compared with the last look.
 const POLL_INTERVAL: SignedDuration = SignedDuration::from_secs(2);
 
-/// Retries for a drive whose marker can't be read right after mounting: after 1, 2, 4 and 8 seconds.
-fn marker_retry_policy() -> RetryPolicy {
-    RetryPolicy::new(
-        NonZeroU32::new(5).expect("five is not zero"),
-        Duration::from_secs(1),
-        2.0,
-        Duration::from_secs(8),
-    )
-    .expect("the delays are valid")
-}
+/// Waits before each retry of a drive whose marker can't be read right after mounting.
+const MARKER_RETRY_DELAYS: [SignedDuration; 4] = [
+    SignedDuration::from_secs(1),
+    SignedDuration::from_secs(2),
+    SignedDuration::from_secs(4),
+    SignedDuration::from_secs(8),
+];
 
 /// Drives that came and went since the last look.
 #[derive(Debug, Default)]
@@ -49,7 +43,7 @@ struct DriveChanges {
 /// A volume whose marker couldn't be read yet, and when to try again.
 struct PendingRecognition {
     next_attempt_at: Timestamp,
-    remaining_delays: VecDeque<Duration>,
+    remaining_delays: VecDeque<SignedDuration>,
 }
 
 /// Looks at the mounted volumes every few seconds and tells the engine about drives that came and went.
@@ -124,8 +118,7 @@ impl<P: Ports> DriveWatcher<P> {
             }
             changes.has_volumes_changed = true;
             self.known_volumes.insert(mount_path.clone(), None);
-            let mut remaining_delays: VecDeque<Duration> =
-                marker_retry_policy().retry_delays().collect();
+            let mut remaining_delays = VecDeque::from(MARKER_RETRY_DELAYS);
             self.recognize(mount_path, now, &mut remaining_delays, changes)
                 .await;
         }
@@ -151,7 +144,7 @@ impl<P: Ports> DriveWatcher<P> {
         &mut self,
         mount_path: AbsolutePath,
         now: Timestamp,
-        remaining_delays: &mut VecDeque<Duration>,
+        remaining_delays: &mut VecDeque<SignedDuration>,
         changes: &mut DriveChanges,
     ) {
         match self.drives.recognize(&mount_path).await {
@@ -162,11 +155,9 @@ impl<P: Ports> DriveWatcher<P> {
             Ok(Recognition::NotRegistered) => {}
             // A storage failure is retried like a marker that can't be read yet.
             Ok(Recognition::NotReadableYet) | Err(_) => {
-                let next_attempt_at = remaining_delays.pop_front().and_then(|delay| {
-                    SignedDuration::try_from(delay)
-                        .ok()
-                        .and_then(|delay| now.checked_add(delay).ok())
-                });
+                let next_attempt_at = remaining_delays
+                    .pop_front()
+                    .and_then(|delay| now.checked_add(delay).ok());
                 if let Some(next_attempt_at) = next_attempt_at {
                     self.pending.insert(
                         mount_path,
