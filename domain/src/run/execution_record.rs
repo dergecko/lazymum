@@ -144,9 +144,6 @@ pub enum ExecutionRecordError {
     /// The record already has an outcome.
     #[error("the run has already finished")]
     AlreadyFinished,
-    /// The finish time lies before the start time.
-    #[error("a run can't finish before it started")]
-    FinishedBeforeStart,
 }
 
 /// One run of a plan on one destination, or a skipped run of the whole plan.
@@ -245,7 +242,7 @@ impl ExecutionRecord {
                 && self.outcome().is_some_and(RunOutcome::completes_snapshot))
     }
 
-    /// Records how the run ended.
+    /// Records how the run ended. A finish time before the start, from a clock set back, counts as the start.
     pub fn finish(
         &mut self,
         outcome: RunOutcome,
@@ -266,11 +263,8 @@ impl ExecutionRecord {
         if self.completion.is_some() {
             return Err(ExecutionRecordError::AlreadyFinished);
         }
-        if finished_at < self.started_at {
-            return Err(ExecutionRecordError::FinishedBeforeStart);
-        }
         self.completion = Some(Completion {
-            finished_at,
+            finished_at: finished_at.max(self.started_at),
             outcome,
             statistics,
             is_unfinished_snapshot_discarded: false,
@@ -437,13 +431,14 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_finish_time_before_start_time() {
+    fn should_finish_at_the_start_when_the_clock_went_back() {
         let mut record = running_record();
 
-        let result = record.finish(RunOutcome::Success, statistics(), at_second(-1));
+        record
+            .finish(RunOutcome::Success, statistics(), at_second(-1))
+            .unwrap();
 
-        assert_eq!(result, Err(ExecutionRecordError::FinishedBeforeStart));
-        assert_eq!(record.outcome(), None);
+        assert_eq!(record.finished_at(), Some(record.started_at()));
     }
 
     #[test]

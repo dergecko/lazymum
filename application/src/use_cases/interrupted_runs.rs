@@ -25,13 +25,8 @@ impl<P: Ports> InterruptedRuns<P> {
         let now = self.ports.clock().now().timestamp();
         let mut interrupted = Vec::new();
         for mut record in self.ports.history().unfinished_records().await? {
-            let finished_at = now.max(record.started_at());
             // An unfinished record can always be finished once.
-            let _ = record.finish(
-                RunOutcome::Interrupted,
-                RunStatistics::default(),
-                finished_at,
-            );
+            let _ = record.finish(RunOutcome::Interrupted, RunStatistics::default(), now);
             self.ports.history().save(&record).await?;
             interrupted.push(record);
         }

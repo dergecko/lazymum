@@ -346,12 +346,7 @@ impl<P: Ports> BackupRun<P> {
             replaced_local_files.extend(replaced);
         }
 
-        let finished_at = self
-            .ports
-            .clock()
-            .now()
-            .timestamp()
-            .max(record.started_at());
+        let finished_at = self.ports.clock().now().timestamp();
         // A freshly started record can always be finished once.
         let _ = record.finish_sync(
             RunOutcome::from_failed_files(failed_files),

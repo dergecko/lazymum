@@ -318,13 +318,7 @@ impl<P: Ports> BackupRun<P> {
             Err(reason) => (RunOutcome::Failed(reason), RunStatistics::default()),
         };
 
-        // A clock set back during the run must not make the record invalid.
-        let finished_at = self
-            .ports
-            .clock()
-            .now()
-            .timestamp()
-            .max(record.started_at());
+        let finished_at = self.ports.clock().now().timestamp();
         // A freshly started record can always be finished once.
         let _ = record.finish(outcome, statistics, finished_at);
         self.ports.history().save(&record).await?;
