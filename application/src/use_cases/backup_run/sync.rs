@@ -1,7 +1,5 @@
 //! Bringing the newest backup another computer made onto this computer's folders.
 
-use std::num::NonZeroU32;
-
 use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
@@ -25,14 +23,10 @@ use crate::ports::Ports;
 use crate::ports::backup_metadata::BackupMetadata;
 use crate::ports::clock::Clock;
 use crate::ports::file_system::{FileSystem, FileSystemError, FileSystemErrorKind};
-use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
-use crate::use_cases::LookupError;
 use crate::use_cases::this_computer::ThisComputer;
-
-/// History records looked at per page while searching for the last sync.
-const HISTORY_PAGE_SIZE: NonZeroU32 = NonZeroU32::new(50).expect("50 is not zero");
+use crate::use_cases::{LookupError, newest_in_history};
 
 /// How a sync ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,27 +152,14 @@ impl<P: Ports> BackupRun<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Option<SnapshotId>, RepositoryError> {
-        for number in 0.. {
-            let page = Page {
-                number,
-                size: HISTORY_PAGE_SIZE,
-            };
-            let records = self.ports.history().list_for_plan(plan_id, page).await?;
-            if records.is_empty() {
-                return Ok(None);
-            }
-            let synced = records.iter().find_map(|record| {
-                record
-                    .outcome()
-                    .is_some_and(RunOutcome::completes_snapshot)
-                    .then(|| record.synced_snapshot())
-                    .flatten()
-            });
-            if synced.is_some() {
-                return Ok(synced);
-            }
-        }
-        Ok(None)
+        newest_in_history(self.ports.history(), plan_id, |record| {
+            record
+                .outcome()
+                .is_some_and(RunOutcome::completes_snapshot)
+                .then(|| record.synced_snapshot())
+                .flatten()
+        })
+        .await
     }
 
     /// The newest snapshot another computer made after this computer's newest one and its last sync.

@@ -1,7 +1,6 @@
 //! When plans with a schedule are next due, counted from their history.
 
 use std::collections::HashMap;
-use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 use domain::ids::{BackupPlanId, ExecutionRecordId};
@@ -10,12 +9,9 @@ use jiff::{Timestamp, Zoned};
 
 use crate::ports::Ports;
 use crate::ports::clock::Clock;
-use crate::ports::history_repository::{HistoryRepository, Page};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::repository::{Repository, RepositoryError};
-
-/// Records read at a time while looking for the run a schedule counts from.
-const HISTORY_PAGE_SIZE: NonZeroU32 = NonZeroU32::new(50).unwrap();
+use crate::use_cases::newest_in_history;
 
 /// A plan and when it is next due. A time that has passed means it is due now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,25 +96,16 @@ impl<P: Ports> ScheduledRuns<P> {
         &self,
         plan_id: BackupPlanId,
     ) -> Result<Option<Timestamp>, RepositoryError> {
-        for number in 0.. {
-            let page = Page {
-                number,
-                size: HISTORY_PAGE_SIZE,
-            };
-            let records = self.ports.history().list_for_plan(plan_id, page).await?;
-            if let Some(record) = records.iter().find(|record| record.counts_for_schedule()) {
-                return Ok(Some(record.started_at()));
-            }
-            if records.len() < HISTORY_PAGE_SIZE.get() as usize {
-                break;
-            }
-        }
-        Ok(None)
+        newest_in_history(self.ports.history(), plan_id, |record| {
+            record.counts_for_schedule().then(|| record.started_at())
+        })
+        .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::use_cases::HISTORY_PAGE_SIZE;
     use std::num::NonZeroU8;
 
     use domain::configuration::backup_plan::BackupPlan;
