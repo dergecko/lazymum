@@ -350,10 +350,7 @@ impl<P: Ports> BackupRun<P> {
     pub(super) async fn reachable_root(&self, destination: &Destination) -> Option<AbsolutePath> {
         let place = self.place_of(destination).await?;
         let root = place_root(self.ports.as_ref(), &place).await?;
-        Some(match &destination.subfolder {
-            Some(subfolder) => root.join(subfolder),
-            None => root,
-        })
+        Some(destination.folder_in(root))
     }
 
     /// The backup place the destination is in, `None` when it is gone or can't be read.

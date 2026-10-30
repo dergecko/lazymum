@@ -1,5 +1,6 @@
 //! The places a plan writes backups to.
 
+use crate::absolute_path::AbsolutePath;
 use crate::ids::BackupPlaceId;
 use crate::relative_path::RelativePath;
 
@@ -16,6 +17,14 @@ impl Destination {
     /// Whether this destination is in the backup place `place_id`.
     pub fn is_at(&self, place_id: BackupPlaceId) -> bool {
         self.place_id == place_id
+    }
+
+    /// The folder this destination writes to, given the folder its place is found at.
+    pub fn folder_in(&self, place_root: AbsolutePath) -> AbsolutePath {
+        match &self.subfolder {
+            Some(subfolder) => place_root.join(subfolder),
+            None => place_root,
+        }
     }
 }
 
@@ -71,12 +80,25 @@ fn validate_destinations(destinations: &[Destination]) -> Result<(), Destination
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{destination, place_id};
+    use crate::test_support::{absolute_path, destination, place_id};
+    use test_case::test_case;
 
     #[test]
     fn should_tell_whether_a_destination_is_in_a_place() {
         assert!(destination(1, Some("Backups")).is_at(place_id(1)));
         assert!(!destination(2, None).is_at(place_id(1)));
+    }
+
+    #[test_case(None, "/mnt/nas" ; "the place itself")]
+    #[test_case(Some("anna"), "/mnt/nas/anna" ; "a folder inside the place")]
+    fn should_find_the_folder_of_a_destination_below_its_place(
+        subfolder: Option<&str>,
+        expected: &str,
+    ) {
+        assert_eq!(
+            destination(1, subfolder).folder_in(absolute_path("/mnt/nas")),
+            absolute_path(expected)
+        );
     }
 
     fn create(destinations: Vec<Destination>) -> Result<Destinations, DestinationsError> {

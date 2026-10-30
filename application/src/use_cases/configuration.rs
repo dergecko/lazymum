@@ -92,7 +92,7 @@ impl<P: Ports> Configuration<P> {
                     .await?
                 }
             };
-            folders.extend(place.local_folder(destination.subfolder.as_ref()));
+            folders.extend(place.local_folder(destination));
         }
         Ok(folders)
     }
@@ -228,7 +228,7 @@ pub(crate) mod test_support {
                     .await
                     .unwrap()
                     .expect("the place is stored");
-                folders.extend(place.local_folder(destination.subfolder.as_ref()));
+                folders.extend(place.local_folder(destination));
             }
             folders
         }

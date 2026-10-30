@@ -1,9 +1,9 @@
 //! A place backups are written to, like a folder or a registered USB drive.
 
 use crate::absolute_path::AbsolutePath;
+use crate::configuration::destinations::Destination;
 use crate::ids::BackupPlaceId;
 use crate::name::Name;
-use crate::relative_path::RelativePath;
 
 /// What kind of place it is and how it is reached.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,12 +62,9 @@ impl BackupPlace {
     /// The folder a destination in this place writes to, if the place is a folder.
     ///
     /// A drive has no fixed folder, it is found when it is plugged in.
-    pub fn local_folder(&self, subfolder: Option<&RelativePath>) -> Option<AbsolutePath> {
+    pub fn local_folder(&self, destination: &Destination) -> Option<AbsolutePath> {
         match &self.kind {
-            PlaceKind::Folder { path } => Some(match subfolder {
-                Some(subfolder) => path.join(subfolder),
-                None => path.clone(),
-            }),
+            PlaceKind::Folder { path } => Some(destination.folder_in(path.clone())),
             PlaceKind::UsbDrive => None,
         }
     }
@@ -94,7 +91,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::absolute_path;
+    use crate::test_support::{absolute_path, destination};
 
     fn place(kind: PlaceKind) -> BackupPlace {
         BackupPlace::new(
@@ -135,12 +132,14 @@ mod tests {
             path: absolute_path("/mnt/nas"),
         });
 
-        assert_eq!(nas.local_folder(None), Some(absolute_path("/mnt/nas")));
         assert_eq!(
-            nas.local_folder(Some(&RelativePath::new("anna").unwrap())),
+            nas.local_folder(&destination(1, Some("anna"))),
             Some(absolute_path("/mnt/nas/anna"))
         );
-        assert_eq!(place(PlaceKind::UsbDrive).local_folder(None), None);
+        assert_eq!(
+            place(PlaceKind::UsbDrive).local_folder(&destination(1, None)),
+            None
+        );
     }
 
     #[test]
