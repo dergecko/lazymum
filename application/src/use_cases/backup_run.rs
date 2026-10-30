@@ -140,7 +140,7 @@ impl<P: Ports> BackupRun<P> {
     ) -> Result<Vec<ExecutionRecord>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
-        if trigger.is_automatic() && self.is_sync_waiting(&plan, computer.id).await? {
+        if trigger.is_automatic() && self.waiting_sync_for(&plan, computer.id).await?.is_some() {
             let skipped = record_skipped(
                 self.ports.as_ref(),
                 plan_id,

@@ -108,27 +108,23 @@ impl<P: Ports> BackupRun<P> {
     ) -> Result<Option<WaitingSync>, LookupError> {
         let plan = self.load_plan(plan_id).await?;
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
-        let last_synced = self.last_synced_snapshot(plan_id).await?;
+        Ok(self.waiting_sync_for(&plan, computer.id).await?)
+    }
+
+    /// Another computer's backup of `plan` newer than `computer`'s newest one and its last sync.
+    pub(super) async fn waiting_sync_for(
+        &self,
+        plan: &BackupPlan,
+        computer: ComputerId,
+    ) -> Result<Option<WaitingSync>, RepositoryError> {
+        let last_synced = self.last_synced_snapshot(plan.id()).await?;
         Ok(self
-            .snapshot_to_sync(&plan, computer.id, last_synced)
+            .snapshot_to_sync(plan, computer, last_synced)
             .await
             .map(|to_sync| WaitingSync {
                 computer: to_sync.info.computer,
                 snapshot: to_sync.id,
             }))
-    }
-
-    /// Whether another computer made a backup newer than this computer's newest one and its last sync.
-    pub(super) async fn is_sync_waiting(
-        &self,
-        plan: &BackupPlan,
-        computer: ComputerId,
-    ) -> Result<bool, RepositoryError> {
-        let last_synced = self.last_synced_snapshot(plan.id()).await?;
-        Ok(self
-            .snapshot_to_sync(plan, computer, last_synced)
-            .await
-            .is_some())
     }
 
     async fn back_up(
