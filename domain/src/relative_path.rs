@@ -1,6 +1,7 @@
 //! Location of a file inside a source folder or snapshot, independent of the operating system.
 
 use std::fmt;
+use std::path::Path;
 
 /// A normalized relative path with `/` separators and no `.` or `..` components.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,6 +39,15 @@ impl RelativePath {
         Ok(Self(path.to_string()))
     }
 
+    /// Joins the components of an operating system path with `/`. Names that aren't valid Unicode are lossily converted.
+    pub fn from_path(path: &Path) -> Result<Self, RelativePathError> {
+        let components: Vec<String> = path
+            .components()
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        Self::new(&components.join("/"))
+    }
+
     /// The path components in order.
     pub fn components(&self) -> impl Iterator<Item = &str> {
         self.0.split('/')
@@ -71,6 +81,24 @@ impl fmt::Display for RelativePath {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    #[test]
+    fn should_join_the_components_of_an_operating_system_path() {
+        let path: std::path::PathBuf = ["photos", "2026", "beach.jpg"].iter().collect();
+
+        assert_eq!(
+            RelativePath::from_path(&path).unwrap().as_str(),
+            "photos/2026/beach.jpg"
+        );
+    }
+
+    #[test]
+    fn should_reject_an_empty_operating_system_path() {
+        assert_eq!(
+            RelativePath::from_path(Path::new("")),
+            Err(RelativePathError::Empty)
+        );
+    }
 
     #[test_case("notes.txt" ; "single file name")]
     #[test_case("photos/2026/beach.jpg" ; "nested path")]

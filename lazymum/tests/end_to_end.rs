@@ -19,6 +19,7 @@ use application::ports::backup_metadata::BackupMetadata;
 use application::ports::this_computer::ComputerIdRepository;
 use domain::absolute_path::AbsolutePath;
 use domain::ids::ComputerId;
+use domain::relative_path::RelativePath;
 use domain::snapshot::plan_marker::PlanMarker;
 use filetime::FileTime;
 use infrastructure::backup_metadata::JsonBackupMetadata;
@@ -269,12 +270,8 @@ fn collect_files(base: &Path, folder: &Path, files: &mut Vec<String>) {
         if path.is_dir() {
             collect_files(base, &path, files);
         } else {
-            let relative = path.strip_prefix(base).unwrap();
-            let components: Vec<String> = relative
-                .components()
-                .map(|component| component.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            files.push(components.join("/"));
+            let relative = RelativePath::from_path(path.strip_prefix(base).unwrap()).unwrap();
+            files.push(relative.as_str().to_string());
         }
     }
 }
