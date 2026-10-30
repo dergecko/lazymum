@@ -1,11 +1,14 @@
-# Only the `lazymum` app is released. The other crates share its workspace version and are never published.
+# Only the `lazymum` app gets a tag, a changelog and a GitHub release. The other crates share its workspace version and are never published.
 [workspace]
-release = false
+# Every crate takes part, otherwise a change outside `lazymum/` never bumps the shared version.
+release = true
 git_only = true
 publish = false
 semver_check = false
 changelog_update = false
 git_tag_enable = false
+# The other crates read their last version from the app's tags.
+git_tag_name = "v{{ version }}"
 git_release_enable = false
 # Release only when a release PR is merged, not on every push to main.
 release_always = false
