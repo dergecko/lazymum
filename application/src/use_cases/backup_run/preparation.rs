@@ -49,7 +49,7 @@ impl<P: Ports> BackupRun<P> {
         let previous_snapshot_folder = layout
             .finished_snapshots
             .last()
-            .map(|folder| layout.plan_folder.join(&folder.finished_name()));
+            .map(|folder| folder.finished_in(&layout.plan_folder));
         let previous_manifest = match &previous_snapshot_folder {
             Some(folder) => self.recorded_manifest_of(folder).await,
             None => Manifest::default(),
@@ -84,9 +84,7 @@ impl<P: Ports> BackupRun<P> {
                 layout.finished_snapshots.last(),
             ),
         };
-        let unfinished_folder = layout
-            .plan_folder
-            .join(&snapshot.unfinished_name(target.computer.id));
+        let unfinished_folder = snapshot.unfinished_in(&layout.plan_folder, target.computer.id);
         let already_written = if layout.resumable_snapshot.is_some() {
             self.unfinished_manifest_of(&unfinished_folder).await
         } else {

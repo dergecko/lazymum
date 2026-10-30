@@ -2,6 +2,7 @@
 
 use jiff::{SignedDuration, Zoned};
 
+use crate::absolute_path::AbsolutePath;
 use crate::configuration::retention_policy::RetentionPolicy;
 use crate::ids::ComputerId;
 use crate::relative_path::RelativePath;
@@ -61,6 +62,23 @@ impl SnapshotFolder {
     pub fn unfinished_name(&self, computer: ComputerId) -> RelativePath {
         single_folder(&format!("{}{UNFINISHED_SEPARATOR}{computer}", self.name))
     }
+
+    /// The finished snapshot's folder inside `plan_folder`.
+    pub fn finished_in(&self, plan_folder: &AbsolutePath) -> AbsolutePath {
+        plan_folder.join(&self.finished_name())
+    }
+
+    /// The folder inside `plan_folder` while `computer` writes the snapshot.
+    pub fn unfinished_in(&self, plan_folder: &AbsolutePath, computer: ComputerId) -> AbsolutePath {
+        plan_folder.join(&self.unfinished_name(computer))
+    }
+
+    /// The finished snapshot a folder name stands for, `None` for anything else.
+    fn parse_finished(name: String) -> Option<Self> {
+        SnapshotId::from_folder_name(&name)
+            .ok()
+            .map(|id| Self { id, name })
+    }
 }
 
 /// The snapshot folders of a plan, sorted into what a run of one computer does with them.
@@ -84,16 +102,12 @@ pub fn classify_snapshot_folders(
     let mut finished = Vec::new();
     let mut unfinished = Vec::new();
     for name in folder_names {
-        if let Ok(id) = SnapshotId::from_folder_name(&name) {
-            finished.push(SnapshotFolder { id, name });
-        } else if let Some((snapshot_name, writer)) = name.rsplit_once(UNFINISHED_SEPARATOR)
-            && writer.parse() == Ok(computer)
-            && let Ok(id) = SnapshotId::from_folder_name(snapshot_name)
-        {
-            unfinished.push(SnapshotFolder {
-                id,
-                name: snapshot_name.to_string(),
-            });
+        if let Some((snapshot_name, writer)) = name.rsplit_once(UNFINISHED_SEPARATOR) {
+            if writer.parse() == Ok(computer) {
+                unfinished.extend(SnapshotFolder::parse_finished(snapshot_name.to_string()));
+            }
+        } else {
+            finished.extend(SnapshotFolder::parse_finished(name));
         }
     }
     finished.sort();
@@ -124,11 +138,7 @@ pub fn finished_snapshot_folders(
 ) -> Vec<SnapshotFolder> {
     let mut finished: Vec<SnapshotFolder> = folder_names
         .into_iter()
-        .filter_map(|name| {
-            SnapshotId::from_folder_name(&name)
-                .ok()
-                .map(|id| SnapshotFolder { id, name })
-        })
+        .filter_map(SnapshotFolder::parse_finished)
         .collect();
     finished.sort();
     finished
@@ -150,7 +160,6 @@ pub fn folders_to_prune(
     pruned
 }
 
-/// A name known to be a single folder, e.g. a snapshot or plan folder name.
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroU8;
@@ -158,7 +167,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::test_support::relative_path;
+    use crate::test_support::{absolute_path, relative_path};
 
     const THIS_COMPUTER: &str = "00000000-0000-0000-0000-000000000001";
     const OTHER_COMPUTER: &str = "00000000-0000-0000-0000-000000000002";
@@ -190,6 +199,23 @@ mod tests {
             .iter()
             .map(|folder| folder.finished_name().as_str().to_string())
             .collect()
+    }
+
+    #[test]
+    fn should_find_the_snapshot_folders_inside_the_plan_folder() {
+        let folder = folder("2026-05-12T10-00-05+0200");
+        let plan_folder = absolute_path("/mnt/nas/lazymum/Daily");
+
+        assert_eq!(
+            folder.finished_in(&plan_folder),
+            absolute_path("/mnt/nas/lazymum/Daily/2026-05-12T10-00-05+0200")
+        );
+        assert_eq!(
+            folder.unfinished_in(&plan_folder, this_computer()),
+            absolute_path(&format!(
+                "/mnt/nas/lazymum/Daily/2026-05-12T10-00-05+0200.partial-{THIS_COMPUTER}"
+            ))
+        );
     }
 
     #[test]

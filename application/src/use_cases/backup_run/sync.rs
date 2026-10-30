@@ -246,7 +246,7 @@ impl<P: Ports> BackupRun<P> {
         destination: &Destination,
     ) -> Option<SnapshotToSync> {
         for snapshot in self.finished_snapshots_in(plan_folder).await.iter().rev() {
-            let folder = plan_folder.join(&snapshot.finished_name());
+            let folder = snapshot.finished_in(plan_folder);
             if let Some(info) = self.info_of(&folder).await {
                 return Some(SnapshotToSync {
                     destination: destination.clone(),
@@ -270,9 +270,7 @@ impl<P: Ports> BackupRun<P> {
         let finished = self.finished_snapshots_in(plan_folder).await;
         let mut known = Vec::new();
         for snapshot in &finished {
-            let info = self
-                .info_of(&plan_folder.join(&snapshot.finished_name()))
-                .await;
+            let info = self.info_of(&snapshot.finished_in(plan_folder)).await;
             known.push(KnownSnapshot {
                 id: snapshot.id(),
                 computer: info.map(|info| info.computer.id),
@@ -282,7 +280,7 @@ impl<P: Ports> BackupRun<P> {
         finished
             .iter()
             .find(|snapshot| snapshot.id() == base)
-            .map(|snapshot| plan_folder.join(&snapshot.finished_name()))
+            .map(|snapshot| snapshot.finished_in(plan_folder))
     }
 
     /// Whether the folders changed since `base`.

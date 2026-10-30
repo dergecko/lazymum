@@ -75,7 +75,7 @@ impl<P: Ports> BackupRun<P> {
             let _ = self
                 .ports
                 .file_system()
-                .remove_directory_recursively(&plan_folder.join(&stale.unfinished_name(computer)))
+                .remove_directory_recursively(&stale.unfinished_in(&plan_folder, computer))
                 .await;
         }
         Ok(DestinationLayout {
@@ -156,7 +156,7 @@ impl<P: Ports> BackupRun<P> {
             .file_system()
             .rename(
                 unfinished_folder,
-                &layout.plan_folder.join(&snapshot.finished_name()),
+                &snapshot.finished_in(&layout.plan_folder),
             )
             .await?;
         let mut snapshots = layout.finished_snapshots;
@@ -166,7 +166,7 @@ impl<P: Ports> BackupRun<P> {
             let _ = self
                 .ports
                 .file_system()
-                .remove_directory_recursively(&layout.plan_folder.join(&folder.finished_name()))
+                .remove_directory_recursively(&folder.finished_in(&layout.plan_folder))
                 .await;
         }
         Ok(())
@@ -199,7 +199,7 @@ impl<P: Ports> BackupRun<P> {
         };
         let folders = self.snapshot_folders_in(&plan_folder, computer).await;
         for folder in folders.resumable.iter().chain(&folders.stale) {
-            self.discard_unfinished_snapshot(&plan_folder.join(&folder.unfinished_name(computer)))
+            self.discard_unfinished_snapshot(&folder.unfinished_in(&plan_folder, computer))
                 .await;
         }
         true
@@ -224,7 +224,7 @@ impl<P: Ports> BackupRun<P> {
                 .finished_snapshots_in(&plan_folder)
                 .await
                 .last()
-                .map(|snapshot| plan_folder.join(&snapshot.finished_name()));
+                .map(|snapshot| snapshot.finished_in(&plan_folder));
         }
         NewestSnapshot {
             destination: destination.clone(),

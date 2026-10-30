@@ -87,7 +87,7 @@ impl<P: Ports> PlansOnPlace<P> {
 
     async fn newest_snapshot_in(&self, plan_folder: &AbsolutePath) -> Option<SnapshotOnPlace> {
         let newest = finished_snapshot_folders(self.names_in(plan_folder).await).pop()?;
-        let folder = plan_folder.join(&newest.finished_name());
+        let folder = newest.finished_in(plan_folder);
         let info = self
             .ports
             .backup_metadata()
