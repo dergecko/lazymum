@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontFamily, FontId, Margin, Response, RichText, Sense,
-    Shadow, Stroke, TextStyle, Theme, Visuals, vec2,
+    self, Color32, CornerRadius, FontFamily, FontId, Margin, Response, RichText, Sense, Shadow,
+    Stroke, TextStyle, Theme, Visuals, vec2,
 };
 
 /// Behind the cards and the faint blocks inside them.
@@ -23,10 +23,8 @@ pub(crate) const BORDER: Color32 = Color32::from_rgb(240, 228, 218);
 const CONTROL_BORDER: Color32 = Color32::from_rgb(224, 207, 193);
 /// Lines around blocks inside cards.
 pub(crate) const FAINT_BORDER: Color32 = Color32::from_rgb(246, 238, 230);
-/// Behind a message inside a faint block, a step darker than the block.
-pub(crate) const MESSAGE_BACKGROUND: Color32 = Color32::from_rgb(248, 236, 226);
-/// Lines around a message inside a faint block.
-pub(crate) const MESSAGE_BORDER: Color32 = Color32::from_rgb(232, 218, 206);
+/// Behind a button while it is pressed.
+const PRESSED_FILL: Color32 = Color32::from_rgb(248, 236, 226);
 /// Normal text, a dark mocha that is softer than black.
 pub(crate) const TEXT: Color32 = Color32::from_rgb(74, 63, 53);
 /// Explanations below headings.
@@ -53,16 +51,40 @@ pub(crate) const SUCCESS: Color32 = Color32::from_rgb(176, 122, 78);
 pub(crate) const SUCCESS_TEXT: Color32 = Color32::from_rgb(138, 92, 56);
 /// Light background of success elements.
 pub(crate) const SUCCESS_TINT: Color32 = Color32::from_rgb(248, 234, 218);
-/// Partly backed up, stopped or skipped, golden so it stays apart from the caramel.
-pub(crate) const WARNING: Color32 = Color32::from_rgb(206, 152, 28);
+/// Partly backed up, stopped or skipped, in a soft honey.
+pub(crate) const WARNING: Color32 = Color32::from_rgb(222, 150, 64);
+/// Dark honey for text about warnings.
+pub(crate) const WARNING_TEXT: Color32 = Color32::from_rgb(150, 96, 36);
 /// Light background of warnings.
-pub(crate) const WARNING_TINT: Color32 = Color32::from_rgb(255, 247, 222);
-/// Failed.
-pub(crate) const FAILURE: Color32 = Color32::from_rgb(212, 78, 66);
+pub(crate) const WARNING_TINT: Color32 = Color32::from_rgb(255, 242, 224);
+/// Failed, in a warm terracotta.
+pub(crate) const FAILURE: Color32 = Color32::from_rgb(204, 96, 84);
+/// Dark terracotta for text about failures.
+pub(crate) const FAILURE_TEXT: Color32 = Color32::from_rgb(158, 64, 54);
 /// Light background of failures.
-pub(crate) const FAILURE_TINT: Color32 = Color32::from_rgb(253, 238, 235);
+pub(crate) const FAILURE_TINT: Color32 = Color32::from_rgb(252, 234, 229);
 /// Not backed up yet.
 pub(crate) const IDLE: Color32 = FAINT_TEXT;
+
+/// The light background that goes with a status colour.
+pub(crate) fn tint(color: Color32) -> Color32 {
+    match color {
+        FAILURE => FAILURE_TINT,
+        WARNING => WARNING_TINT,
+        SUCCESS => SUCCESS_TINT,
+        _ => ACCENT_TINT,
+    }
+}
+
+/// The darker shade of a status colour, readable as text on its tint.
+pub(crate) fn text_shade(color: Color32) -> Color32 {
+    match color {
+        FAILURE => FAILURE_TEXT,
+        WARNING => WARNING_TEXT,
+        SUCCESS => SUCCESS_TEXT,
+        _ => ACCENT_TEXT,
+    }
+}
 
 /// Rounding of cards.
 pub(crate) const CARD_CORNER_RADIUS: u8 = 16;
@@ -147,8 +169,8 @@ fn visuals() -> Visuals {
     visuals.override_text_color = Some(TEXT);
     visuals.weak_text_color = Some(MUTED_TEXT);
     visuals.hyperlink_color = ACCENT;
-    visuals.warn_fg_color = WARNING;
-    visuals.error_fg_color = FAILURE;
+    visuals.warn_fg_color = WARNING_TEXT;
+    visuals.error_fg_color = FAILURE_TEXT;
     visuals.selection.bg_fill = ACCENT_BORDER;
     visuals.selection.stroke = Stroke::new(1.0, ACCENT);
     visuals.window_corner_radius = CornerRadius::same(WIDGET_CORNER_RADIUS);
@@ -172,8 +194,8 @@ fn visuals() -> Visuals {
     widgets.hovered.weak_bg_fill = SUBTLE;
     widgets.hovered.bg_fill = SUBTLE;
     widgets.hovered.bg_stroke = Stroke::new(1.0, FAINT_TEXT);
-    widgets.active.weak_bg_fill = MESSAGE_BACKGROUND;
-    widgets.active.bg_fill = MESSAGE_BACKGROUND;
+    widgets.active.weak_bg_fill = PRESSED_FILL;
+    widgets.active.bg_fill = PRESSED_FILL;
     widgets.active.bg_stroke = Stroke::new(1.0, FAINT_TEXT);
     widgets.open.weak_bg_fill = SUBTLE;
     visuals
@@ -292,13 +314,12 @@ pub(crate) fn icon_badge(
         CornerRadius::same(WIDGET_CORNER_RADIUS)
     };
     ui.painter().rect_filled(rect, radius, fill);
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(size * 0.5),
-        color,
-    );
+    let galley =
+        ui.painter()
+            .layout_no_wrap(icon.to_owned(), FontId::new(size * 0.5, bold()), color);
+    // Symbols from the fallback fonts sit high or low in their line, so the drawn shape is centred instead.
+    let origin = rect.center() - galley.mesh_bounds.center().to_vec2();
+    ui.painter().galley(origin, galley, color);
     response
 }
 

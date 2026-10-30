@@ -85,7 +85,7 @@ pub(crate) fn show(
 
         if let Some(rejection) = &form.rejection {
             ui.add_space(8.0);
-            theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+            theme::notice(ui, "⚠", theme::FAILURE_TEXT, theme::FAILURE_TINT, |ui| {
                 ui.label(rejection.describe(localization));
             });
         }
@@ -146,7 +146,7 @@ fn deletion_question(
     localization: &Localization,
 ) -> Vec<UserAction> {
     let mut actions = Vec::new();
-    theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+    theme::notice(ui, "⚠", theme::FAILURE_TEXT, theme::FAILURE_TINT, |ui| {
         ui.label(localization.text_with(
             "editor-delete-question",
             &[("plan", deletion.plan_name.clone().into())],

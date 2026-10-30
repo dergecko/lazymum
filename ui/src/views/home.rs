@@ -22,7 +22,7 @@ use crate::views::history::FAILED_FILES_SHOWN;
 /// Files listed in the message about what a sync replaced, the rest are counted.
 const REPLACED_FILES_SHOWN: usize = 5;
 
-/// The colour of one place's result: caramel backed up, red failed, gold in between, coral running.
+/// The colour of one place's result: caramel backed up, terracotta failed, honey in between, coral running.
 fn entry_color(entry: &HistoryEntryView) -> Color32 {
     match &entry.outcome {
         None => theme::ACCENT,
@@ -38,7 +38,7 @@ fn status_badge(status: PlanStatus) -> (&'static str, Color32, Color32) {
         PlanStatus::NotBackedUpYet => ("🕓", theme::IDLE, theme::SUBTLE),
         PlanStatus::Running => ("⟲", theme::ACCENT, theme::ACCENT_TINT),
         PlanStatus::BackedUp => ("✔", theme::SUCCESS, theme::SUCCESS_TINT),
-        PlanStatus::NeedsAttention => ("⚠", theme::WARNING, theme::WARNING_TINT),
+        PlanStatus::NeedsAttention => ("!", theme::WARNING, theme::WARNING_TINT),
         PlanStatus::Failed => ("✖", theme::FAILURE, theme::FAILURE_TINT),
     }
 }
@@ -144,7 +144,7 @@ pub(crate) fn problem_notice(
     problem: &str,
     localization: &Localization,
 ) -> bool {
-    theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+    theme::notice(ui, "⚠", theme::FAILURE_TEXT, theme::FAILURE_TINT, |ui| {
         ui.label(problem);
         ui.add(theme::quiet_button(localization.text("button-dismiss")))
             .clicked()
@@ -205,7 +205,7 @@ fn show_card(
                                 ),
                             ],
                         ),
-                        theme::WARNING,
+                        theme::WARNING_TEXT,
                         theme::WARNING_TINT,
                     );
                 }
@@ -301,7 +301,7 @@ fn sync_first_question(
         .as_ref()
         .map(|waiting| waiting.computer_name.clone())
         .unwrap_or_default();
-    theme::notice(ui, "🔃", theme::WARNING, theme::WARNING_TINT, |ui| {
+    theme::notice(ui, "🔃", theme::WARNING_TEXT, theme::WARNING_TINT, |ui| {
         ui.label(
             localization.text_with("plan-sync-first-question", &[("computer", computer.into())]),
         );
@@ -338,7 +338,7 @@ fn replaced_files_notice(
     localization: &Localization,
 ) {
     let files = &card.replaced_by_sync;
-    theme::notice(ui, "🔃", theme::WARNING, theme::WARNING_TINT, |ui| {
+    theme::notice(ui, "🔃", theme::WARNING_TEXT, theme::WARNING_TINT, |ui| {
         ui.label(localization.text_with("plan-sync-replaced", &[("count", files.len().into())]));
         ui.label(
             RichText::new(text::replaced_files(
@@ -430,7 +430,7 @@ fn latest_results(
                     ("total", destinations.into()),
                 ],
             ))
-            .color(theme::WARNING)
+            .color(theme::WARNING_TEXT)
             .strong(),
         );
     }
@@ -539,9 +539,10 @@ fn place_result(
             }
         })
         .response;
+    let color = entry_color(entry);
     let outcome = egui::Frame::new()
-        .fill(theme::MESSAGE_BACKGROUND)
-        .stroke(egui::Stroke::new(1.0, theme::MESSAGE_BORDER))
+        .fill(theme::tint(color))
+        .stroke(egui::Stroke::new(1.0, color.gamma_multiply(0.25)))
         .corner_radius(egui::CornerRadius::same(8))
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
@@ -554,7 +555,7 @@ fn place_result(
                         ("moment", moment(entry.started_at, localization).into()),
                     ],
                 ))
-                .color(entry_color(entry)),
+                .color(theme::text_shade(color)),
             )
         })
         .inner;

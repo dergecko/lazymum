@@ -76,7 +76,7 @@ pub(crate) fn show(
 
         if let Some(rejection) = &wizard.rejection {
             ui.add_space(8.0);
-            theme::notice(ui, "⚠", theme::FAILURE, theme::FAILURE_TINT, |ui| {
+            theme::notice(ui, "⚠", theme::FAILURE_TEXT, theme::FAILURE_TINT, |ui| {
                 ui.label(rejection.describe(localization));
             });
         }
