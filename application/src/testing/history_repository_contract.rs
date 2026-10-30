@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 
 use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
+use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, RunOutcome, RunStatistics, RunTrigger, SkipReason,
 };
@@ -23,6 +24,7 @@ pub async fn check_history_repository_contract<R: HistoryRepository>(
     should_list_only_unfinished_records(&create_repository().await).await;
     should_find_latest_record_of_a_destination(&create_repository().await).await;
     should_find_no_latest_record_for_destination_without_runs(&create_repository().await).await;
+    should_tell_destinations_in_one_place_apart_by_their_folder(&create_repository().await).await;
     should_keep_a_started_over_record_started_over(&create_repository().await).await;
     should_keep_the_snapshot_a_sync_brought(&create_repository().await).await;
 }
@@ -56,6 +58,36 @@ async fn should_keep_a_started_over_record_started_over<R: HistoryRepository>(re
     let stored = repository.find(stopped.id()).await.unwrap().unwrap();
     assert!(stored.is_unfinished_snapshot_discarded());
     assert_eq!(stored, stopped);
+}
+
+async fn should_tell_destinations_in_one_place_apart_by_their_folder<R: HistoryRepository>(
+    repository: &R,
+) {
+    let place_itself = destination("/mnt/nas");
+    let folder_inside = Destination {
+        subfolder: Some(RelativePath::new("anna").unwrap()),
+        ..place_itself.clone()
+    };
+    let in_folder = ExecutionRecord::start(
+        ExecutionRecordId::from_uuid(Uuid::from_u128(2)),
+        plan(1),
+        folder_inside.clone(),
+        RunTrigger::Manual,
+        at_second(200),
+        None,
+    );
+    save_all(repository, &[finished(1, 1, "/mnt/nas", 100), in_folder]).await;
+
+    let latest = |destination: Destination| async move {
+        repository
+            .latest_for_destination(plan(1), &destination)
+            .await
+            .unwrap()
+            .map(|record| record.id())
+    };
+
+    assert_eq!(latest(place_itself).await, Some(record_ids(&[1])[0]));
+    assert_eq!(latest(folder_inside).await, Some(record_ids(&[2])[0]));
 }
 
 fn plan(number: u128) -> BackupPlanId {
