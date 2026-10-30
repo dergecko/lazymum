@@ -1,7 +1,7 @@
 //! Running, stopping and starting over plans in the engine.
 
 use api::messages::{EntityKind, RejectionReason};
-use api::views::OutcomeView;
+use api::views::{OutcomeView, PlanHealthView};
 use uuid::Uuid;
 
 use super::*;
@@ -362,12 +362,22 @@ async fn should_tell_the_latest_result_on_each_destination_of_a_plan() {
         })
         .await
         .unwrap();
-    fixture.events_until_run_finished(plan_id).await;
+    let events = fixture.events_until_run_finished(plan_id).await;
     let answer = fixture.query(Query::GetLatestEntries { plan_id }).await;
 
-    let QueryResult::History(entries) = answer else {
+    let QueryResult::LatestEntries { entries, health } = answer else {
         panic!("no entries: {answer:?}");
     };
+    let backed_up_to_one_of_two = PlanHealthView::NeedsAttention {
+        backed_up_destinations: 1,
+        destinations: 2,
+    };
+    assert_eq!(health, backed_up_to_one_of_two);
+    let last_health = events.iter().rev().find_map(|event| match event {
+        Event::DestinationFinished { health, .. } => Some(*health),
+        _ => None,
+    });
+    assert_eq!(last_health, Some(backed_up_to_one_of_two));
     let outcomes: Vec<_> = entries
         .iter()
         .map(|entry| (entry.destination.clone(), entry.outcome.clone()))

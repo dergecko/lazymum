@@ -575,6 +575,7 @@ mod tests {
             finished_at: Some(Timestamp::UNIX_EPOCH),
             resumed_from: None,
             outcome: Some(outcome),
+            is_backed_up: false,
             statistics: None,
             leaves_resumable_snapshot: !is_unfinished_snapshot_discarded,
             is_unfinished_snapshot_discarded,

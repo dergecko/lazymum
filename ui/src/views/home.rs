@@ -3,7 +3,7 @@
 use api::ids::BackupPlanId;
 use api::views::{
     BackupPlaceView, HistoryEntryView, NewestSnapshotView, OutcomeView, PlaceKindView,
-    StatisticsView,
+    PlanHealthView, StatisticsView,
 };
 use eframe::egui::{self, Color32, ProgressBar, RichText};
 use jiff::Timestamp;
@@ -15,7 +15,6 @@ use crate::text::{
     self, Describe, day_and_time, describe_destination, describe_schedule, moment, remaining,
 };
 use crate::theme;
-use crate::view_model::is_backed_up;
 use crate::view_model::{PlanButton, PlanCard, PlanStatus, RunState, ViewModel};
 use crate::views::history::FAILED_FILES_SHOWN;
 
@@ -26,7 +25,7 @@ const REPLACED_FILES_SHOWN: usize = 5;
 fn entry_color(entry: &HistoryEntryView) -> Color32 {
     match &entry.outcome {
         None => theme::ACCENT,
-        Some(outcome) if is_backed_up(outcome) => theme::SUCCESS,
+        Some(_) if entry.is_backed_up => theme::SUCCESS,
         Some(OutcomeView::Failed { .. }) => theme::FAILURE,
         Some(_) => theme::WARNING,
     }
@@ -390,17 +389,20 @@ fn latest_results(
             RichText::new(localization.text("plan-not-backed-up-yet")).color(theme::MUTED_TEXT),
         );
     }
-    let total = card.latest_entries.len();
-    let backed_up = card
-        .latest_entries
-        .iter()
-        .filter(|entry| entry.outcome.as_ref().is_some_and(is_backed_up))
-        .count();
-    if card.status() == PlanStatus::NeedsAttention && backed_up > 0 {
+    if let PlanHealthView::NeedsAttention {
+        backed_up_destinations,
+        destinations,
+    } = card.health
+        && card.status() == PlanStatus::NeedsAttention
+        && backed_up_destinations > 0
+    {
         ui.label(
             RichText::new(localization.text_with(
                 "plan-backed-up-to-some",
-                &[("count", backed_up.into()), ("total", total.into())],
+                &[
+                    ("count", backed_up_destinations.into()),
+                    ("total", destinations.into()),
+                ],
             ))
             .color(theme::WARNING)
             .strong(),
@@ -641,6 +643,7 @@ mod tests {
                     available_bytes: 80_000_000_000,
                 },
             }),
+            is_backed_up: false,
             statistics: Some(StatisticsView {
                 files_added: 12,
                 files_changed: 4,
@@ -675,6 +678,7 @@ mod tests {
             run_state,
             progress: None,
             latest_entries: Vec::new(),
+            health: PlanHealthView::NotBackedUpYet,
             ready_drive: None,
             newest_snapshots: None,
             is_asking_to_sync_first: false,

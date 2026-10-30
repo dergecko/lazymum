@@ -374,6 +374,8 @@ pub struct HistoryEntryView {
     pub resumed_from: Option<ExecutionRecordId>,
     /// How it ended. `None` while running.
     pub outcome: Option<OutcomeView>,
+    /// Whether the destination holds every current file afterwards.
+    pub is_backed_up: bool,
     /// File and byte counts. `None` while running.
     pub statistics: Option<StatisticsView>,
     /// Whether the run left an unfinished snapshot that the next run continues.
@@ -382,6 +384,27 @@ pub struct HistoryEntryView {
     pub is_unfinished_snapshot_discarded: bool,
     /// Files a sync replaced that had changed both here and on the other computer. Empty for backups.
     pub replaced_local_files: Vec<String>,
+}
+
+/// How a plan is doing, from the newest entry on each of its destinations.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlanHealthView {
+    /// No destination has an entry yet.
+    #[default]
+    NotBackedUpYet,
+    /// A destination's newest entry has no outcome yet.
+    Running,
+    /// Every destination holds the current files.
+    BackedUp,
+    /// Some destinations hold the current files, or a run was partly successful, stopped or skipped.
+    NeedsAttention {
+        /// Destinations whose newest run backed up everything.
+        backed_up_destinations: u32,
+        /// Destinations with an entry.
+        destinations: u32,
+    },
+    /// The newest run failed on every destination.
+    Failed,
 }
 
 /// A language the window can be shown in.

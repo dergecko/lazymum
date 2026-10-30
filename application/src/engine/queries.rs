@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use api::messages::{Query, QueryResult, RejectionReason};
 use api::views::PreferencesView;
 use domain::name::Name;
+use domain::run::plan_health::PlanHealth;
 
 use super::Engine;
 use super::conversion::{IntoDomain, ToView, TryIntoDomain};
@@ -67,7 +68,10 @@ impl<P: Ports> Engine<P> {
                     .backup_run
                     .latest_records(plan_id.into_domain())
                     .await?;
-                QueryResult::History(records.to_view())
+                QueryResult::LatestEntries {
+                    entries: records.to_view(),
+                    health: PlanHealth::of(&records).to_view(),
+                }
             }
             Query::ListNewestSnapshots { plan_id } => {
                 let folders = self

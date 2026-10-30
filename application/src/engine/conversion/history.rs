@@ -2,12 +2,14 @@
 
 use api::views::{
     CannotStoreReasonView, FailedFileView, FailureView, FileProblemView, HistoryEntryView,
-    NewestSnapshotView, OutcomeView, ProgressView, SkipReasonView, StatisticsView, TriggerView,
+    NewestSnapshotView, OutcomeView, PlanHealthView, ProgressView, SkipReasonView, StatisticsView,
+    TriggerView,
 };
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, FailureReason, FileProblem, RunOutcome, RunStatistics, RunTrigger,
     SkipReason,
 };
+use domain::run::plan_health::PlanHealth;
 use domain::run::progress::Progress;
 use domain::snapshot::change_plan::CannotStoreReason;
 
@@ -173,6 +175,7 @@ impl ToView for ExecutionRecord {
             finished_at: self.finished_at(),
             resumed_from: self.resumed_from().map(|id| id.to_view()),
             outcome: self.outcome().map(ToView::to_view),
+            is_backed_up: self.outcome().is_some_and(RunOutcome::backs_up_everything),
             statistics: self.statistics().map(|statistics| statistics.to_view()),
             leaves_resumable_snapshot: self.leaves_resumable_snapshot(),
             is_unfinished_snapshot_discarded: self.is_unfinished_snapshot_discarded(),
@@ -200,6 +203,31 @@ impl ToView for Progress {
                 .map(|remaining| u64::try_from(remaining.as_secs()).unwrap_or(0)),
         }
     }
+}
+
+impl ToView for PlanHealth {
+    type View = PlanHealthView;
+
+    fn to_view(&self) -> PlanHealthView {
+        match *self {
+            Self::NotBackedUpYet => PlanHealthView::NotBackedUpYet,
+            Self::Running => PlanHealthView::Running,
+            Self::BackedUp => PlanHealthView::BackedUp,
+            Self::NeedsAttention {
+                backed_up_destinations,
+                destinations,
+            } => PlanHealthView::NeedsAttention {
+                backed_up_destinations: count(backed_up_destinations),
+                destinations: count(destinations),
+            },
+            Self::Failed => PlanHealthView::Failed,
+        }
+    }
+}
+
+/// A destination count as sent to the user interface, which a plan never comes close to exceeding.
+fn count(number: usize) -> u32 {
+    u32::try_from(number).unwrap_or(u32::MAX)
 }
 
 #[cfg(test)]
@@ -279,6 +307,7 @@ mod tests {
                         },
                     }]
                 }),
+                is_backed_up: false,
                 statistics: Some(StatisticsView {
                     files_added: 1,
                     files_changed: 2,

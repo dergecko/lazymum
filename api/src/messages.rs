@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::ids::{BackupPlaceId, BackupPlanId};
 use crate::views::{
     BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView, DestinationView, FileProblemView,
-    HistoryEntryView, NewestSnapshotView, PlanAdoptionView, PlanChoicesView, PlanOnPlaceView,
-    PlanView, PreferencesView, ProgressView, WaitingSyncView,
+    HistoryEntryView, NewestSnapshotView, PlanAdoptionView, PlanChoicesView, PlanHealthView,
+    PlanOnPlaceView, PlanView, PreferencesView, ProgressView, WaitingSyncView,
 };
 
 /// A change the user asks for.
@@ -324,6 +324,13 @@ pub enum QueryResult {
     Plans(Vec<PlanView>),
     /// Answer to [`Query::GetHistory`].
     History(Vec<HistoryEntryView>),
+    /// Answer to [`Query::GetLatestEntries`].
+    LatestEntries {
+        /// The newest entry on each destination that has one, in the plan's order.
+        entries: Vec<HistoryEntryView>,
+        /// How the plan is doing, judged from these entries.
+        health: PlanHealthView,
+    },
     /// Answer to [`Query::ListPlansOnPlace`].
     PlansOnPlace(Vec<PlanOnPlaceView>),
     /// Answer to [`Query::ListNewestSnapshots`].
@@ -372,6 +379,8 @@ pub enum Event {
         plan_id: BackupPlanId,
         /// The finished history entry.
         entry: HistoryEntryView,
+        /// How the plan is doing now.
+        health: PlanHealthView,
     },
     /// A plan finished on all its destinations and can run again.
     RunFinished {
@@ -671,6 +680,7 @@ mod tests {
                     },
                 ],
             }),
+            is_backed_up: false,
             statistics: Some(StatisticsView {
                 files_added: 2,
                 bytes_copied: 100,
