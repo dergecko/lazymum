@@ -1,6 +1,5 @@
 //! Conversions of names, paths, destinations and plans.
 
-use std::num::NonZeroU8;
 use std::path::PathBuf;
 
 use api::messages::RejectionReason;
@@ -223,14 +222,13 @@ impl TryIntoDomain for PlanOptionsView {
     type Domain = PlanSettings;
 
     fn try_into_domain(self) -> Result<PlanSettings, RejectionReason> {
-        let versions_to_keep =
-            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
         Ok(PlanSettings {
             schedule: self
                 .schedule
                 .map(TryIntoDomain::try_into_domain)
                 .transpose()?,
-            retention_policy: RetentionPolicy::new(versions_to_keep),
+            retention_policy: RetentionPolicy::new(self.versions_to_keep)
+                .map_err(IntoRejection::into_rejection)?,
             usb_trigger_mode: self.usb_trigger_mode.into_domain(),
         })
     }
@@ -435,6 +433,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn should_tell_the_window_the_same_numbers_of_versions_the_domain_allows() {
+        use domain::configuration::retention_policy as domain_retention;
+
+        assert_eq!(
+            api::views::DEFAULT_VERSIONS_TO_KEEP,
+            domain_retention::DEFAULT_VERSIONS_TO_KEEP
+        );
+        assert_eq!(
+            api::views::MAXIMUM_VERSIONS_TO_KEEP,
+            domain_retention::MAXIMUM_VERSIONS_TO_KEEP
+        );
+    }
+
     fn new_plan_with(change: impl FnOnce(&mut PlanOptionsView)) -> PlanChoicesView {
         let mut plan = new_plan();
         change(&mut plan.options);
@@ -448,7 +460,8 @@ mod tests {
     #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } })), RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
     #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } })), RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
     #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::EveryNumberOfHours { hours: 0 })), RejectionReason::ZeroHourInterval ; "zero hour interval")]
-    #[test_case(new_plan_with(|options| options.versions_to_keep = 0), RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    #[test_case(new_plan_with(|options| options.versions_to_keep = 0), RejectionReason::VersionsToKeepOutOfRange { maximum: 50 } ; "zero versions")]
+    #[test_case(new_plan_with(|options| options.versions_to_keep = 51), RejectionReason::VersionsToKeepOutOfRange { maximum: 50 } ; "too many versions")]
     fn should_reject_an_invalid_new_plan(new_plan: PlanChoicesView, expected: RejectionReason) {
         assert_eq!(new_plan.try_into_domain().map(|_| ()), Err(expected));
     }

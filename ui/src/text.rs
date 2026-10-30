@@ -166,7 +166,10 @@ impl Describe for RejectionReason {
             Self::NoWeekdaysSelected => localization.text("rejection-no-weekdays"),
             Self::InvalidTimeOfDay { .. } => localization.text("rejection-invalid-time"),
             Self::ZeroHourInterval => localization.text("rejection-zero-hours"),
-            Self::ZeroVersionsToKeep => localization.text("rejection-zero-versions"),
+            Self::VersionsToKeepOutOfRange { maximum } => localization.text_with(
+                "rejection-versions-out-of-range",
+                &[("maximum", (*maximum).into())],
+            ),
             Self::NotFound { kind } => localization.text_with(
                 "rejection-not-found",
                 &[("kind", kind.describe(localization).into())],

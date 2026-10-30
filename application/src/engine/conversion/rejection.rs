@@ -5,6 +5,7 @@ use domain::absolute_path::AbsolutePathError;
 use domain::configuration::backup_place::BackupPlaceError;
 use domain::configuration::backup_plan::DestinationInsideSource;
 use domain::configuration::destinations::DestinationsError;
+use domain::configuration::retention_policy::{MAXIMUM_VERSIONS_TO_KEEP, VersionsToKeepOutOfRange};
 use domain::configuration::schedule::ScheduleError;
 use domain::configuration::sources::SourcesError;
 use domain::name::{MAXIMUM_NAME_LENGTH, NameError};
@@ -76,6 +77,14 @@ impl IntoRejection for DestinationInsideSource {
         RejectionReason::DestinationInsideSource {
             destination: self.destination.to_view(),
             source_folder: self.source_folder.to_view(),
+        }
+    }
+}
+
+impl IntoRejection for VersionsToKeepOutOfRange {
+    fn into_rejection(self) -> RejectionReason {
+        RejectionReason::VersionsToKeepOutOfRange {
+            maximum: MAXIMUM_VERSIONS_TO_KEEP,
         }
     }
 }

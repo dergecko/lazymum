@@ -162,8 +162,6 @@ pub fn folders_to_prune(
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU8;
-
     use uuid::Uuid;
 
     use super::*;
@@ -371,7 +369,7 @@ mod tests {
             "2026-05-12T10-00-00+0200",
         ])
         .finished;
-        let retention_policy = RetentionPolicy::new(NonZeroU8::new(2).unwrap());
+        let retention_policy = RetentionPolicy::new(2).unwrap();
 
         let pruned = folders_to_prune(&retention_policy, &folders);
 

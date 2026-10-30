@@ -1,7 +1,5 @@
 //! Behavior every [`BackupMetadata`] implementation must show, shared by fakes and real adapters.
 
-use std::num::NonZeroU8;
-
 use domain::absolute_path::AbsolutePath;
 use domain::computer::Computer;
 use domain::configuration::retention_policy::RetentionPolicy;
@@ -65,7 +63,7 @@ fn plan_marker(plan_name: &str) -> PlanMarker {
     PlanMarker {
         plan_id: BackupPlanId::from_uuid(Uuid::from_u128(2)),
         plan_name: Some(Name::new(plan_name).expect("contract names are valid")),
-        retention_policy: Some(RetentionPolicy::new(NonZeroU8::new(3).expect("not zero"))),
+        retention_policy: Some(RetentionPolicy::new(3).unwrap()),
     }
 }
 

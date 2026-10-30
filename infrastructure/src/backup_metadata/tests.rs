@@ -1,4 +1,3 @@
-use std::num::NonZeroU8;
 use std::path::Path;
 
 use application::ports::backup_metadata::{BackupMetadata, BackupMetadataError};
@@ -75,7 +74,7 @@ async fn should_write_a_plan_marker_as_readable_json() {
     let marker = PlanMarker {
         plan_id: PLAN_ID.parse().unwrap(),
         plan_name: Some(Name::new("Family photos").unwrap()),
-        retention_policy: Some(RetentionPolicy::new(NonZeroU8::new(3).unwrap())),
+        retention_policy: Some(RetentionPolicy::new(3).unwrap()),
     };
 
     JsonBackupMetadata

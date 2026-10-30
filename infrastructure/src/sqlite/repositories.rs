@@ -186,7 +186,7 @@ mod tests {
             Destinations::new(vec![folder_destination("/mnt/nas")]).unwrap(),
             PlanSettings {
                 schedule,
-                retention_policy: RetentionPolicy::new(NonZeroU8::new(4).unwrap()),
+                retention_policy: RetentionPolicy::new(4).unwrap(),
                 usb_trigger_mode: UsbTriggerMode::StartAtOnce,
             },
         );
