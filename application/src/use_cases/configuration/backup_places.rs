@@ -80,9 +80,9 @@ impl<P: Ports> Configuration<P> {
         &self,
         id: BackupPlaceId,
     ) -> Result<Vec<BackupPlan>, ConfigurationError> {
-        Ok(self
-            .plans_matching(|plan| plan.destinations().targets_place(id))
-            .await?)
+        let mut plans = self.ports.plans().list().await?;
+        plans.retain(|plan| plan.destinations().targets_place(id));
+        Ok(plans)
     }
 
     /// Fails when a place other than `except` is the folder `path` already.

@@ -96,20 +96,6 @@ impl<P: Ports> Configuration<P> {
         }
         Ok(folders)
     }
-
-    async fn plans_matching(
-        &self,
-        predicate: impl Fn(&BackupPlan) -> bool,
-    ) -> Result<Vec<BackupPlan>, RepositoryError> {
-        Ok(self
-            .ports
-            .plans()
-            .list()
-            .await?
-            .into_iter()
-            .filter(|plan| predicate(plan))
-            .collect())
-    }
 }
 
 /// Aggregates the user names. Names are unique per kind.
