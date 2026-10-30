@@ -1,5 +1,7 @@
 //! The window's look: a calm light theme with warm greys, green for safe and blue for actions.
 
+use std::sync::Arc;
+
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontFamily, FontId, Margin, Response, RichText, Sense,
     Stroke, TextStyle, Theme, Visuals, vec2,
@@ -65,8 +67,42 @@ const PAGE_HEADING_SIZE: f32 = 30.0;
 /// Size of card titles and form questions.
 pub(crate) const TITLE_SIZE: f32 = 20.0;
 
+/// Font family of page headings and the app's name.
+pub(crate) fn bold() -> FontFamily {
+    FontFamily::Name("bold".into())
+}
+
+/// Puts the rounded Nunito in front of egui's fonts, which still draw the symbols.
+fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "Nunito".into(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Nunito-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "Nunito Bold".into(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Nunito-Bold.ttf"
+        ))),
+    );
+    let fallbacks = fonts.families[&FontFamily::Proportional].clone();
+    let with_fallbacks = |name: &str| {
+        std::iter::once(name.to_owned())
+            .chain(fallbacks.iter().cloned())
+            .collect()
+    };
+    fonts
+        .families
+        .insert(FontFamily::Proportional, with_fallbacks("Nunito"));
+    fonts.families.insert(bold(), with_fallbacks("Nunito Bold"));
+    fonts
+}
+
 /// Sets the light theme with larger text and widgets.
 pub(crate) fn apply(context: &egui::Context) {
+    context.set_fonts(fonts());
     context.set_theme(Theme::Light);
     context.set_visuals_of(Theme::Light, visuals());
     context.style_mut_of(Theme::Light, |style| {
@@ -84,10 +120,7 @@ pub(crate) fn apply(context: &egui::Context) {
                 TextStyle::Button,
                 FontId::new(16.0, FontFamily::Proportional),
             ),
-            (
-                TextStyle::Heading,
-                FontId::new(PAGE_HEADING_SIZE, FontFamily::Proportional),
-            ),
+            (TextStyle::Heading, FontId::new(PAGE_HEADING_SIZE, bold())),
         ]
         .into();
         style.spacing.item_spacing = vec2(10.0, 10.0);
