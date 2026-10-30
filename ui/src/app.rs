@@ -14,6 +14,7 @@ use crate::theme;
 use crate::view_model::ViewModel;
 use crate::views::tiles::page;
 use crate::views::{self, FolderKind, UserAction};
+use crate::window_frame::{self, TITLE_BAR_HEIGHT};
 
 /// Width of the sidebar with the sections.
 const SIDEBAR_WIDTH: f32 = 256.0;
@@ -198,6 +199,8 @@ impl eframe::App for LazymumApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let window = ui.max_rect();
+        window_frame::drag_area(ui, window);
         let sidebar = egui::Frame::new()
             .fill(theme::SIDEBAR)
             .inner_margin(egui::Margin::symmetric(16, 20));
@@ -210,7 +213,12 @@ impl eframe::App for LazymumApp {
         let view_model = &mut self.view_model;
         let content = egui::Frame::new()
             .fill(theme::BACKGROUND)
-            .inner_margin(egui::Margin::symmetric(40, 32));
+            .inner_margin(egui::Margin {
+                left: 40,
+                right: 40,
+                top: TITLE_BAR_HEIGHT as i8 + 8,
+                bottom: 32,
+            });
         let shown = egui::CentralPanel::default()
             .frame(content)
             .show(ui, |ui| {
@@ -221,6 +229,8 @@ impl eframe::App for LazymumApp {
             })
             .inner;
         actions.extend(shown);
+        window_frame::window_buttons(ui, window, &self.view_model.localization);
+        window_frame::resize_edges(ui, window);
         let context = ui.ctx().clone();
         for action in actions {
             self.apply(action, &context);

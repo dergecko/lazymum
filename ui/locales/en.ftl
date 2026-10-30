@@ -354,3 +354,9 @@ adoption-versions = Versions to keep
 adoption-set-up = Set up plan
 adoption-setting-up = Setting up…
 adoption-after = Then press Sync on the plan to bring the files here.
+
+## Title bar
+window-minimize = Minimize
+window-maximize = Maximize
+window-restore = Restore
+window-close = Close
