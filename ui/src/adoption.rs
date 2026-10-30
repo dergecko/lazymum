@@ -6,7 +6,7 @@ use api::ids::BackupPlaceId;
 use api::messages::RejectionReason;
 use api::views::{
     ConnectedDriveView, DestinationChoiceView, DestinationView, PlanAdoptionView, PlanOnPlaceView,
-    SourceView, UsbTriggerModeView,
+    PlanOptionsView, SourceView, UsbTriggerModeView,
 };
 
 /// Name of the folder holding the backups on a place, which users may pick instead of the place itself.
@@ -166,9 +166,11 @@ impl Adoption {
                 })
                 .collect(),
             destinations: vec![place.destination()],
-            schedule: None,
-            versions_to_keep: chosen.versions_to_keep,
-            usb_trigger_mode: UsbTriggerModeView::default(),
+            options: PlanOptionsView {
+                schedule: None,
+                versions_to_keep: chosen.versions_to_keep,
+                usb_trigger_mode: UsbTriggerModeView::default(),
+            },
         })
     }
 }
@@ -270,7 +272,7 @@ mod tests {
                 path: PathBuf::from("/mnt/nas")
             }]
         );
-        assert_eq!(sent.versions_to_keep, 5);
+        assert_eq!(sent.options.versions_to_keep, 5);
     }
 
     #[test]

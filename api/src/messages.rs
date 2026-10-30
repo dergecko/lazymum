@@ -437,6 +437,7 @@ mod tests {
 
     use super::*;
     use crate::ids::{BackupPlaceId, ExecutionRecordId};
+    use crate::views::PlanOptionsView;
     use crate::views::{
         BackupOnPlaceView, CannotStoreReasonView, DestinationCapabilitiesView,
         DestinationChoiceView, FailedFileView, FailureView, LanguageView, OutcomeView,
@@ -469,15 +470,17 @@ mod tests {
                     place_id: BackupPlaceId(Uuid::from_u128(4)),
                     subfolder: Some("Backups".to_string()),
                 })],
-                schedule: Some(ScheduleView::Weekly {
-                    weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
-                    time_of_day: TimeOfDayView {
-                        hour: 8,
-                        minute: 30,
-                    },
-                }),
-                versions_to_keep: 2,
-                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                options: PlanOptionsView {
+                    schedule: Some(ScheduleView::Weekly {
+                        weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
+                        time_of_day: TimeOfDayView {
+                            hour: 8,
+                            minute: 30,
+                        },
+                    }),
+                    versions_to_keep: 2,
+                    usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                },
             },
         });
         assert_round_trips(Command::CreatePlan {
@@ -487,9 +490,11 @@ mod tests {
                 destinations: vec![DestinationChoiceView::NewFolder {
                     path: PathBuf::from("/mnt/nas"),
                 }],
-                schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
-                versions_to_keep: 5,
-                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                options: PlanOptionsView {
+                    schedule: Some(ScheduleView::EveryNumberOfHours { hours: 6 }),
+                    versions_to_keep: 5,
+                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                },
             },
         });
     }
@@ -592,9 +597,11 @@ mod tests {
                 destinations: vec![DestinationChoiceView::NewFolder {
                     path: PathBuf::from("/mnt/nas"),
                 }],
-                schedule: None,
-                versions_to_keep: 3,
-                usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                options: PlanOptionsView {
+                    schedule: None,
+                    versions_to_keep: 3,
+                    usb_trigger_mode: UsbTriggerModeView::AskFirst,
+                },
             },
         });
         assert_round_trips(Command::SyncPlanNow { plan_id: plan_id() });

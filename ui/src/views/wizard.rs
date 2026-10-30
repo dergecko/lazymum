@@ -449,7 +449,10 @@ fn summary(ui: &mut egui::Ui, wizard: &mut Wizard, localization: &Localization) 
                 ui.label(destinations.join(", "));
                 ui.end_row();
                 ui.label(theme::caption(&localization.text("wizard-summary-when")));
-                ui.label(describe_schedule(new_plan.schedule.as_ref(), localization));
+                ui.label(describe_schedule(
+                    new_plan.options.schedule.as_ref(),
+                    localization,
+                ));
                 ui.end_row();
                 ui.label(theme::caption(&localization.text("wizard-summary-keeps")));
                 ui.label(localization.text_with(

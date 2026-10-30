@@ -150,7 +150,7 @@ fn show_card(
                 theme::chip(
                     ui,
                     "📅",
-                    &describe_schedule(card.plan.settings.schedule.as_ref(), localization),
+                    &describe_schedule(card.plan.settings.options.schedule.as_ref(), localization),
                     theme::TEXT,
                     theme::SUBTLE,
                 );
@@ -221,7 +221,7 @@ fn show_card(
             "🔁  {}",
             localization.text_with(
                 "plan-keeps",
-                &[("count", card.plan.settings.versions_to_keep.into())],
+                &[("count", card.plan.settings.options.versions_to_keep.into())],
             )
         ))
         .size(13.0)
@@ -617,7 +617,7 @@ fn show_newest_snapshots(
 #[cfg(test)]
 mod tests {
     use api::ids::{BackupPlaceId, BackupPlanId, ExecutionRecordId};
-    use api::views::{DestinationView, FailureView, TriggerView};
+    use api::views::{DestinationView, FailureView, PlanOptionsView, TriggerView};
     use jiff::Timestamp;
     use uuid::Uuid;
 
@@ -662,9 +662,11 @@ mod tests {
                     name: "Photos".to_string(),
                     source_folders: Vec::new(),
                     destinations: Vec::new(),
-                    schedule: None,
-                    versions_to_keep: 3,
-                    usb_trigger_mode: api::views::UsbTriggerModeView::StartAtOnce,
+                    options: PlanOptionsView {
+                        schedule: None,
+                        versions_to_keep: 3,
+                        usb_trigger_mode: api::views::UsbTriggerModeView::StartAtOnce,
+                    },
                 },
                 is_enabled: true,
                 next_scheduled_run_at: None,

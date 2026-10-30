@@ -7,8 +7,8 @@ use api::messages::RejectionReason;
 use api::views::{
     BackupOnPlaceView, BackupPlaceOverviewView, BackupPlaceView, ConnectedDriveView,
     DestinationCapabilitiesView, DestinationChoiceView, DestinationView, PlaceKindView,
-    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanSettingsView, PlanView, ScheduleView,
-    SourceView, UsbTriggerModeView, WaitingSyncView,
+    PlanAdoptionView, PlanChoicesView, PlanOnPlaceView, PlanOptionsView, PlanSettingsView,
+    PlanView, SourceView, UsbTriggerModeView, WaitingSyncView,
 };
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_place::{BackupPlace, PlaceKind};
@@ -185,7 +185,7 @@ impl TryIntoDomain for PlanChoicesView {
 
     fn try_into_domain(self) -> Result<PlanChoices, RejectionReason> {
         Ok(PlanChoices {
-            settings: plan_settings(self.schedule, self.versions_to_keep, self.usb_trigger_mode)?,
+            settings: self.options.try_into_domain()?,
             name: self.name.try_into_domain()?,
             source_folders: self.source_folders.try_into_domain()?,
             destinations: self.destinations.try_into_domain()?,
@@ -210,7 +210,7 @@ impl TryIntoDomain for PlanAdoptionView {
 
     fn try_into_domain(self) -> Result<PlanAdoption, RejectionReason> {
         Ok(PlanAdoption {
-            settings: plan_settings(self.schedule, self.versions_to_keep, self.usb_trigger_mode)?,
+            settings: self.options.try_into_domain()?,
             plan_id: self.plan_id.into_domain(),
             name: self.name.try_into_domain()?,
             sources: self.sources.try_into_domain()?,
@@ -219,18 +219,21 @@ impl TryIntoDomain for PlanAdoptionView {
     }
 }
 
-fn plan_settings(
-    schedule: Option<ScheduleView>,
-    versions_to_keep: u8,
-    usb_trigger_mode: UsbTriggerModeView,
-) -> Result<PlanSettings, RejectionReason> {
-    let versions_to_keep =
-        NonZeroU8::new(versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
-    Ok(PlanSettings {
-        schedule: schedule.map(TryIntoDomain::try_into_domain).transpose()?,
-        retention_policy: RetentionPolicy::new(versions_to_keep),
-        usb_trigger_mode: usb_trigger_mode.into_domain(),
-    })
+impl TryIntoDomain for PlanOptionsView {
+    type Domain = PlanSettings;
+
+    fn try_into_domain(self) -> Result<PlanSettings, RejectionReason> {
+        let versions_to_keep =
+            NonZeroU8::new(self.versions_to_keep).ok_or(RejectionReason::ZeroVersionsToKeep)?;
+        Ok(PlanSettings {
+            schedule: self
+                .schedule
+                .map(TryIntoDomain::try_into_domain)
+                .transpose()?,
+            retention_policy: RetentionPolicy::new(versions_to_keep),
+            usb_trigger_mode: self.usb_trigger_mode.into_domain(),
+        })
+    }
 }
 
 impl ToView for PlanOnPlace {
@@ -278,6 +281,18 @@ impl ToView for WaitingSync {
     }
 }
 
+impl ToView for PlanSettings {
+    type View = PlanOptionsView;
+
+    fn to_view(&self) -> PlanOptionsView {
+        PlanOptionsView {
+            schedule: self.schedule.as_ref().map(ToView::to_view),
+            versions_to_keep: self.retention_policy.versions_to_keep().get(),
+            usb_trigger_mode: self.usb_trigger_mode.to_view(),
+        }
+    }
+}
+
 impl ToView for BackupPlan {
     type View = PlanView;
 
@@ -288,9 +303,7 @@ impl ToView for BackupPlan {
                 name: self.name().as_str().to_string(),
                 source_folders: self.sources().folders().to_view(),
                 destinations: self.destinations().list().to_view(),
-                schedule: self.schedule().map(ToView::to_view),
-                versions_to_keep: self.retention_policy().versions_to_keep().get(),
-                usb_trigger_mode: self.usb_trigger_mode().to_view(),
+                options: self.settings().to_view(),
             },
             is_enabled: self.is_enabled(),
             // Depends on the history and the time, so the engine fills it in.
@@ -382,15 +395,17 @@ mod tests {
             destinations: vec![DestinationChoiceView::NewFolder {
                 path: path("/mnt/nas"),
             }],
-            schedule: Some(ScheduleView::Weekly {
-                weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
-                time_of_day: TimeOfDayView {
-                    hour: 8,
-                    minute: 30,
-                },
-            }),
-            versions_to_keep: 5,
-            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            options: PlanOptionsView {
+                schedule: Some(ScheduleView::Weekly {
+                    weekdays: vec![WeekdayView::Monday, WeekdayView::Friday],
+                    time_of_day: TimeOfDayView {
+                        hour: 8,
+                        minute: 30,
+                    },
+                }),
+                versions_to_keep: 5,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            },
         }
     }
 
@@ -420,14 +435,20 @@ mod tests {
         );
     }
 
+    fn new_plan_with(change: impl FnOnce(&mut PlanOptionsView)) -> PlanChoicesView {
+        let mut plan = new_plan();
+        change(&mut plan.options);
+        plan
+    }
+
     #[test_case(PlanChoicesView { name: String::new(), ..new_plan() }, RejectionReason::EmptyName ; "empty name")]
     #[test_case(PlanChoicesView { source_folders: vec![PathBuf::from("photos")], ..new_plan() }, RejectionReason::PathNotAbsolute { path: PathBuf::from("photos") } ; "relative folder")]
     #[test_case(PlanChoicesView { name: "x".repeat(101), ..new_plan() }, RejectionReason::NameTooLong { maximum_length: 100 } ; "name too long")]
-    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 24, minute: 0 } }), ..new_plan() }, RejectionReason::InvalidTimeOfDay { hour: 24, minute: 0 } ; "hour out of range")]
-    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } }), ..new_plan() }, RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
-    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } }), ..new_plan() }, RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
-    #[test_case(PlanChoicesView { schedule: Some(ScheduleView::EveryNumberOfHours { hours: 0 }), ..new_plan() }, RejectionReason::ZeroHourInterval ; "zero hour interval")]
-    #[test_case(PlanChoicesView { versions_to_keep: 0, ..new_plan() }, RejectionReason::ZeroVersionsToKeep ; "zero versions")]
+    #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 24, minute: 0 } })), RejectionReason::InvalidTimeOfDay { hour: 24, minute: 0 } ; "hour out of range")]
+    #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::Daily { time_of_day: TimeOfDayView { hour: 200, minute: 0 } })), RejectionReason::InvalidTimeOfDay { hour: 200, minute: 0 } ; "hour beyond a signed byte")]
+    #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::Weekly { weekdays: Vec::new(), time_of_day: TimeOfDayView { hour: 8, minute: 0 } })), RejectionReason::NoWeekdaysSelected ; "weekly without weekdays")]
+    #[test_case(new_plan_with(|options| options.schedule = Some(ScheduleView::EveryNumberOfHours { hours: 0 })), RejectionReason::ZeroHourInterval ; "zero hour interval")]
+    #[test_case(new_plan_with(|options| options.versions_to_keep = 0), RejectionReason::ZeroVersionsToKeep ; "zero versions")]
     fn should_reject_an_invalid_new_plan(new_plan: PlanChoicesView, expected: RejectionReason) {
         assert_eq!(new_plan.try_into_domain().map(|_| ()), Err(expected));
     }

@@ -142,15 +142,17 @@ fn should_build_the_new_plan_from_everything_entered() {
             destinations: vec![DestinationChoiceView::NewFolder {
                 path: PathBuf::from("/mnt/nas")
             }],
-            schedule: Some(ScheduleView::Weekly {
-                weekdays: vec![WeekdayView::Saturday],
-                time_of_day: TimeOfDayView {
-                    hour: 9,
-                    minute: 30
-                },
-            }),
-            versions_to_keep: 7,
-            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            options: PlanOptionsView {
+                schedule: Some(ScheduleView::Weekly {
+                    weekdays: vec![WeekdayView::Saturday],
+                    time_of_day: TimeOfDayView {
+                        hour: 9,
+                        minute: 30
+                    },
+                }),
+                versions_to_keep: 7,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            },
         }
     );
 }
@@ -164,7 +166,10 @@ fn should_build_the_chosen_schedule(choice: ScheduleChoice, expected: Option<Sch
         ..wizard_with_folders()
     };
 
-    assert_eq!(wizard.new_plan(&Localization::default()).schedule, expected);
+    assert_eq!(
+        wizard.new_plan(&Localization::default()).options.schedule,
+        expected
+    );
 }
 
 #[test_case(RejectionReason::NestedSourceFolder { outer: "/home/anna".into(), inner: "/home/anna/Documents".into() }, WizardStep::SourceFolders ; "nested folder")]
@@ -278,7 +283,10 @@ fn should_send_places_with_the_chosen_trigger_mode() {
             place_destination(&blue_stick(), None),
         ]
     );
-    assert_eq!(new_plan.usb_trigger_mode, UsbTriggerModeView::AskFirst);
+    assert_eq!(
+        new_plan.options.usb_trigger_mode,
+        UsbTriggerModeView::AskFirst
+    );
     assert!(wizard.has_usb_drive());
 }
 
@@ -287,6 +295,7 @@ fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
     assert_eq!(
         Wizard::default()
             .new_plan(&Localization::default())
+            .options
             .usb_trigger_mode,
         UsbTriggerModeView::StartAtOnce
     );
@@ -324,9 +333,11 @@ fn settings(schedule: Option<ScheduleView>) -> PlanSettingsView {
         name: "Photos".to_string(),
         source_folders: vec![PathBuf::from("/home/anna/Pictures")],
         destinations: plan_destinations(),
-        schedule,
-        versions_to_keep: 7,
-        usb_trigger_mode: UsbTriggerModeView::AskFirst,
+        options: PlanOptionsView {
+            schedule,
+            versions_to_keep: 7,
+            usb_trigger_mode: UsbTriggerModeView::AskFirst,
+        },
     }
 }
 
@@ -404,9 +415,9 @@ fn should_send_the_plan_unchanged_when_nothing_was_edited(schedule: Option<Sched
             place_destination(&blue_stick(), Some("Backups"))
         ]
     );
-    assert_eq!(plan.schedule, schedule);
-    assert_eq!(plan.versions_to_keep, 7);
-    assert_eq!(plan.usb_trigger_mode, UsbTriggerModeView::AskFirst);
+    assert_eq!(plan.options.schedule, schedule);
+    assert_eq!(plan.options.versions_to_keep, 7);
+    assert_eq!(plan.options.usb_trigger_mode, UsbTriggerModeView::AskFirst);
 }
 
 #[test]

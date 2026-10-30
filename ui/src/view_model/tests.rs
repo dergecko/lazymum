@@ -3,8 +3,8 @@ use std::path::Path;
 
 use api::views::{
     BackupOnPlaceView, BackupPlaceOverviewView, ConnectedDriveView, DestinationView, LanguageView,
-    OutcomeView, PlaceKindView, PlanOnPlaceView, PlanSettingsView, PreferencesView, TriggerView,
-    UsbTriggerModeView, WaitingSyncView,
+    OutcomeView, PlaceKindView, PlanOnPlaceView, PlanOptionsView, PlanSettingsView,
+    PreferencesView, TriggerView, UsbTriggerModeView, WaitingSyncView,
 };
 use test_case::test_case;
 use uuid::Uuid;
@@ -31,9 +31,11 @@ fn plan(number: u128, name: &str) -> PlanView {
                     subfolder: None,
                 },
             ],
-            schedule: None,
-            versions_to_keep: 3,
-            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            options: PlanOptionsView {
+                schedule: None,
+                versions_to_keep: 3,
+                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+            },
         },
         is_enabled: true,
         next_scheduled_run_at: None,
