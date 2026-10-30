@@ -7,7 +7,6 @@ mod repositories;
 mod this_computer;
 
 use std::path::Path;
-use std::str::FromStr;
 
 use application::ports::repository::RepositoryError;
 use sqlx::SqlitePool;
@@ -36,8 +35,9 @@ impl SqliteDatabase {
     }
 
     /// A database that only lives in memory, for tests.
-    pub async fn in_memory() -> Result<Self, RepositoryError> {
-        let options = SqliteConnectOptions::from_str("sqlite::memory:")
+    #[cfg(test)]
+    pub(crate) async fn in_memory() -> Result<Self, RepositoryError> {
+        let options = <SqliteConnectOptions as std::str::FromStr>::from_str("sqlite::memory:")
             .or_repository_error()?
             .foreign_keys(true);
         // Every connection would see its own empty database, so exactly one stays open for good.
