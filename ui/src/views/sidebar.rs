@@ -26,7 +26,11 @@ pub(crate) fn show(ui: &mut egui::Ui, view_model: &ViewModel) -> Vec<UserAction>
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         logo(ui);
-        ui.label(RichText::new("lazymum").size(24.0).strong());
+        ui.label(
+            RichText::new("lazymum")
+                .font(FontId::new(24.0, theme::bold()))
+                .strong(),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if language::flag_button(ui, localization) {
                 actions.push(UserAction::SwitchLanguage);
