@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub(super) use backup_place::BackupPlaceDocument;
-pub(super) use execution_record::{ExecutionRecordDocument, destination_key};
+pub(super) use execution_record::ExecutionRecordDocument;
 pub(super) use plan::PlanDocument;
 pub(super) use user_preferences::UserPreferencesDocument;
 

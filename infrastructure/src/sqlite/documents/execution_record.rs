@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use domain::absolute_path::AbsolutePath;
 use domain::configuration::backup_plan::DestinationInsideSource;
-use domain::configuration::destinations::Destination;
 use domain::ids::{BackupPlanId, ExecutionRecordId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
@@ -19,13 +18,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{CorruptDocument, DestinationDocument, Document};
-
-/// The text a destination is stored and compared as in the history table.
-pub(in crate::sqlite) fn destination_key(
-    destination: &Destination,
-) -> Result<String, serde_json::Error> {
-    serde_json::to_string(&DestinationDocument::from_destination(destination))
-}
 
 #[derive(Serialize, Deserialize)]
 pub(in crate::sqlite) struct ExecutionRecordDocument {

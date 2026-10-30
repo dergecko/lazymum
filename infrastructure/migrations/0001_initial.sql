@@ -13,8 +13,10 @@ CREATE TABLE backup_places (
 CREATE TABLE execution_records (
     id TEXT PRIMARY KEY NOT NULL,
     plan_id TEXT NOT NULL,
-    -- The destination as JSON, compared as text. NULL for skipped runs of a whole plan.
-    destination TEXT,
+    -- The destination's place, NULL for skipped runs of a whole plan.
+    destination_place_id TEXT,
+    -- The folder inside the place, NULL for the place itself.
+    destination_subfolder TEXT,
     -- Nanoseconds since the Unix epoch, so records sort exactly.
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
