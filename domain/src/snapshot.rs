@@ -15,7 +15,7 @@ pub mod sync_decision;
 
 use crate::relative_path::RelativePath;
 
-/// A folder name the snapshot modules built themselves, so it is a single, valid component.
-fn single_folder(name: &str) -> RelativePath {
-    RelativePath::new(name).expect("snapshot and plan folder names are single, valid components")
+/// A file or folder name lazymum built itself, so it is a single, valid component.
+pub(crate) fn single_folder(name: &str) -> RelativePath {
+    RelativePath::new(name).expect("names lazymum builds are single, valid components")
 }

@@ -1,8 +1,8 @@
 //! The info file inside a snapshot: which computer made it and which sources it holds.
 
+use crate::absolute_path::AbsolutePath;
 use crate::computer::Computer;
 use crate::configuration::sources::SourceName;
-use crate::relative_path::RelativePath;
 use crate::snapshot::single_folder;
 
 /// Name of the info file at the top of every snapshot.
@@ -17,7 +17,7 @@ pub struct SnapshotInfo {
     pub source_names: Vec<SourceName>,
 }
 
-/// Where the info file is inside a snapshot folder.
-pub fn snapshot_info_file() -> RelativePath {
-    single_folder(SNAPSHOT_INFO_FILE_NAME)
+/// The info file inside a snapshot folder.
+pub fn snapshot_info_file(snapshot_folder: &AbsolutePath) -> AbsolutePath {
+    snapshot_folder.join(&single_folder(SNAPSHOT_INFO_FILE_NAME))
 }

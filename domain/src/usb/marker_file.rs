@@ -2,7 +2,7 @@
 
 use crate::absolute_path::AbsolutePath;
 use crate::ids::BackupPlaceId;
-use crate::relative_path::RelativePath;
+use crate::snapshot::single_folder;
 
 /// Name of the marker file at the root of the drive.
 pub const MARKER_FILE_NAME: &str = ".lazymum-id";
@@ -16,8 +16,7 @@ pub struct Marker {
 
 /// Where the marker file of the drive mounted at `volume` is.
 pub fn marker_file_on(volume: &AbsolutePath) -> AbsolutePath {
-    volume
-        .join(&RelativePath::new(MARKER_FILE_NAME).expect("the marker file name is one component"))
+    volume.join(&single_folder(MARKER_FILE_NAME))
 }
 
 #[cfg(test)]

@@ -25,14 +25,6 @@ pub(super) enum Record {
     Manifest(RecordedManifest),
 }
 
-fn snapshot_info_path(snapshot_folder: &AbsolutePath) -> AbsolutePath {
-    snapshot_folder.join(&snapshot_info_file())
-}
-
-fn manifest_path(snapshot_folder: &AbsolutePath) -> AbsolutePath {
-    snapshot_folder.join(&manifest_file())
-}
-
 impl InMemoryFileSystem {
     /// Marks the drive mounted at `volume`, creating missing folders.
     pub fn add_drive_marker(&self, volume: &AbsolutePath, marker: Marker) {
@@ -47,7 +39,7 @@ impl InMemoryFileSystem {
     /// Writes a snapshot's info, creating missing folders.
     pub fn add_snapshot_info(&self, snapshot_folder: &AbsolutePath, info: SnapshotInfo) {
         let _ = self.write(
-            &snapshot_info_path(snapshot_folder),
+            &snapshot_info_file(snapshot_folder),
             Record::SnapshotInfo(info),
         );
     }
@@ -68,7 +60,7 @@ impl InMemoryFileSystem {
         snapshot_folder: &AbsolutePath,
         change: impl FnOnce(&mut RecordedManifest),
     ) -> Result<(), FileSystemError> {
-        let path = manifest_path(snapshot_folder);
+        let path = manifest_file(snapshot_folder);
         let mut recorded = self.read(&path, manifest).unwrap_or(RecordedManifest {
             manifest: Manifest::default(),
             is_complete: false,
@@ -189,7 +181,7 @@ impl BackupMetadata for InMemoryFileSystem {
         &self,
         snapshot_folder: &AbsolutePath,
     ) -> impl Future<Output = Result<SnapshotInfo, BackupMetadataError>> + Send {
-        ready(self.read(&snapshot_info_path(snapshot_folder), snapshot_info))
+        ready(self.read(&snapshot_info_file(snapshot_folder), snapshot_info))
     }
 
     fn write_snapshot_info(
@@ -198,7 +190,7 @@ impl BackupMetadata for InMemoryFileSystem {
         info: &SnapshotInfo,
     ) -> impl Future<Output = Result<(), FileSystemError>> + Send {
         ready(self.write(
-            &snapshot_info_path(snapshot_folder),
+            &snapshot_info_file(snapshot_folder),
             Record::SnapshotInfo(info.clone()),
         ))
     }
@@ -207,7 +199,7 @@ impl BackupMetadata for InMemoryFileSystem {
         &self,
         snapshot_folder: &AbsolutePath,
     ) -> impl Future<Output = Result<RecordedManifest, BackupMetadataError>> + Send {
-        ready(self.read(&manifest_path(snapshot_folder), manifest))
+        ready(self.read(&manifest_file(snapshot_folder), manifest))
     }
 
     fn start_manifest(
@@ -219,7 +211,7 @@ impl BackupMetadata for InMemoryFileSystem {
             manifest: entries.clone(),
             is_complete: false,
         };
-        ready(self.write(&manifest_path(snapshot_folder), Record::Manifest(recorded)))
+        ready(self.write(&manifest_file(snapshot_folder), Record::Manifest(recorded)))
     }
 
     fn append_to_manifest(

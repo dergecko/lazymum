@@ -186,7 +186,7 @@ impl BackupMetadata for JsonBackupMetadata {
         &self,
         snapshot_folder: &AbsolutePath,
     ) -> impl Future<Output = Result<SnapshotInfo, BackupMetadataError>> + Send {
-        let path = snapshot_folder.join(&snapshot_info_file());
+        let path = snapshot_info_file(snapshot_folder);
         read(path, SNAPSHOT_INFO, snapshot_info_from)
     }
 
@@ -201,11 +201,7 @@ impl BackupMetadata for JsonBackupMetadata {
             "computer_name": info.computer.name.as_str(),
             "sources": source_names,
         });
-        write(
-            snapshot_folder.join(&snapshot_info_file()),
-            SNAPSHOT_INFO,
-            fields,
-        )
+        write(snapshot_info_file(snapshot_folder), SNAPSHOT_INFO, fields)
     }
 
     fn read_manifest(
@@ -246,10 +242,7 @@ impl BackupMetadata for JsonBackupMetadata {
 }
 
 fn manifest_path(snapshot_folder: &AbsolutePath) -> PathBuf {
-    snapshot_folder
-        .join(&manifest_file())
-        .as_path()
-        .to_path_buf()
+    manifest_file(snapshot_folder).as_path().to_path_buf()
 }
 
 #[cfg(test)]

@@ -132,7 +132,7 @@ async fn should_read_a_snapshot_info_leniently(
     let fixture = LocalFixture::new();
     let contents = contents.replace("{id}", COMPUTER_ID);
     write(
-        fixture.root().join(&snapshot_info_file()).as_path(),
+        snapshot_info_file(&fixture.root()).as_path(),
         contents.as_bytes(),
     );
 
@@ -199,7 +199,7 @@ async fn should_write_one_json_line_per_file() {
         .await
         .unwrap();
 
-    let written = std::fs::read_to_string(fixture.root().join(&manifest_file()).as_path()).unwrap();
+    let written = std::fs::read_to_string(manifest_file(&fixture.root()).as_path()).unwrap();
     assert_eq!(
         written,
         format!(
@@ -223,7 +223,7 @@ async fn should_read_what_a_manifest_holds(
     let fixture = LocalFixture::new();
     let contents = format!("{MANIFEST_HEADER}\n{}", lines.join("\n"));
     write(
-        fixture.root().join(&manifest_file()).as_path(),
+        manifest_file(&fixture.root()).as_path(),
         contents.as_bytes(),
     );
 

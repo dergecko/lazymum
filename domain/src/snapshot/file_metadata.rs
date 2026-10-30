@@ -4,8 +4,10 @@ use std::collections::BTreeMap;
 
 use jiff::{SignedDuration, Timestamp};
 
+use crate::absolute_path::AbsolutePath;
 use crate::relative_path::RelativePath;
 use crate::snapshot::content_hash::ContentHash;
+use crate::snapshot::single_folder;
 use crate::snapshot::snapshot_info::SNAPSHOT_INFO_FILE_NAME;
 
 /// Name of the manifest file at the top of every snapshot.
@@ -152,9 +154,9 @@ impl Extend<(FileMetadata, Option<ContentHash>)> for Manifest {
     }
 }
 
-/// Where the manifest is inside a snapshot folder.
-pub fn manifest_file() -> RelativePath {
-    RelativePath::new(MANIFEST_FILE_NAME).expect("the manifest file name is one component")
+/// The manifest inside a snapshot folder.
+pub fn manifest_file(snapshot_folder: &AbsolutePath) -> AbsolutePath {
+    snapshot_folder.join(&single_folder(MANIFEST_FILE_NAME))
 }
 
 /// Whether `relative_path` inside a snapshot is a file lazymum keeps there rather than a backed up file.

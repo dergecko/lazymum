@@ -258,8 +258,8 @@ async fn should_reject_files_lazymum_did_not_write<F: BackupMetadataFixture>(fix
     let root = fixture.root();
     fixture.add_file(&marker_file_on(&root), b"hello");
     fixture.add_file(&marker_file(&root), b"{\"plan_id\":");
-    fixture.add_file(&root.join(&snapshot_info_file()), b"");
-    fixture.add_file(&root.join(&manifest_file()), b"photos/beach.jpg\n");
+    fixture.add_file(&snapshot_info_file(&root), b"");
+    fixture.add_file(&manifest_file(&root), b"photos/beach.jpg\n");
     let backup_metadata = fixture.backup_metadata();
 
     assert_eq!(
