@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::absolute_path::AbsolutePath;
+
 /// Longest allowed name, in characters.
 pub const MAXIMUM_NAME_LENGTH: usize = 100;
 
@@ -56,6 +58,25 @@ impl Name {
         self.0.to_lowercase()
     }
 
+    /// The folder's own name, numbered " 2", " 3"… while it is among `taken`, e.g. `Backups 2`.
+    ///
+    /// A folder without a usable name, like the root of a drive, is named after its whole path.
+    pub fn for_folder(folder: &AbsolutePath, taken: &[Name]) -> Result<Name, EveryNumberTaken> {
+        let whole_path = folder.as_path().display().to_string();
+        let folder_name = folder
+            .as_path()
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        let base = folder_name
+            .into_iter()
+            .chain(std::iter::once(whole_path))
+            .find_map(|text| {
+                Name::new(&text.chars().take(MAXIMUM_NAME_LENGTH).collect::<String>()).ok()
+            })
+            .expect("an absolute path is never blank");
+        base.with_free_number("", taken)
+    }
+
     /// `<name><suffix>` that is not among `taken`, numbered " 2", " 3"… if needed.
     ///
     /// The name is shortened so that the suffix and the highest number still fit.
@@ -86,6 +107,7 @@ impl fmt::Display for Name {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::absolute_path;
     use test_case::test_case;
 
     fn name(text: &str) -> Name {
@@ -135,6 +157,23 @@ mod tests {
         let free = name("Photos").with_free_number(" (folders)", &taken);
 
         assert_eq!(free, Err(EveryNumberTaken(name("Photos (folders)"))));
+    }
+
+    #[test_case(&[], "backups" ; "the folder's own name")]
+    #[test_case(&["Backups"], "backups 2" ; "numbered while taken")]
+    fn should_name_a_place_after_its_folder(taken: &[&str], expected: &str) {
+        let named = Name::for_folder(&absolute_path("/mnt/backups"), &names(taken));
+
+        assert_eq!(named, Ok(name(expected)));
+    }
+
+    #[test]
+    fn should_name_the_root_of_a_drive_after_its_whole_path() {
+        let root = absolute_path("/");
+
+        let named = Name::for_folder(&root, &[]).unwrap();
+
+        assert_eq!(named.as_str(), root.as_path().display().to_string());
     }
 
     #[test_case("Photos", "Photos" ; "plain name")]

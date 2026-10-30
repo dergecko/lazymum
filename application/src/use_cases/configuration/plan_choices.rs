@@ -8,7 +8,7 @@ use domain::configuration::backup_plan::{
 use domain::configuration::destinations::{Destination, Destinations};
 use domain::configuration::sources::{Source, Sources};
 use domain::ids::{BackupPlaceId, BackupPlanId};
-use domain::name::{EveryNumberTaken, MAXIMUM_NAME_LENGTH, Name};
+use domain::name::{EveryNumberTaken, Name};
 
 use super::{Configuration, ConfigurationError, ensure_name_is_free};
 use crate::ports::Ports;
@@ -172,7 +172,9 @@ impl<P: Ports> Configuration<P> {
                                 .collect();
                             let place = BackupPlace::new(
                                 BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
-                                folder_place_name(&path, &taken)?,
+                                Name::for_folder(&path, &taken).map_err(
+                                    |EveryNumberTaken(name)| ConfigurationError::NameTaken(name),
+                                )?,
                                 kind,
                             );
                             let place_id = place.id();
@@ -208,26 +210,6 @@ impl<P: Ports> Configuration<P> {
             let _ = self.ports.backup_places().delete(place.id()).await;
         }
     }
-}
-
-/// The folder's own name, numbered when another place has it, e.g. `Backups 2`.
-///
-/// A folder without a usable name, like the root of a drive, is named after its whole path.
-fn folder_place_name(path: &AbsolutePath, taken: &[Name]) -> Result<Name, ConfigurationError> {
-    let whole_path = path.as_path().display().to_string();
-    let folder_name = path
-        .as_path()
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
-    let base = folder_name
-        .into_iter()
-        .chain(std::iter::once(whole_path))
-        .find_map(|text| {
-            Name::new(&text.chars().take(MAXIMUM_NAME_LENGTH).collect::<String>()).ok()
-        })
-        .expect("an absolute path is never blank");
-    base.with_free_number("", taken)
-        .map_err(|EveryNumberTaken(name)| ConfigurationError::NameTaken(name))
 }
 
 #[cfg(test)]
