@@ -290,6 +290,11 @@ fn folder_list(ui: &mut egui::Ui, folders: &mut Vec<PathBuf>, icon: &str, color:
     }
 }
 
+/// Space kept for the button removing a chosen place.
+const REMOVE_BUTTON_ROOM: f32 = 56.0;
+/// Width of the field for the folder inside a saved place.
+const SUBFOLDER_FIELD_WIDTH: f32 = 220.0;
+
 /// Lists the chosen places, saved ones with the folder inside them, each with a button removing it.
 fn chosen_place_list(ui: &mut egui::Ui, form: &mut Wizard, localization: &Localization) {
     let mut removed = None;
@@ -301,21 +306,35 @@ fn chosen_place_list(ui: &mut egui::Ui, form: &mut Wizard, localization: &Locali
         chosen_row(ui, icon, theme::ACCENT, |ui| {
             match &chosen.place {
                 PlaceChoice::Saved(place) => {
-                    ui.label(RichText::new(&place.name).strong());
-                    if let PlaceKindView::Folder { path } = &place.kind {
-                        ui.label(
-                            RichText::new(path.display().to_string()).color(theme::MUTED_TEXT),
-                        );
-                    }
-                    ui.label(
-                        RichText::new(localization.text("wizard-place-subfolder"))
-                            .color(theme::MUTED_TEXT),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut chosen.subfolder)
-                            .hint_text(localization.text("wizard-place-subfolder-hint"))
-                            .desired_width(140.0),
-                    );
+                    // The width the remove button needs is kept free, so a long path can't push the field under it.
+                    let width = ui.available_width() - REMOVE_BUTTON_ROOM;
+                    ui.allocate_ui(egui::vec2(width, 0.0), |ui| {
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&place.name).strong());
+                                if let PlaceKindView::Folder { path } = &place.kind {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(path.display().to_string())
+                                                .color(theme::MUTED_TEXT),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(localization.text("wizard-place-subfolder"))
+                                        .color(theme::MUTED_TEXT),
+                                );
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut chosen.subfolder)
+                                        .hint_text(localization.text("wizard-place-subfolder-hint"))
+                                        .desired_width(SUBFOLDER_FIELD_WIDTH),
+                                );
+                            });
+                        });
+                    });
                 }
                 PlaceChoice::NewFolder(path) => {
                     ui.label(path.display().to_string());
