@@ -143,7 +143,7 @@ impl<P: Ports> BackupRun<P> {
         let computer = ThisComputer::new(self.ports.clone()).identify().await?;
         if trigger.is_automatic() && self.is_sync_waiting(&plan, computer.id).await? {
             let skipped = ExecutionRecord::skipped(
-                ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+                self.ports.id_generator().new_id(),
                 plan_id,
                 trigger,
                 self.ports.clock().now().timestamp(),
@@ -279,7 +279,7 @@ impl<P: Ports> BackupRun<P> {
             _ => None,
         };
         let mut record = ExecutionRecord::start(
-            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+            self.ports.id_generator().new_id(),
             target.plan.id(),
             target.destination.clone(),
             trigger,

@@ -5,7 +5,7 @@ use domain::computer::Computer;
 use domain::configuration::backup_plan::BackupPlan;
 use domain::configuration::destinations::Destination;
 use domain::configuration::sources::Source;
-use domain::ids::{BackupPlanId, ComputerId, ExecutionRecordId};
+use domain::ids::{BackupPlanId, ComputerId};
 use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, RunOutcome, RunStatistics, RunTrigger,
@@ -286,7 +286,7 @@ impl<P: Ports> BackupRun<P> {
         events: &UnboundedSender<RunEvent>,
     ) -> Result<ExecutionRecord, RepositoryError> {
         let mut record = ExecutionRecord::start_sync(
-            ExecutionRecordId::from_uuid(self.ports.id_generator().new_uuid()),
+            self.ports.id_generator().new_id(),
             plan.id(),
             to_sync.destination.clone(),
             self.ports.clock().now().timestamp(),

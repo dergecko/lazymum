@@ -7,7 +7,7 @@ use domain::configuration::backup_plan::{
 };
 use domain::configuration::destinations::{Destination, Destinations};
 use domain::configuration::sources::{Source, Sources};
-use domain::ids::{BackupPlaceId, BackupPlanId};
+use domain::ids::BackupPlanId;
 use domain::name::{EveryNumberTaken, Name};
 
 use super::{Configuration, ConfigurationError, ensure_name_is_free};
@@ -65,7 +65,7 @@ impl<P: Ports> Configuration<P> {
             .checked_destinations(&sources, new_plan.destinations)
             .await?;
         let plan = BackupPlan::new(
-            BackupPlanId::from_uuid(self.ports.id_generator().new_uuid()),
+            self.ports.id_generator().new_id(),
             new_plan.name,
             sources,
             destinations,
@@ -171,7 +171,7 @@ impl<P: Ports> Configuration<P> {
                                 .map(|place| place.name().clone())
                                 .collect();
                             let place = BackupPlace::new(
-                                BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
+                                self.ports.id_generator().new_id(),
                                 Name::for_folder(&path, &taken).map_err(
                                     |EveryNumberTaken(name)| ConfigurationError::NameTaken(name),
                                 )?,
