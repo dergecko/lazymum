@@ -17,7 +17,7 @@ use domain::name::Name;
 
 use crate::ports::Ports;
 use crate::ports::repository::{Aggregate, Repository, RepositoryError};
-use crate::use_cases::{EntityKind, LookupError, find_existing};
+use crate::use_cases::{EntityKind, LookupError, Named, find_existing, is_name_taken};
 
 /// Reasons a configuration change was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -98,35 +98,13 @@ impl<P: Ports> Configuration<P> {
     }
 }
 
-/// Aggregates the user names. Names are unique per kind.
-trait Named {
-    fn name(&self) -> &Name;
-}
-
-impl Named for BackupPlace {
-    fn name(&self) -> &Name {
-        BackupPlace::name(self)
-    }
-}
-
-impl Named for BackupPlan {
-    fn name(&self) -> &Name {
-        BackupPlan::name(self)
-    }
-}
-
 /// Fails when another aggregate of the same kind has the name, ignoring case.
 async fn ensure_name_is_free<T: Aggregate + Named>(
     repository: &impl Repository<T>,
     name: &Name,
     except: Option<T::Id>,
 ) -> Result<(), ConfigurationError> {
-    let is_taken = repository
-        .list()
-        .await?
-        .iter()
-        .any(|aggregate| Some(aggregate.id()) != except && aggregate.name().is_same_as(name));
-    if is_taken {
+    if is_name_taken(repository, name, except).await? {
         return Err(ConfigurationError::NameTaken(name.clone()));
     }
     Ok(())

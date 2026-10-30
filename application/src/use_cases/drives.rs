@@ -17,6 +17,7 @@ use crate::ports::file_system::{FileSystem, FileSystemErrorKind};
 use crate::ports::id_generator::IdGenerator;
 use crate::ports::mounted_volumes::{MountedVolume, MountedVolumes};
 use crate::ports::repository::{Repository, RepositoryError};
+use crate::use_cases::is_name_taken;
 
 /// A drive plugged in right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,14 +130,7 @@ impl<P: Ports> Drives<P> {
             Some(marker) => marker.place_id,
             None => BackupPlaceId::from_uuid(self.ports.id_generator().new_uuid()),
         };
-        let is_taken = self
-            .ports
-            .backup_places()
-            .list()
-            .await?
-            .iter()
-            .any(|device| device.id() != device_id && device.name().is_same_as(&label));
-        if is_taken {
+        if is_name_taken(self.ports.backup_places(), &label, Some(device_id)).await? {
             return Err(DriveError::NameTaken(label));
         }
         if existing.is_none() {
