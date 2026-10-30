@@ -224,7 +224,7 @@ pub(super) fn name_field(ui: &mut egui::Ui, form: &mut Wizard, localization: &Lo
     }
 }
 
-/// A bar of one segment per step, green up to the current one.
+/// A bar of one segment per step, coral up to the current one.
 fn step_progress(ui: &mut egui::Ui, current: usize) {
     let gap = 6.0;
     let width = ui.available_width();
@@ -298,7 +298,7 @@ fn chosen_place_list(ui: &mut egui::Ui, form: &mut Wizard, localization: &Locali
             PlaceChoice::Saved(place) => place_icon(&place.kind),
             PlaceChoice::NewFolder(_) => "🗀",
         };
-        chosen_row(ui, icon, theme::SUCCESS, |ui| {
+        chosen_row(ui, icon, theme::ACCENT, |ui| {
             match &chosen.place {
                 PlaceChoice::Saved(place) => {
                     ui.label(RichText::new(&place.name).strong());

@@ -4,6 +4,7 @@ pub mod adoption;
 mod app;
 pub mod connection;
 pub mod history;
+mod illustrations;
 pub mod localization;
 pub mod places;
 pub mod plan_editor;
@@ -21,7 +22,7 @@ const WINDOW_SIZE: [f32; 2] = [1200.0, 820.0];
 /// Smallest the window gets, so the sidebar and a card still fit.
 const MINIMUM_WINDOW_SIZE: [f32; 2] = [900.0, 600.0];
 
-/// The app's icon, for the window and the sidebar.
+/// The app's icon, for the window.
 fn application_icon() -> eframe::egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("the bundled icon is a valid png")
