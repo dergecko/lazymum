@@ -59,6 +59,7 @@ impl TryIntoDomain for DestinationView {
             place_id: self.place_id.into_domain(),
             subfolder: self
                 .subfolder
+                .and_then(|typed| tidy_subfolder(&typed))
                 .map(|subfolder| match RelativePath::new(&subfolder) {
                     Ok(relative_path) => Ok(relative_path),
                     Err(_) => Err(RejectionReason::InvalidSubfolder { subfolder }),
@@ -66,6 +67,13 @@ impl TryIntoDomain for DestinationView {
                 .transpose()?,
         })
     }
+}
+
+/// A typed folder inside a place, `/`-separated whichever separator the user typed, `None` for the place itself.
+fn tidy_subfolder(typed: &str) -> Option<String> {
+    let subfolder = typed.trim().replace('\\', "/");
+    let subfolder = subfolder.trim_matches('/').trim();
+    (!subfolder.is_empty()).then(|| subfolder.to_string())
 }
 
 impl ToView for Destination {
@@ -356,6 +364,25 @@ mod tests {
         assert_eq!(
             folder.clone().try_into_domain(),
             Err(RejectionReason::PathContainsParentComponent { path: folder })
+        );
+    }
+
+    #[test_case("", None ; "the place itself")]
+    #[test_case(" / ", None ; "only slashes and spaces")]
+    #[test_case("  Backups ", Some("Backups") ; "spaces around")]
+    #[test_case("Backups\\Photos", Some("Backups/Photos") ; "windows separators")]
+    #[test_case("/Backups/", Some("Backups") ; "slashes around")]
+    fn should_tidy_up_a_typed_subfolder(typed: &str, expected: Option<&str>) {
+        let destination = DestinationView {
+            place_id: api_ids::BackupPlaceId(Uuid::from_u128(4)),
+            subfolder: Some(typed.to_string()),
+        };
+
+        let converted = destination.try_into_domain().unwrap();
+
+        assert_eq!(
+            converted.subfolder.as_ref().map(RelativePath::as_str),
+            expected
         );
     }
 

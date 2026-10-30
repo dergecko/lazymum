@@ -303,8 +303,7 @@ fn should_start_at_once_when_a_drive_is_plugged_in_unless_told_otherwise() {
 
 #[test_case("", None ; "the place itself")]
 #[test_case("  Backups ", Some("Backups") ; "spaces around")]
-#[test_case("Backups\\Photos", Some("Backups/Photos") ; "windows separators")]
-#[test_case("/Backups/", Some("Backups") ; "slashes around")]
+#[test_case("Backups\\Photos", Some("Backups\\Photos") ; "as typed for the engine to tidy up")]
 fn should_send_the_folder_inside_the_place(typed: &str, expected: Option<&str>) {
     let mut wizard = Wizard::default();
     wizard.add_place(blue_stick());
