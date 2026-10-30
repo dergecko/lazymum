@@ -12,7 +12,6 @@ use domain::relative_path::RelativePath;
 use domain::run::execution_record::{
     ExecutionRecord, FailedFile, RunOutcome, RunStatistics, RunTrigger,
 };
-use domain::snapshot::change_plan::ChangeCounts;
 use domain::snapshot::file_metadata::{FileKind, Manifest};
 use domain::snapshot::restore::{changed_on_both, plan_restore};
 use domain::snapshot::snapshot_id::SnapshotId;
@@ -387,7 +386,7 @@ impl<P: Ports> BackupRun<P> {
             .map(|path| source.name.as_folder().join(path))
             .collect();
         let restore = plan_restore(snapshot, &local);
-        add_counts(&mut statistics.change_counts, restore.change_counts);
+        statistics.change_counts += restore.change_counts;
         let file_system = self.ports.file_system();
         for path in &restore.entries_to_remove {
             if let Err(error) = file_system.remove_file(&source.folder.join(path)).await {
@@ -461,11 +460,4 @@ impl<P: Ports> BackupRun<P> {
             .insert(snapshot_folder.clone(), info.clone());
         Some(info)
     }
-}
-
-fn add_counts(total: &mut ChangeCounts, counts: ChangeCounts) {
-    total.files_added += counts.files_added;
-    total.files_changed += counts.files_changed;
-    total.files_deleted += counts.files_deleted;
-    total.files_unchanged += counts.files_unchanged;
 }

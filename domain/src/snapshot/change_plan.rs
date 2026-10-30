@@ -1,6 +1,7 @@
 //! Decides per file what a backup run does, by comparing the source with the previous snapshot.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::AddAssign;
 
 use crate::relative_path::RelativePath;
 use crate::snapshot::content_hash::ContentHash;
@@ -92,6 +93,15 @@ pub struct ChangeCounts {
     pub files_deleted: u64,
     /// Files identical to the previous snapshot.
     pub files_unchanged: u64,
+}
+
+impl AddAssign for ChangeCounts {
+    fn add_assign(&mut self, other: Self) {
+        self.files_added += other.files_added;
+        self.files_changed += other.files_changed;
+        self.files_deleted += other.files_deleted;
+        self.files_unchanged += other.files_unchanged;
+    }
 }
 
 impl ChangePlan {
@@ -340,6 +350,33 @@ mod tests {
         let previous_snapshot = Manifest::new([previous_file]).with_content_hashes(hashes);
         let plan = plan_changes([file("new/a.txt", 10)], &previous_snapshot, &destination);
         plan.planned_files[0].action.clone()
+    }
+
+    #[test]
+    fn should_add_up_change_counts_per_kind() {
+        let mut total = ChangeCounts {
+            files_added: 1,
+            files_changed: 2,
+            files_deleted: 3,
+            files_unchanged: 4,
+        };
+
+        total += ChangeCounts {
+            files_added: 10,
+            files_changed: 20,
+            files_deleted: 30,
+            files_unchanged: 40,
+        };
+
+        assert_eq!(
+            total,
+            ChangeCounts {
+                files_added: 11,
+                files_changed: 22,
+                files_deleted: 33,
+                files_unchanged: 44,
+            }
+        );
     }
 
     #[test]
