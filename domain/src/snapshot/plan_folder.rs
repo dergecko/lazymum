@@ -26,6 +26,17 @@ pub fn backups_folder(destination_root: &AbsolutePath) -> AbsolutePath {
     destination_root.join(&single_folder(BACKUP_FOLDER_NAME))
 }
 
+/// The folder a picked folder stands for: itself, or the folder above when the user picked its `lazymum` folder.
+pub fn place_folder_of(picked: &AbsolutePath) -> AbsolutePath {
+    let path = picked.as_path();
+    match (path.file_name(), path.parent()) {
+        (Some(name), Some(parent)) if name == BACKUP_FOLDER_NAME => {
+            AbsolutePath::new(parent).expect("the folder above an absolute path is absolute")
+        }
+        _ => picked.clone(),
+    }
+}
+
 /// The marker file inside a plan folder.
 pub fn marker_file(plan_folder: &AbsolutePath) -> AbsolutePath {
     plan_folder.join(&single_folder(PLAN_MARKER_FILE_NAME))
@@ -94,6 +105,16 @@ mod tests {
 
     use super::*;
     use crate::test_support::absolute_path;
+
+    #[test_case("/mnt/nas", "/mnt/nas" ; "the place itself")]
+    #[test_case("/mnt/nas/lazymum", "/mnt/nas" ; "the backups folder inside it")]
+    #[test_case("/mnt/nas/photos", "/mnt/nas/photos" ; "any other folder")]
+    fn should_tell_the_place_a_picked_folder_stands_for(picked: &str, expected: &str) {
+        assert_eq!(
+            place_folder_of(&absolute_path(picked)),
+            absolute_path(expected)
+        );
+    }
 
     fn folder_name(plan_name: &str, taken_names: &[&str]) -> String {
         let taken: Vec<String> = taken_names.iter().map(|name| name.to_string()).collect();

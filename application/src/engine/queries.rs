@@ -6,6 +6,7 @@ use api::messages::{Query, QueryResult, RejectionReason};
 use api::views::PreferencesView;
 use domain::name::Name;
 use domain::run::plan_health::PlanHealth;
+use domain::snapshot::plan_folder::place_folder_of;
 
 use super::Engine;
 use super::conversion::{IntoDomain, ToView, TryIntoDomain};
@@ -44,8 +45,12 @@ impl<P: Ports> Engine<P> {
                 QueryResult::Plans(views)
             }
             Query::ListPlansOnPlace { folder } => {
-                let plans = self.plans_on_place.find(&folder.try_into_domain()?).await?;
-                QueryResult::PlansOnPlace(plans.to_view())
+                let folder = place_folder_of(&folder.try_into_domain()?);
+                let plans = self.plans_on_place.find(&folder).await?;
+                QueryResult::PlansOnPlace {
+                    folder: folder.to_view(),
+                    plans: plans.to_view(),
+                }
             }
             Query::GetHistory {
                 plan_id,

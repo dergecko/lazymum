@@ -332,7 +332,12 @@ pub enum QueryResult {
         health: PlanHealthView,
     },
     /// Answer to [`Query::ListPlansOnPlace`].
-    PlansOnPlace(Vec<PlanOnPlaceView>),
+    PlansOnPlace {
+        /// The folder holding the `lazymum` folder, the one above the picked folder when that was `lazymum` itself.
+        folder: PathBuf,
+        /// The plans found there.
+        plans: Vec<PlanOnPlaceView>,
+    },
     /// Answer to [`Query::ListNewestSnapshots`].
     NewestSnapshots(Vec<NewestSnapshotView>),
     /// Answer to [`Query::ListConnectedDrives`].
@@ -584,17 +589,20 @@ mod tests {
         assert_round_trips(Query::ListPlansOnPlace {
             folder: PathBuf::from("/mnt/nas"),
         });
-        assert_round_trips(QueryResult::PlansOnPlace(vec![PlanOnPlaceView {
-            plan_id: plan_id(),
-            plan_name: Some("Photos".to_string()),
-            versions_to_keep: Some(3),
-            newest_backup: Some(BackupOnPlaceView {
-                backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
-                computer_name: Some("desktop".to_string()),
-                source_names: vec!["photos".to_string()],
-            }),
-            is_set_up_here: false,
-        }]));
+        assert_round_trips(QueryResult::PlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+            plans: vec![PlanOnPlaceView {
+                plan_id: plan_id(),
+                plan_name: Some("Photos".to_string()),
+                versions_to_keep: Some(3),
+                newest_backup: Some(BackupOnPlaceView {
+                    backed_up_at: "2026-05-12T08:00:00Z".parse().unwrap(),
+                    computer_name: Some("desktop".to_string()),
+                    source_names: vec!["photos".to_string()],
+                }),
+                is_set_up_here: false,
+            }],
+        });
         assert_round_trips(Command::AdoptPlan {
             adoption: PlanAdoptionView {
                 plan_id: plan_id(),

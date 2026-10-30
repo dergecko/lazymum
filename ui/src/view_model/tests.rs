@@ -1922,7 +1922,10 @@ fn should_look_for_plans_in_a_picked_folder_and_show_them() {
     };
     view_model.receive(Incoming::QueryAnswered {
         request_id: request_for(&outgoing, &query),
-        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+        result: QueryResult::PlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+            plans: vec![plan_on_nas()],
+        },
     });
 
     assert_eq!(queries(&outgoing), vec![query]);
@@ -1975,7 +1978,10 @@ fn should_set_up_the_chosen_plan_and_close_once_done() {
     let outgoing = view_model.look_in_folder(PathBuf::from("/mnt/nas"));
     view_model.receive(Incoming::QueryAnswered {
         request_id: single_request(&outgoing),
-        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+        result: QueryResult::PlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+            plans: vec![plan_on_nas()],
+        },
     });
     view_model.choose_plan_to_adopt(plan_id(77));
     view_model
@@ -2004,7 +2010,10 @@ fn should_show_why_setting_up_was_refused() {
     let outgoing = view_model.look_in_folder(PathBuf::from("/mnt/nas"));
     view_model.receive(Incoming::QueryAnswered {
         request_id: single_request(&outgoing),
-        result: QueryResult::PlansOnPlace(vec![plan_on_nas()]),
+        result: QueryResult::PlansOnPlace {
+            folder: PathBuf::from("/mnt/nas"),
+            plans: vec![plan_on_nas()],
+        },
     });
     view_model.choose_plan_to_adopt(plan_id(77));
     view_model
