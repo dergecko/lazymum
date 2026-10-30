@@ -21,6 +21,7 @@ use test_case::test_case;
 use uuid::Uuid;
 
 use super::JsonBackupMetadata;
+use crate::file_system::create_parent;
 
 const PLAN_ID: &str = "00000000-0000-0000-0000-000000000001";
 const COMPUTER_ID: &str = "00000000-0000-0000-0000-000000000007";
@@ -59,7 +60,7 @@ impl BackupMetadataFixture for LocalFixture {
 }
 
 fn write(path: &Path, contents: &[u8]) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    create_parent(path).unwrap();
     std::fs::write(path, contents).unwrap();
 }
 

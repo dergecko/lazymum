@@ -9,6 +9,7 @@ use domain::snapshot::content_hash::ContentHash;
 use filetime::FileTime;
 use tokio::sync::mpsc::UnboundedSender;
 
+use super::create_parent;
 use super::errors::IoErrorAt;
 
 /// Size of the pieces a file is copied and its progress reported in.
@@ -26,9 +27,7 @@ pub(super) fn copy_file(
 ) -> Result<ContentHash, FileSystemError> {
     let mut input = File::open(source).map_err(|error| error.at(source))?;
     let source_metadata = input.metadata().map_err(|error| error.at(source))?;
-    if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.at(parent))?;
-    }
+    create_parent(destination)?;
     let incomplete = incomplete_path(destination);
     let result = write_copy(&mut input, &incomplete, progress).and_then(|content_hash| {
         let modified = FileTime::from_last_modification_time(&source_metadata);
