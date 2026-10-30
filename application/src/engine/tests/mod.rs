@@ -6,8 +6,8 @@ use api::messages::{
     Command, CommandAccepted, CommandRejected, Event, Query, QueryResult, RejectionReason,
 };
 use api::views::{
-    DestinationChoiceView, HistoryEntryView, PlanChoicesView, ScheduleView, TriggerView,
-    UsbTriggerModeView,
+    DestinationChoiceView, HistoryEntryView, PlanChoicesView, PlanOptionsView, ScheduleView,
+    TriggerView, UsbTriggerModeView,
 };
 use domain::computer::Computer;
 use domain::configuration::sources::SourceName;
@@ -33,9 +33,11 @@ fn plan_choices(name: &str, source_folders: &[&str]) -> PlanChoicesView {
         destinations: vec![DestinationChoiceView::NewFolder {
             path: path("/mnt/nas"),
         }],
-        schedule: None,
-        versions_to_keep: 3,
-        usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+        options: PlanOptionsView {
+            schedule: None,
+            versions_to_keep: 3,
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+        },
     }
 }
 
@@ -96,10 +98,8 @@ impl Fixture {
         name: &str,
         schedule: Option<ScheduleView>,
     ) -> BackupPlanId {
-        let new_plan = PlanChoicesView {
-            schedule,
-            ..plan_choices(name, &["/home/anna"])
-        };
+        let mut new_plan = plan_choices(name, &["/home/anna"]);
+        new_plan.options.schedule = schedule;
         match self.command(Command::CreatePlan { plan: new_plan }).await {
             Ok(CommandAccepted::PlanCreated(id)) => id,
             other => panic!("plan not created: {other:?}"),

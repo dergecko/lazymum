@@ -12,7 +12,7 @@ use api::messages::{
 };
 use api::views::{
     DestinationChoiceView, HistoryEntryView, OutcomeView, PlanAdoptionView, PlanChoicesView,
-    PlanView, SourceView, TriggerView, UsbTriggerModeView,
+    PlanOptionsView, PlanView, SourceView, TriggerView, UsbTriggerModeView,
 };
 use application::engine::{EngineHandle, start_engine};
 use application::ports::backup_metadata::BackupMetadata;
@@ -122,9 +122,11 @@ impl App {
                     destinations: vec![DestinationChoiceView::NewFolder {
                         path: self.nas.clone(),
                     }],
-                    schedule: None,
-                    versions_to_keep,
-                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                    options: PlanOptionsView {
+                        schedule: None,
+                        versions_to_keep,
+                        usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                    },
                 },
             })
             .await
@@ -462,9 +464,11 @@ async fn set_up_and_sync(mut laptop: App, plan_id: BackupPlanId) -> App {
                 destinations: vec![DestinationChoiceView::NewFolder {
                     path: laptop.nas.clone(),
                 }],
-                schedule: None,
-                versions_to_keep: 5,
-                usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                options: PlanOptionsView {
+                    schedule: None,
+                    versions_to_keep: 5,
+                    usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+                },
             },
         })
         .await;

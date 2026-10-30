@@ -104,6 +104,13 @@ pub struct PlanSettingsView {
     pub source_folders: Vec<PathBuf>,
     /// Where they are backed up to.
     pub destinations: Vec<DestinationView>,
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub options: PlanOptionsView,
+}
+
+/// When a plan runs, how many versions it keeps, and what a plugged-in drive does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanOptionsView {
     /// When it runs automatically. `None` for manual and USB runs only.
     pub schedule: Option<ScheduleView>,
     /// How many versions are kept, at least 1.
@@ -131,12 +138,8 @@ pub struct PlanChoicesView {
     pub source_folders: Vec<PathBuf>,
     /// Where to back them up to.
     pub destinations: Vec<DestinationChoiceView>,
-    /// When it runs automatically. `None` for manual and USB runs only.
-    pub schedule: Option<ScheduleView>,
-    /// How many versions are kept, at least 1.
-    pub versions_to_keep: u8,
-    /// What happens when one of its USB drives is plugged in.
-    pub usb_trigger_mode: UsbTriggerModeView,
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub options: PlanOptionsView,
 }
 
 /// A backup plan.
@@ -209,12 +212,8 @@ pub struct PlanAdoptionView {
     pub sources: Vec<SourceView>,
     /// Where to back up to, at least the place the plan was found on.
     pub destinations: Vec<DestinationChoiceView>,
-    /// When it runs automatically. `None` for manual and USB runs only.
-    pub schedule: Option<ScheduleView>,
-    /// How many versions are kept, at least 1.
-    pub versions_to_keep: u8,
-    /// What happens when one of its USB drives is plugged in.
-    pub usb_trigger_mode: UsbTriggerModeView,
+    /// When it runs, how many versions it keeps, and what a plugged-in drive does.
+    pub options: PlanOptionsView,
 }
 
 /// What started a run.

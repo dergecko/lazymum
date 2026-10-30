@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use api::messages::RejectionReason;
 use api::views::{
     BackupPlaceView, DestinationChoiceView, DestinationView, PlaceKindView, PlanChoicesView,
-    PlanSettingsView, ScheduleView, TimeOfDayView, UsbTriggerModeView, WeekdayView,
+    PlanOptionsView, PlanSettingsView, ScheduleView, TimeOfDayView, UsbTriggerModeView,
+    WeekdayView,
 };
 
 use crate::localization::Localization;
@@ -228,8 +229,8 @@ impl Wizard {
         let mut wizard = Self {
             step: WizardStep::Summary,
             source_folders: settings.source_folders.clone(),
-            versions_to_keep: settings.versions_to_keep,
-            usb_trigger_mode: settings.usb_trigger_mode,
+            versions_to_keep: settings.options.versions_to_keep,
+            usb_trigger_mode: settings.options.usb_trigger_mode,
             typed_name: Some(settings.name.clone()),
             ..Self::default()
         };
@@ -248,7 +249,7 @@ impl Wizard {
                 subfolder: destination.subfolder.clone().unwrap_or_default(),
             });
         }
-        match &settings.schedule {
+        match &settings.options.schedule {
             None => wizard.schedule_choice = ScheduleChoice::Manual,
             Some(ScheduleView::Daily { time_of_day }) => {
                 wizard.schedule_choice = ScheduleChoice::Daily;
@@ -369,9 +370,11 @@ impl Wizard {
                     }
                 })
                 .collect(),
-            schedule,
-            versions_to_keep: self.versions_to_keep,
-            usb_trigger_mode: self.usb_trigger_mode,
+            options: PlanOptionsView {
+                schedule,
+                versions_to_keep: self.versions_to_keep,
+                usb_trigger_mode: self.usb_trigger_mode,
+            },
         }
     }
 

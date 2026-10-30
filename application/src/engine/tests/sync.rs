@@ -1,6 +1,8 @@
 //! Finding plans on a place, setting them up here and syncing them through the engine.
 
-use api::views::{DestinationChoiceView, PlanAdoptionView, SourceView, UsbTriggerModeView};
+use api::views::{
+    DestinationChoiceView, PlanAdoptionView, PlanOptionsView, SourceView, UsbTriggerModeView,
+};
 use uuid::Uuid;
 
 use super::*;
@@ -18,9 +20,11 @@ fn adoption(plan_id: BackupPlanId) -> PlanAdoptionView {
         destinations: vec![DestinationChoiceView::NewFolder {
             path: path("/mnt/nas"),
         }],
-        schedule: None,
-        versions_to_keep: 3,
-        usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+        options: PlanOptionsView {
+            schedule: None,
+            versions_to_keep: 3,
+            usb_trigger_mode: UsbTriggerModeView::StartAtOnce,
+        },
     }
 }
 
